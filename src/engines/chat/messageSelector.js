@@ -118,7 +118,53 @@ function buildLegacyAppliedEffects(appliedEffects) {
   }));
 }
 
-function buildLegacyRollData(roll) {
+function buildLegacyDamageConfig(roll) {
+  if (asRecord(roll?.damageConfig)) {
+    return roll.damageConfig;
+  }
+  const secondary = asRecord(roll?.secondary);
+  if (!secondary || !secondary.deferred || secondary.rolled) {
+    return null;
+  }
+  const formula = asString(secondary.formula).trim();
+  if (!formula) {
+    return null;
+  }
+  const critFormula = asString(secondary.critFormula).trim();
+  return {
+    formula,
+    ...(critFormula ? { critFormula } : {}),
+    label: asString(secondary.label, "Dano"),
+    effectType: asString(secondary.effectType, "damage"),
+    isCritSuggested: Boolean(roll?.rolls?.[0]?.isCrit)
+  };
+}
+
+function buildLegacyCostPaid(roll, status) {
+  if (asRecord(roll?.costPaid)) {
+    return roll.costPaid;
+  }
+  if (status === "failed") {
+    return null;
+  }
+  const costs = Array.isArray(roll?.costs) ? roll.costs : [];
+  const resCost = costs.find(
+    (entry) =>
+      entry &&
+      typeof entry === "object" &&
+      typeof entry.resource === "string" &&
+      Number(entry.amount) > 0
+  );
+  if (!resCost) {
+    return null;
+  }
+  return {
+    resource: resCost.resource.toUpperCase(),
+    amount: Number(resCost.amount)
+  };
+}
+
+function buildLegacyRollData(roll, status = "committed") {
   if (!roll) return null;
   const targetInfo = buildLegacyTargetInfo(roll);
   const savingThrowRequest = roll.savingThrowRequest
@@ -135,6 +181,8 @@ function buildLegacyRollData(roll) {
     rollKind: roll.kind ?? roll.rollKind ?? null,
     categoryColor: roll.color ?? roll.categoryColor ?? "#02529c",
     targetInfo,
+    damageConfig: buildLegacyDamageConfig(roll),
+    costPaid: buildLegacyCostPaid(roll, status),
     savingThrowRequest,
     respondedToSaveId: roll.respondsTo?.saveId ?? roll.respondedToSaveId ?? null,
     parentMessageId: roll.respondsTo?.messageId ?? roll.parentMessageId ?? null,
@@ -145,7 +193,7 @@ function buildLegacyRollData(roll) {
 export function adaptMessageForLegacyChat(message) {
   const view = selectMessageView(message);
   const image = view.sender.image || {};
-  const rollData = buildLegacyRollData(view.roll);
+  const rollData = buildLegacyRollData(view.roll, view.status);
   const icon = view.emote?.icon || view.roll?.icon || view.raw.icon || null;
   return {
     ...view.raw,

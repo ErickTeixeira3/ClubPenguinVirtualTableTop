@@ -12,6 +12,7 @@ vi.mock("firebase/firestore", () => ({
     return { kind: "doc", id: parts[parts.length - 1], path };
   },
   where: (field, op, value) => ({ __type: "where", field, op, value }),
+  orderBy: (field, dir = "asc") => ({ __type: "orderBy", field, dir }),
   query: (colRef, ...constraints) => {
     const q = { colRef, constraints };
     firestoreQueries.push(q);
@@ -135,7 +136,7 @@ describe("pruneRecentOps", () => {
 });
 
 describe("operationRunner — sagas e recuperação", () => {
-  it("inclui where('visibleTo','array-contains-any',['ALL', uid]) para não-GM", () => {
+  it("alinha consulta de recuperação ao índice composto do Apêndice A para jogador e Mestre", () => {
     const playerQ = buildPendingOperationsQuery({
       firestoreDb: {},
       campaignId: "camp_1",
@@ -143,9 +144,10 @@ describe("operationRunner — sagas e recuperação", () => {
       isGM: false
     });
     expect(playerQ.constraints).toEqual([
-      { __type: "where", field: "status", op: "==", value: MESSAGE_STATUS.PENDING },
+      { __type: "where", field: "visibleTo", op: "array-contains-any", value: ["ALL", "player1"] },
       { __type: "where", field: "sender.uid", op: "==", value: "player1" },
-      { __type: "where", field: "visibleTo", op: "array-contains-any", value: ["ALL", "player1"] }
+      { __type: "where", field: "status", op: "==", value: MESSAGE_STATUS.PENDING },
+      { __type: "orderBy", field: "seq", dir: "asc" }
     ]);
 
     const gmQ = buildPendingOperationsQuery({
@@ -154,7 +156,12 @@ describe("operationRunner — sagas e recuperação", () => {
       uid: "gm1",
       isGM: true
     });
-    expect(gmQ.constraints).toHaveLength(2);
+    expect(gmQ.constraints).toEqual([
+      { __type: "where", field: "visibleTo", op: "array-contains-any", value: ["ALL", "gm1"] },
+      { __type: "where", field: "sender.uid", op: "==", value: "gm1" },
+      { __type: "where", field: "status", op: "==", value: MESSAGE_STATUS.PENDING },
+      { __type: "orderBy", field: "seq", dir: "asc" }
+    ]);
   });
 
   it("executa ciclo pending -> efeitos -> committed e recupera falhas injetadas sem efeito duplo", async () => {

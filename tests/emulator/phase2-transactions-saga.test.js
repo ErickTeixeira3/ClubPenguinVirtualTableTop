@@ -8,7 +8,7 @@ import {
   initializeTestEnvironment
 } from "@firebase/rules-unit-testing";
 import { ref as rtdbRef, get as rtdbGet, set as rtdbSet } from "firebase/database";
-import { doc, getDoc, getDocs, setDoc } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, query, setDoc, where } from "firebase/firestore";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../src/infra/firebase.js", () => ({
@@ -314,6 +314,7 @@ describe("Fase 2 — Transações e contenção no emulador (2 clientes)", () =>
       await setDoc(doc(adminDb, messageDocPath(CAMPAIGN, "msg_p1_pub")), {
         campaignId: CAMPAIGN,
         type: "roll",
+        seq: 1,
         status: MESSAGE_STATUS.PENDING,
         opId: "op_seed_1",
         sender: { uid: "player1", displayName: "P1", characterId: null, image: { mediaId: null, url: null } },
@@ -323,6 +324,7 @@ describe("Fase 2 — Transações e contenção no emulador (2 clientes)", () =>
       await setDoc(doc(adminDb, messageDocPath(CAMPAIGN, "msg_p1_priv")), {
         campaignId: CAMPAIGN,
         type: "roll",
+        seq: 2,
         status: MESSAGE_STATUS.PENDING,
         opId: "op_seed_2",
         sender: { uid: "player1", displayName: "P1", characterId: null, image: { mediaId: null, url: null } },
@@ -332,6 +334,7 @@ describe("Fase 2 — Transações e contenção no emulador (2 clientes)", () =>
       await setDoc(doc(adminDb, messageDocPath(CAMPAIGN, "msg_p2_other")), {
         campaignId: CAMPAIGN,
         type: "roll",
+        seq: 3,
         status: MESSAGE_STATUS.PENDING,
         opId: "op_seed_3",
         sender: { uid: "player2", displayName: "P2", characterId: null, image: { mediaId: null, url: null } },
@@ -360,12 +363,11 @@ describe("Fase 2 — Transações e contenção no emulador (2 clientes)", () =>
     // Sem filtro visibleTo, as regras negam a consulta para não-GM
     await assertFails(
       getDocs(
-        buildPendingOperationsQuery({
-          firestoreDb: dbP1,
-          campaignId: CAMPAIGN,
-          uid: "player1",
-          isGM: true
-        })
+        query(
+          collection(dbP1, `campaigns/${CAMPAIGN}/messages`),
+          where("status", "==", MESSAGE_STATUS.PENDING),
+          where("sender.uid", "==", "player1")
+        )
       )
     );
 
@@ -386,6 +388,11 @@ describe("Fase 2 — Transações e contenção no emulador (2 clientes)", () =>
         uid: "player2",
         displayName: "P2",
         role: "player"
+      });
+      await setDoc(doc(adminDb, `campaigns/${CAMPAIGN}/state/chat`), {
+        campaignId: CAMPAIGN,
+        lastSeq: 0,
+        lastMessageId: null
       });
       const charRef = doc(adminDb, characterDocPath(CAMPAIGN, "c_saga"));
       await setDoc(charRef, {

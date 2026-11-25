@@ -2,17 +2,16 @@ import DamageRollModal from "./DamageRollModal";
 import SavingThrowModal from "./SavingThrowModal";
 
 /**
- * Fase 5: modais de combate (Rolagem de Dano e Teste de Resistência), extraídos de VTTLayout.jsx
- * com JSX inalterado. Renderizados na mesa principal e também na janela destacada da ficha
- * (StandaloneSheetView), que antes detectava o pedido de resistência mas não exibia o modal.
+ * Modais de combate (Rolagem de Dano e Teste de Resistência).
+ * Sem fallback para activeCharacter e sem mutação de ref por prop (Fase 9).
  */
 export default function CombatModals({
   damageModalMsg,
   setDamageModalMsg,
   activeSavingThrowReq,
   setActiveSavingThrowReq,
-  dismissedSaveIdsRef,
-  allCharacters,
+  onDismissSavingThrow = null,
+  allCharacters = [],
   handleExecuteDamageRoll,
   handleExecuteSavingThrow
 }) {
@@ -25,41 +24,45 @@ export default function CombatModals({
   const defenderCharacter = defenderCharacterId
     ? allCharacters.find((character) => character.id === defenderCharacterId) || null
     : null;
+  const isFreeTokenSavingThrow = Boolean(
+    activeSavingThrowReq && !defenderCharacterId && activeSavingThrowReq.targetTokenId
+  );
+  const savingThrowResolutionError =
+    activeSavingThrowReq && !defenderCharacter && !isFreeTokenSavingThrow
+      ? "A ficha responsável por esta resistência não está disponível."
+      : null;
 
   return (
     <>
-        {/* Janela de Rolagem de Dano (Normal / Crítico / Extra / Gatilho) */}
-        <DamageRollModal
-          open={Boolean(damageModalMsg)}
-          onClose={() => setDamageModalMsg(null)}
-          attackMessage={damageModalMsg}
-          character={damageCharacter}
-          characterResolutionError={
-            damageModalMsg && !damageCharacter
-              ? "A ficha que originou esta rolagem não está disponível."
-              : null
-          }
-          onExecuteDamageRoll={handleExecuteDamageRoll}
-        />
+      <DamageRollModal
+        key={damageModalMsg?.id || "damage-closed"}
+        open={Boolean(damageModalMsg)}
+        onClose={() => setDamageModalMsg(null)}
+        attackMessage={damageModalMsg}
+        character={damageCharacter}
+        allCharacters={allCharacters}
+        characterResolutionError={
+          damageModalMsg && !damageCharacter
+            ? "A ficha que originou esta rolagem não está disponível."
+            : null
+        }
+        onExecuteDamageRoll={handleExecuteDamageRoll}
+      />
 
-        {/* Pop-up de Teste de Resistência para o Alvo */}
-        <SavingThrowModal
-          open={Boolean(activeSavingThrowReq)}
-          onClose={() => {
-            if (activeSavingThrowReq?.id) {
-              dismissedSaveIdsRef.current.add(activeSavingThrowReq.id);
-            }
-            setActiveSavingThrowReq(null);
-          }}
-          savingThrowRequest={activeSavingThrowReq}
-          defenderCharacter={defenderCharacter}
-          characterResolutionError={
-            activeSavingThrowReq && !defenderCharacter
-              ? "A ficha responsável por esta resistência não está disponível."
-              : null
+      <SavingThrowModal
+        key={activeSavingThrowReq?.id || "save-closed"}
+        open={Boolean(activeSavingThrowReq)}
+        onClose={() => {
+          if (activeSavingThrowReq?.id) {
+            onDismissSavingThrow?.(activeSavingThrowReq.id);
           }
-          onExecuteSavingThrow={handleExecuteSavingThrow}
-        />
+          setActiveSavingThrowReq(null);
+        }}
+        savingThrowRequest={activeSavingThrowReq}
+        defenderCharacter={defenderCharacter}
+        characterResolutionError={savingThrowResolutionError}
+        onExecuteSavingThrow={handleExecuteSavingThrow}
+      />
     </>
   );
 }

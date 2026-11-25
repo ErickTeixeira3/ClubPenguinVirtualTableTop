@@ -1,6 +1,7 @@
 import {
   collection,
   doc,
+  getDoc,
   getDocs,
   query,
   runTransaction,
@@ -18,7 +19,7 @@ import {
   ROLL_KINDS
 } from "../domain/constants.js";
 import { AppError, ERROR_CODES } from "../domain/errors.js";
-import { validateMessage } from "../domain/models/message.js";
+import { normalizeMessage, validateMessage } from "../domain/models/message.js";
 import { toMessageSender } from "../domain/speakerIdentity.js";
 import { resolveSpeakerIdentity } from "../domain/speakerIdentity.js";
 import {
@@ -67,6 +68,13 @@ async function grantSenderImageAudience({ campaignId, sender, visibleTo }) {
   await grantMediaAudience({ campaignId, mediaId, visibleTo });
 }
 
+const MAX_CHAT_COUNTER_ATTEMPTS = 6;
+
+function isCounterContentionCode(error) {
+  const code = String(error?.code || "").toLowerCase();
+  return code === "aborted" || code === "permission-denied" || code === "failed-precondition";
+}
+
 /**
  * Creates every message together with the monotonic chat counter. Firestore
  * transactions intentionally fail while offline, so callers can surface an
@@ -113,85 +121,123 @@ export async function createChatMessage({
     messageDocPath(cleanCampaignId, resolvedMessageId)
   );
 
-  try {
-    const result = await runTransaction(firestoreDb, async (tx) => {
-      const chatSnapshot = await tx.get(chatRef);
-      if (!chatSnapshot.exists()) {
-        throw new AppError(
-          ERROR_CODES.INVALID_REFERENCE,
-          "O contador do chat ainda não foi inicializado.",
-          { campaignId: cleanCampaignId }
+  let lastError = null;
+  for (let attempt = 1; attempt <= MAX_CHAT_COUNTER_ATTEMPTS; attempt += 1) {
+    let observedLastSeq = null;
+    try {
+      const result = await runTransaction(firestoreDb, async (tx) => {
+        const chatSnapshot = await tx.get(chatRef);
+        if (!chatSnapshot.exists()) {
+          throw new AppError(
+            ERROR_CODES.INVALID_REFERENCE,
+            "O contador do chat ainda não foi inicializado.",
+            { campaignId: cleanCampaignId }
+          );
+        }
+        const chatState = chatSnapshot.data() || {};
+        const lastSeq = Number(chatState.lastSeq);
+        if (!Number.isInteger(lastSeq) || lastSeq < 0) {
+          throw new AppError(
+            ERROR_CODES.VALIDATION_FAILED,
+            "O contador do chat é inválido.",
+            { campaignId: cleanCampaignId, lastSeq: chatState.lastSeq }
+          );
+        }
+        observedLastSeq = lastSeq;
+        const seq = lastSeq + 1;
+        const entity = normalizeMessage(
+          {
+            id: resolvedMessageId,
+            campaignId: cleanCampaignId,
+            type,
+            seq,
+            visibility,
+            visibleTo: resolvedVisibleTo,
+            sender: cleanSender,
+            status,
+            opId,
+            content: typeof content === "string" ? content : "",
+            emote,
+            skillPing,
+            roll,
+            isDeleted: false,
+            deletedAt: null,
+            deletedBy: null,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+          },
+          { id: resolvedMessageId, campaignId: cleanCampaignId, gmId }
         );
-      }
-      const chatState = chatSnapshot.data() || {};
-      const lastSeq = Number(chatState.lastSeq);
-      if (!Number.isInteger(lastSeq) || lastSeq < 0) {
-        throw new AppError(
-          ERROR_CODES.VALIDATION_FAILED,
-          "O contador do chat é inválido.",
-          { campaignId: cleanCampaignId, lastSeq: chatState.lastSeq }
-        );
-      }
-      const seq = lastSeq + 1;
-      const entity = {
-        id: resolvedMessageId,
-        campaignId: cleanCampaignId,
-        type,
-        seq,
-        visibility,
-        visibleTo: resolvedVisibleTo,
-        sender: cleanSender,
-        status,
-        opId,
-        content: typeof content === "string" ? content : "",
-        emote,
-        skillPing,
-        roll,
-        isDeleted: false,
-        deletedAt: null,
-        deletedBy: null,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      };
-      const validation = validateMessage(entity);
-      if (!validation.ok) {
-        throw new AppError(
-          ERROR_CODES.VALIDATION_FAILED,
-          "A mensagem não corresponde ao contrato v2.",
-          { errors: validation.errors }
-        );
-      }
-      const payload = messageConverter.toFirestore(entity);
-      tx.set(messageRef, payload);
-      tx.update(chatRef, {
-        campaignId: cleanCampaignId,
-        lastSeq: seq,
-        lastMessageId: resolvedMessageId
-      });
-      if (typeof writeAdditional === "function") {
-        await writeAdditional(tx, {
+        const validation = validateMessage(entity);
+        if (!validation.ok) {
+          throw new AppError(
+            ERROR_CODES.VALIDATION_FAILED,
+            "A mensagem não corresponde ao contrato v2.",
+            { errors: validation.errors }
+          );
+        }
+        const payload = messageConverter.toFirestore(entity);
+        tx.set(messageRef, payload);
+        tx.update(chatRef, {
           campaignId: cleanCampaignId,
-          messageId: resolvedMessageId,
-          seq,
-          entity,
-          payload
+          lastSeq: seq,
+          lastMessageId: resolvedMessageId
         });
+        if (typeof writeAdditional === "function") {
+          await writeAdditional(tx, {
+            campaignId: cleanCampaignId,
+            messageId: resolvedMessageId,
+            seq,
+            entity,
+            payload
+          });
+        }
+        return { entity, payload, seq };
+      });
+      return {
+        ...result.entity,
+        id: resolvedMessageId,
+        seq: result.seq
+      };
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      lastError = error;
+
+      // Sob contenção simultânea em state/chat, o emulador pode avaliar a regra
+      // `seq == lastSeq + 1` contra o novo contador antes de retornar `aborted`.
+      // Só repete se o contador realmente avançou (e a mensagem ainda não existe).
+      if (
+        attempt < MAX_CHAT_COUNTER_ATTEMPTS &&
+        observedLastSeq !== null &&
+        isCounterContentionCode(error)
+      ) {
+        try {
+          const latestChat = await getDoc(chatRef);
+          const latestSeq = Number(latestChat.data()?.lastSeq);
+          if (Number.isInteger(latestSeq) && latestSeq > observedLastSeq) {
+            continue;
+          }
+        } catch {
+          // Sem leitura ou offline: não repete.
+        }
       }
-      return { entity, payload, seq };
-    });
-    return {
-      ...result.entity,
-      id: resolvedMessageId,
-      seq: result.seq
-    };
-  } catch (error) {
-    if (error instanceof AppError) throw error;
+      break;
+    }
+  }
+
+  if (String(lastError?.code || "").toLowerCase() === "permission-denied") {
     throw new AppError(
-      ERROR_CODES.INVALID_STATE,
-      "Não foi possível enviar a mensagem. Verifique a conexão e tente novamente.",
-      { campaignId: cleanCampaignId, messageId: resolvedMessageId, cause: error }
+      ERROR_CODES.PERMISSION_DENIED,
+      "Sem permissão para enviar esta mensagem.",
+      { campaignId: cleanCampaignId, messageId: resolvedMessageId, cause: lastError }
     );
   }
+
+  throw new AppError(
+    ERROR_CODES.INVALID_STATE,
+    "Não foi possível enviar a mensagem. Verifique a conexão e tente novamente.",
+    { campaignId: cleanCampaignId, messageId: resolvedMessageId, cause: lastError }
+  );
 }
 
 export function sendTextMessage(options) {
@@ -249,6 +295,7 @@ export async function updateMessageStatus({
   messageId,
   status
 }) {
+  assertClientUpToDate();
   if (![MESSAGE_STATUS.COMMITTED, MESSAGE_STATUS.FAILED].includes(status)) {
     throw new AppError(ERROR_CODES.INVALID_ENUM_VALUE, "Invalid terminal message status.");
   }
@@ -265,6 +312,7 @@ export async function softDeleteMessage({
   messageId,
   deletedBy
 }) {
+  assertClientUpToDate();
   await updateDoc(doc(firestoreDb, messageDocPath(campaignId, messageId)), {
     isDeleted: true,
     deletedAt: serverTimestamp(),
@@ -276,12 +324,18 @@ export async function softDeleteMessage({
 export async function savingThrowResponseExists({
   firestoreDb = db,
   campaignId,
-  saveId
+  saveId,
+  uid = null,
+  isGM = false
 }) {
   const responseId = createDeterministicSaveId(saveId);
+  const constraints = [where("roll.respondsTo.saveId", "==", saveId)];
+  if (!isGM && uid) {
+    constraints.unshift(where("visibleTo", "array-contains-any", ["ALL", uid]));
+  }
   const q = query(
     collection(firestoreDb, messagesCollectionPath(campaignId)),
-    where("roll.respondsTo.saveId", "==", saveId)
+    ...constraints
   );
   const snapshot = await getDocs(q);
   return snapshot.docs.some((item) => item.id === responseId);
@@ -387,23 +441,53 @@ export async function sendSkillPingChatMessage(options = {}) {
 export async function executeChatRollMessage(options = {}) {
   const sender = buildSenderFromLegacyOptions(options);
   const character = options.character || null;
-  const primary = evaluateRollFormula(
-    options.primaryFormula || "1d20",
-    character,
-    options.rng || Math.random
-  );
-  const secondaryFormula = String(options.secondaryFormula || "").trim();
+  const rng = options.rng || Math.random;
+  const rawPrimaryFormula = String(options.primaryFormula ?? "").trim();
+  const secondaryFormula = String(options.secondaryFormula ?? "").trim();
+  const hasPrimary = rawPrimaryFormula.length > 0;
+  const hasSecondary = secondaryFormula.length > 0;
   const deferSecondary = options.deferSecondaryDamage !== false;
-  const secondaryResult =
-    secondaryFormula && !deferSecondary
-      ? evaluateRollFormula(secondaryFormula, character, options.rng || Math.random)
-      : null;
+  const resolvedEffectType = options.effectType || (hasSecondary ? "damage" : null);
+
+  const isAttackWithDeferredSecondary = deferSecondary && hasPrimary && hasSecondary;
+  const isStandaloneDeferredDamage =
+    deferSecondary &&
+    !hasPrimary &&
+    hasSecondary &&
+    resolvedEffectType === "damage";
+
+  const rolls = [];
+  let primary = null;
+  let secondaryResult = null;
+
+  if (hasPrimary) {
+    primary = evaluateRollFormula(rawPrimaryFormula, character, rng);
+    rolls.push({
+      label: options.primaryLabel || (hasSecondary ? "Acerto" : "Resultado"),
+      ...primary
+    });
+  } else if (!hasSecondary) {
+    primary = evaluateRollFormula("1d20", character, rng);
+    rolls.push({
+      label: options.primaryLabel || "Resultado",
+      ...primary
+    });
+  }
+
+  if (hasSecondary && !isAttackWithDeferredSecondary && !isStandaloneDeferredDamage) {
+    secondaryResult = evaluateRollFormula(secondaryFormula, character, rng);
+    rolls.push({
+      label: options.secondaryLabel || "Efeito",
+      ...secondaryResult
+    });
+  }
+
   const kind = classifyRollKind({
     rollKind: options.rollKind,
-    primaryFormula: options.primaryFormula,
+    primaryFormula: rawPrimaryFormula,
     secondaryFormula,
     deferSecondaryDamage: deferSecondary,
-    effectType: options.effectType
+    effectType: resolvedEffectType
   });
   const targetedTokens = Array.isArray(options.targetedTokens)
     ? options.targetedTokens.filter(Boolean)
@@ -415,14 +499,24 @@ export async function executeChatRollMessage(options = {}) {
       .filter((token) => token?.id && token?.secrets)
       .map((token) => [token.id, token.secrets])
   );
-  const targetFacts = options.targetInfoOverride
+  const explicitOverrideTargets = Array.isArray(options.targetsOverride)
+    ? options.targetsOverride
+    : options.targetInfoOverride
+      ? Array.isArray(options.targetInfoOverride.targets)
+        ? options.targetInfoOverride.targets
+        : [options.targetInfoOverride]
+      : null;
+
+  const targetFacts = explicitOverrideTargets
     ? {
-        targets: [options.targetInfoOverride].filter((target) => target?.tokenId).map((target) => ({
-          tokenId: target.tokenId,
-          sceneId: target.sceneId || null,
-          characterId: target.characterId || null,
-          label: target.label || target.name || "Alvo"
-        })),
+        targets: explicitOverrideTargets
+          .filter((target) => target?.tokenId)
+          .map((target) => ({
+            tokenId: target.tokenId,
+            sceneId: target.sceneId || null,
+            characterId: target.characterId || null,
+            label: target.label || target.name || "Alvo"
+          })),
         hitEvaluation: { status: HIT_EVALUATION_STATUS.NONE, results: [] }
       }
     : buildTargetInfo({
@@ -434,23 +528,32 @@ export async function executeChatRollMessage(options = {}) {
         actorUid: options.user?.uid || null,
         isGM: Boolean(options.isGM),
         isAttackRoll: kind === ROLL_KINDS.ATTACK,
-        attackTotal: primary.total,
-        isCrit: primary.isCrit,
-        isFumble: primary.isFumble
+        attackTotal: primary?.total ?? null,
+        isCrit: Boolean(primary?.isCrit),
+        isFumble: Boolean(primary?.isFumble)
       }) || {
         targets: [],
         hitEvaluation: { status: HIT_EVALUATION_STATUS.NONE, results: [] }
       };
-  const savingThrow = options.savingThrow?.enabled ? options.savingThrow : null;
+
+  const attackConfirmedAllMissed =
+    kind === ROLL_KINDS.ATTACK &&
+    targetFacts.hitEvaluation?.status === HIT_EVALUATION_STATUS.DONE &&
+    Array.isArray(targetFacts.hitEvaluation?.results) &&
+    targetFacts.hitEvaluation.results.length > 0 &&
+    targetFacts.hitEvaluation.results.every((entry) => !entry.hit);
+
+  const savingThrow =
+    options.savingThrow?.enabled && !attackConfirmedAllMissed
+      ? options.savingThrow
+      : null;
   const savingThrowRequest = savingThrow
     ? {
         id: createId(ID_PREFIXES.SAVE),
         targetCharacterId: targetFacts.targets[0]?.characterId || null,
         targetTokenId: targetFacts.targets[0]?.tokenId || null,
         targetSceneId: targetFacts.targets[0]?.sceneId || null,
-        dc: evaluateDcFormula(savingThrow.dcFormula, character, {
-          rng: options.rng || Math.random
-        }),
+        dc: evaluateDcFormula(savingThrow.dcFormula, character, { rng }),
         attributeKey:
           savingThrow.attributeKey || savingThrow.attribute || "resistencia",
         effectDescription: savingThrow.effectDescription || "",
@@ -479,15 +582,7 @@ export async function executeChatRollMessage(options = {}) {
     title: options.title || "Rolagem",
     icon: options.icon || null,
     color: options.categoryColor || options.color || "#02529c",
-    rolls: [
-      {
-        label: options.primaryLabel || "Resultado",
-        ...primary
-      },
-      ...(secondaryResult
-        ? [{ label: options.secondaryLabel || "Efeito", ...secondaryResult }]
-        : [])
-    ],
+    rolls,
     costs: Array.isArray(options.costs)
       ? options.costs
       : options.cost?.resource && Number(options.cost?.amount) > 0
@@ -511,12 +606,12 @@ export async function executeChatRollMessage(options = {}) {
     },
     savingThrowRequest,
     respondsTo,
-    secondary: secondaryFormula
+    secondary: hasSecondary
       ? {
           formula: secondaryFormula,
           label: options.secondaryLabel || "Efeito",
-          effectType: options.effectType || "damage",
-          deferred: deferSecondary,
+          effectType: resolvedEffectType || "damage",
+          deferred: Boolean(isAttackWithDeferredSecondary || isStandaloneDeferredDamage),
           rolled: Boolean(secondaryResult)
         }
       : null,
@@ -583,27 +678,6 @@ export async function executeChatRollMessage(options = {}) {
     status: MESSAGE_STATUS.COMMITTED
   });
   return { ...pending, status: MESSAGE_STATUS.COMMITTED };
-}
-
-export async function updateChatMessageRollData({
-  firestoreDb = db,
-  campaignId,
-  message,
-  partialRollData = {}
-}) {
-  if (!message?.id) return null;
-  const currentRoll = message.roll || message.rollData || {};
-  const nextRoll = {
-    ...currentRoll,
-    ...partialRollData,
-    kind: currentRoll.kind || currentRoll.rollKind || ROLL_KINDS.CUSTOM,
-    appliedEffects: currentRoll.appliedEffects || {}
-  };
-  await updateDoc(doc(firestoreDb, messageDocPath(campaignId, message.id)), {
-    roll: nextRoll,
-    updatedAt: serverTimestamp()
-  });
-  return nextRoll;
 }
 
 export async function softDeleteChatMessage({ campaignId, user, msgId }) {

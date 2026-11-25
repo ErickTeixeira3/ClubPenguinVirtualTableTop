@@ -1,8 +1,17 @@
-import { TRIGGER_TYPES } from "../../engines/combatEngine";
+import { TRIGGER_TYPES } from "../../domain/constants.js";
 import { buildShortcutRollParams } from "../../engines/rolls/shortcutResolver.js";
 import { adaptMessageForLegacyChat } from "../../engines/chat/messageSelector.js";
 import { renderCpFlashIcon } from "../sheets/CpFlashIcons";
 import MessageAvatar from "./MessageAvatar";
+
+const TRIGGER_LABELS = {
+  [TRIGGER_TYPES.ACTIVE]: "Ativa",
+  [TRIGGER_TYPES.ON_HIT]: "Ao Acertar",
+  [TRIGGER_TYPES.ON_CRIT]: "Ao Critar",
+  [TRIGGER_TYPES.ON_BEING_HIT]: "Ao Ser Atingido",
+  [TRIGGER_TYPES.ON_SAVE]: "Ao Resistir",
+  [TRIGGER_TYPES.PASSIVE]: "Passiva"
+};
 
 /**
  * Fase 5: card de habilidade/perícia pingada no chat, extraído de ChatSidebarPanel.jsx (JSX inalterado).
@@ -18,7 +27,7 @@ export default function SkillPingCard({
   const sk = msg.skillData;
   if (!sk) return null;
   const isSecret = msg.visibility && msg.visibility !== "public";
-  const trigMeta = TRIGGER_TYPES.find((t) => t.id === (sk.trigger || "active"));
+  const triggerLabel = TRIGGER_LABELS[sk.trigger || TRIGGER_TYPES.ACTIVE] || sk.trigger;
   const borderColor = sk.elementColor || "#02529c";
   const sourceCharacter = msg.sender?.characterId
     ? allCharacters.find((character) => character.id === msg.sender.characterId) || null
@@ -172,7 +181,7 @@ export default function SkillPingCard({
                 borderRadius: "6px"
               }}
             >
-              {trigMeta?.label || sk.trigger}
+              {triggerLabel}
             </span>
           )}
         </div>

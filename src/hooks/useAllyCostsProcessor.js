@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { useOptionalRuntimeConfig } from "../contexts/RuntimeConfigContext.js";
 import {
   applyPendingAllyCost,
   subscribePendingAllyCosts
@@ -13,7 +14,14 @@ export function useAllyCostsProcessor({
   enabled = true,
   onApplied = null
 }) {
+  const runtimeConfig = useOptionalRuntimeConfig();
+  const clientVersionBlocked = Boolean(runtimeConfig?.clientVersionBlocked);
   const inFlightRef = useRef(new Set());
+  const onAppliedRef = useRef(onApplied);
+  useEffect(() => {
+    onAppliedRef.current = onApplied;
+  });
+
   const editableIdsKey = Array.from(
     new Set(editableCharacterIds.filter(Boolean))
   )
@@ -21,7 +29,7 @@ export function useAllyCostsProcessor({
     .join("\u001f");
 
   useEffect(() => {
-    if (!enabled || !campaignId || !uid) return undefined;
+    if (!enabled || !campaignId || !uid || clientVersionBlocked) return undefined;
     const ids = isGM ? [null] : editableIdsKey.split("\u001f").filter(Boolean);
     if (!isGM && ids.length === 0) return undefined;
 
@@ -35,7 +43,7 @@ export function useAllyCostsProcessor({
             opId: pending.opId,
             appliedBy: uid
           });
-          onApplied?.(result);
+          onAppliedRef.current?.(result);
         } catch (error) {
           notifyError(error);
         } finally {
@@ -59,10 +67,9 @@ export function useAllyCostsProcessor({
     uid,
     isGM,
     enabled,
-    onApplied,
+    clientVersionBlocked,
     editableIdsKey
   ]);
 }
 
 export default useAllyCostsProcessor;
-

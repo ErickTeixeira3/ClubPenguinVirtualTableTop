@@ -1,6 +1,7 @@
 import {
   collection,
   doc,
+  getDoc,
   onSnapshot,
   query,
   runTransaction,
@@ -125,6 +126,11 @@ function computeCharacterPatch(character, pendingCost, opId) {
   return { duplicate: false, patch };
 }
 
+function isContentionOrPermissionError(error) {
+  const code = String(error?.code || "").toLowerCase();
+  return code === "permission-denied" || code === "aborted" || code === "failed-precondition";
+}
+
 /** Applies cost and marks the queue entry in one Firestore transaction. */
 export async function applyPendingAllyCost({
   firestoreDb = db,
@@ -134,47 +140,68 @@ export async function applyPendingAllyCost({
 }) {
   assertClientUpToDate();
   const cleanOpId = cleanString(opId, "opId");
+  const cleanAppliedBy = cleanString(appliedBy, "appliedBy");
   const pendingRef = doc(
     firestoreDb,
     pendingCostDocPath(campaignId, cleanOpId)
   );
-  return runTransaction(firestoreDb, async (tx) => {
-    const pendingSnapshot = await tx.get(pendingRef);
-    if (!pendingSnapshot.exists()) {
-      throw new AppError(ERROR_CODES.INVALID_REFERENCE, "Custo aliado não encontrado.", {
-        opId: cleanOpId
+  try {
+    return await runTransaction(firestoreDb, async (tx) => {
+      const pendingSnapshot = await tx.get(pendingRef);
+      if (!pendingSnapshot.exists()) {
+        throw new AppError(ERROR_CODES.INVALID_REFERENCE, "Custo aliado não encontrado.", {
+          opId: cleanOpId
+        });
+      }
+      const pending = pendingCostConverter.fromFirestore(pendingSnapshot);
+      if (pending.status === PENDING_COST_STATUS.APPLIED) {
+        return { applied: false, duplicate: true, pendingCost: pending };
+      }
+      const characterRef = doc(
+        firestoreDb,
+        characterDocPath(campaignId, pending.characterId)
+      );
+      const characterSnapshot = await tx.get(characterRef);
+      if (!characterSnapshot.exists()) {
+        throw new AppError(ERROR_CODES.INVALID_REFERENCE, "Ficha aliada não encontrada.", {
+          characterId: pending.characterId
+        });
+      }
+      const character = characterConverter.fromFirestore(characterSnapshot);
+      const computed = computeCharacterPatch(character, pending, cleanOpId);
+      if (!computed.duplicate) {
+        tx.update(characterRef, computed.patch);
+      }
+      tx.update(pendingRef, {
+        status: PENDING_COST_STATUS.APPLIED,
+        appliedBy: cleanAppliedBy,
+        appliedAt: serverTimestamp()
       });
-    }
-    const pending = pendingCostConverter.fromFirestore(pendingSnapshot);
-    if (pending.status === PENDING_COST_STATUS.APPLIED) {
-      return { applied: false, duplicate: true, pendingCost: pending };
-    }
-    const characterRef = doc(
-      firestoreDb,
-      characterDocPath(campaignId, pending.characterId)
-    );
-    const characterSnapshot = await tx.get(characterRef);
-    if (!characterSnapshot.exists()) {
-      throw new AppError(ERROR_CODES.INVALID_REFERENCE, "Ficha aliada não encontrada.", {
-        characterId: pending.characterId
-      });
-    }
-    const character = characterConverter.fromFirestore(characterSnapshot);
-    const computed = computeCharacterPatch(character, pending, cleanOpId);
-    if (!computed.duplicate) {
-      tx.update(characterRef, computed.patch);
-    }
-    tx.update(pendingRef, {
-      status: PENDING_COST_STATUS.APPLIED,
-      appliedBy: cleanString(appliedBy, "appliedBy"),
-      appliedAt: serverTimestamp()
+      return {
+        applied: !computed.duplicate,
+        duplicate: computed.duplicate,
+        pendingCost: pending
+      };
     });
-    return {
-      applied: !computed.duplicate,
-      duplicate: computed.duplicate,
-      pendingCost: pending
-    };
-  });
+  } catch (error) {
+    // Em concorrência real (dono + Mestre ao mesmo tempo), o segundo commit pode encontrar
+    // `status == "applied"` na regra antes da detecção de conflito MVCC. Se o documento já
+    // foi aplicado por outro cliente autorizado, trata como duplicata idempotente.
+    if (isContentionOrPermissionError(error)) {
+      try {
+        const latestSnapshot = await getDoc(pendingRef);
+        if (latestSnapshot.exists()) {
+          const latest = pendingCostConverter.fromFirestore(latestSnapshot);
+          if (latest.status === PENDING_COST_STATUS.APPLIED) {
+            return { applied: false, duplicate: true, pendingCost: latest };
+          }
+        }
+      } catch {
+        // Sem permissão de leitura ou falha de rede: propaga o erro original.
+      }
+    }
+    throw error;
+  }
 }
 
 export function subscribePendingAllyCosts({

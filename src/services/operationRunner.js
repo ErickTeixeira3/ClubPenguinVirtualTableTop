@@ -1,6 +1,7 @@
 import {
   collection,
   getDocs,
+  orderBy,
   query,
   where
 } from "firebase/firestore";
@@ -191,8 +192,7 @@ export async function runSagaOperation({
 export function buildPendingOperationsQuery({
   firestoreDb = db,
   campaignId,
-  uid,
-  isGM = false
+  uid
 }) {
   if (!campaignId || typeof campaignId !== "string") {
     throw new AppError(
@@ -207,15 +207,16 @@ export function buildPendingOperationsQuery({
     );
   }
 
+  // Apêndice A: o remetente sempre está em visibleTo ("ALL" ou [gmId, uid]),
+  // então a mesma consulta e o mesmo índice composto atendem jogador e Mestre.
   const colRef = collection(firestoreDb, messagesCollectionPath(campaignId));
-  const constraints = [
+  return query(
+    colRef,
+    where("visibleTo", "array-contains-any", ["ALL", uid]),
+    where("sender.uid", "==", uid),
     where("status", "==", MESSAGE_STATUS.PENDING),
-    where("sender.uid", "==", uid)
-  ];
-  if (!isGM) {
-    constraints.push(where("visibleTo", "array-contains-any", ["ALL", uid]));
-  }
-  return query(colRef, ...constraints);
+    orderBy("seq", "asc")
+  );
 }
 
 export async function recoverPendingOperations({

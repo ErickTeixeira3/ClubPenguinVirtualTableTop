@@ -46,6 +46,7 @@ export const firestoreModule = {
     return attachConverter({ kind: "doc", id, path });
   },
   where: (field, op, value) => ({ kind: "where", field, op, value }),
+  orderBy: (field, dir = "asc") => ({ kind: "orderBy", field, dir }),
   or: (...filters) => ({ kind: "or", filters }),
   query: (colRef, ...constraints) => attachConverter({ kind: "query", colRef, constraints }, colRef?.converter || null),
   serverTimestamp: () => "__SERVER_TIMESTAMP__",

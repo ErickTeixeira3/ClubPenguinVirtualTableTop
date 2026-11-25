@@ -10,8 +10,7 @@ import {
   sendEmoteChatMessage,
   sendSkillPingChatMessage,
   sendTextChatMessage,
-  softDeleteChatMessage,
-  updateChatMessageRollData
+  softDeleteChatMessage
 } from "../services/chatMessageService.js";
 import { useAuth } from "../contexts/AuthContext";
 import { useCampaign } from "../contexts/CampaignContext";
@@ -106,15 +105,6 @@ export function useChatRolls() {
     });
 
   // Escritas delegadas ao serviço de mensagens; o hook só assina e vincula contexto.
-  const updateMessageRollData = async (msgId, partialRollData) => {
-    if (!isGM || !campaignId || !msgId) return;
-    await updateChatMessageRollData({
-      campaignId,
-      message: rawMessages.find((m) => m.id === msgId),
-      partialRollData
-    });
-  };
-
   const deleteMessage = async (msgId) => {
     if (!isRealGM || !campaignId || !msgId) return;
     await softDeleteChatMessage({ campaignId, user, msgId });
@@ -126,7 +116,6 @@ export function useChatRolls() {
     sendEmoteMessage,
     sendSkillPing,
     executeRoll,
-    updateMessageRollData,
     deleteMessage
   };
 }

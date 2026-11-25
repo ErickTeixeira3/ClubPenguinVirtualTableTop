@@ -17,13 +17,16 @@ import { useSceneTokens } from "../../hooks/useSceneTokens.js";
 import { useTokenSecrets } from "../../hooks/useTokenSecrets.js";
 import { useBoardReconciliation } from "../../hooks/useBoardReconciliation.js";
 import { useAllyCostsProcessor } from "../../hooks/useAllyCostsProcessor.js";
+import { usePendingSagaRecovery } from "../../hooks/usePendingSagaRecovery.js";
 import { useRefereeLoop } from "../../hooks/useRefereeLoop.js";
+import { useNotifications } from "../../hooks/useNotifications.js";
 import { useTurnPolicy } from "../../contexts/TurnPolicyContext.js";
+import { ROLL_KINDS } from "../../domain/constants.js";
 import { isUserResponsibleForSavingThrow } from "../../domain/permissions.js";
+import { summarizeCombatEntryCosts } from "../../engines/combat/index.js";
+import { composeDamageFormula } from "../../engines/rolls/index.js";
 import { getNoteTypeMeta } from "../journal/noteTypesUi";
 import {
-  ROLL_KINDS,
-  doubleDiceInFormula,
   getActiveCombatant,
   hasControlledByAccess
 } from "../../engines/combatEngine";
@@ -321,11 +324,23 @@ function VTTLayoutInner({
   };
 
   const [damageModalMsg, setDamageModalMsg] = useState(null);
-  const [activeSavingThrowReq, setActiveSavingThrowReq] = useState(null);
+  const [manualSavingThrowReq, setManualSavingThrowReq] = useState(null);
+  const [dismissedSaveIds, setDismissedSaveIds] = useState(() => new Set());
+  const { notifyError } = useNotifications();
 
   const activeSceneId = activeScene?.id || null;
-  const dismissedSaveIdsRef = useRef(new Set());
   const inFlightSaveIdsRef = useRef(new Set());
+
+  const handleDismissSavingThrow = useCallback((saveId) => {
+    if (!saveId) return;
+    setDismissedSaveIds((prev) => {
+      if (prev.has(saveId)) return prev;
+      const next = new Set(prev);
+      next.add(saveId);
+      return next;
+    });
+    setManualSavingThrowReq((prev) => (prev?.id === saveId ? null : prev));
+  }, []);
 
   const editableCharacterIds = useMemo(
     () =>
@@ -349,10 +364,18 @@ function VTTLayoutInner({
     tokenSecretsById: secretsByTokenId,
     characters: allCharacters
   });
-
-    // Revisão pós-6.8 (A20): renova o registro enquanto a ficha destacada estiver aberta. Sem isso,
-    // ele expirava em OPEN_SHEET_TTL_MS (30 min) e a janela principal deixava de ceder a vez,
-    // abrindo o pop-up por um instante antes de a ficha destacada assumi-lo.
+  usePendingSagaRecovery({
+    campaignId,
+    uid: user?.uid || null,
+    isGM: isRealGM,
+    campaign,
+    user,
+    allCharacters,
+    liveTokens: liveTokensWithSecrets,
+    ready: Boolean(campaignId && user?.uid && charactersApi.loaded && tokensApi.loaded),
+    updateCharacterResource,
+    consumeCharacterItem
+  });
 
   const onlineList = Object.values(onlineUsers || {}).filter((u) => u?.online);
   // Fase 3.1 (errata Fase 3 §4.2): nome do jogador resolvido pelo ponto único resolveSpeakerIdentity
@@ -499,27 +522,26 @@ function VTTLayoutInner({
     }
   };
 
+  const answeredSaveIds = useMemo(
+    () =>
+      new Set(
+        (messages || [])
+          .map((m) => m.roll?.respondsTo?.saveId || m.rollData?.respondedToSaveId)
+          .filter(Boolean)
+      ),
+    [messages]
+  );
+
   // Detecta automaticamente novos pedidos de Teste de Resistência direcionados ao jogador / Mestre
-  useEffect(() => {
-    if (!user || !Array.isArray(messages) || messages.length === 0) return;
+  // via derivação pura (sem setState em efeito e com coordenação pela presença por conexão).
+  const autoSavingThrowReq = useMemo(() => {
+    if (!user || !Array.isArray(messages) || messages.length === 0) return null;
 
-    const answeredSaveIds = new Set(
-      messages
-        .map((m) => m.rollData?.respondedToSaveId)
-        .filter(Boolean)
-    );
-
-    // Fase 6.4 (A20): fecha o pop-up automaticamente assim que a resposta chegar ao chat.
-    setActiveSavingThrowReq((prev) =>
-      prev?.id && answeredSaveIds.has(prev.id) ? null : prev
-    );
-
-    // Procura do mais recente para o mais antigo por um pedido recente ainda não respondido
     for (let i = messages.length - 1; i >= 0; i--) {
       const m = messages[i];
       const req = m?.rollData?.savingThrowRequest;
       if (!req || !req.id) continue;
-      if (answeredSaveIds.has(req.id) || dismissedSaveIdsRef.current.has(req.id)) continue;
+      if (answeredSaveIds.has(req.id) || dismissedSaveIds.has(req.id)) continue;
 
       const targetCharacter = req.targetCharacterId
         ? allCharacters.find((character) => character.id === req.targetCharacterId) || null
@@ -546,16 +568,18 @@ function VTTLayoutInner({
         continue;
       }
 
-      // Se a janela principal detectar que a ficha destacada do alvo está aberta, dá preferência
-      // a ela antes de reivindicar o pop-up para evitar abertura dupla entre janelas.
-      if (!standaloneSheetId && hasSheetOpen(user.uid, req.targetCharacterId)) continue;
-      setActiveSavingThrowReq((prev) =>
-        prev?.id === req.id ? prev : { ...req, parentMessageId: m.id }
-      );
-      break;
+      // Se a janela principal detectar conexão `kind: "sheet"` da ficha alvo, cede a vez.
+      if (!standaloneSheetId && hasSheetOpen(user.uid, req.targetCharacterId)) {
+        continue;
+      }
+
+      return { ...req, parentMessageId: m.id };
     }
+    return null;
   }, [
     messages,
+    answeredSaveIds,
+    dismissedSaveIds,
     user,
     isGM,
     campaign?.gmId,
@@ -565,12 +589,18 @@ function VTTLayoutInner({
     hasSheetOpen
   ]);
 
+  const activeSavingThrowReq =
+    manualSavingThrowReq && !answeredSaveIds.has(manualSavingThrowReq.id)
+      ? manualSavingThrowReq
+      : autoSavingThrowReq;
+
   const handleExecuteDamageRoll = async ({
     isCrit,
     baseFormula,
     critFormula,
     extraDamage,
     selectedTriggers = [],
+    selectedAllyAssists = [],
     attackMessage,
     character
   }) => {
@@ -579,25 +609,22 @@ function VTTLayoutInner({
       allCharacters.find(
         (c) => c.id === (attackMessage?.sender?.characterId || attackMessage?.characterId)
       ) ||
-      activeCharacter;
+      null;
+    if (!attacker) {
+      notifyError("A ficha que originou esta rolagem não está disponível.");
+      return false;
+    }
 
-    // 1. Deduz custos de recursos ou itens dos gatilhos selecionados
-    // (Fase 3.1 / V-05: MP/HP de matriz GM/NPC saem da instância do token atacante)
-    // 2. Fórmula final de dano (Normal vs Crítico + Extra + Gatilhos com dados dobrados no crítico)
-    const coreFormula = isCrit
-      ? String(critFormula || "").trim() || doubleDiceInFormula(baseFormula)
-      : baseFormula;
-    const formattedExtra = isCrit && extraDamage
-      ? doubleDiceInFormula(extraDamage)
-      : extraDamage;
-    const triggerFormulas = selectedTriggers
-      .map((t) => (isCrit && t.formula ? doubleDiceInFormula(t.formula) : t.formula))
-      .filter(Boolean);
-    const parts = [coreFormula, formattedExtra, ...triggerFormulas].filter(Boolean);
-    const combinedFormula = parts.join(" + ");
+    const allSelectedModifiers = [...selectedTriggers, ...selectedAllyAssists];
+    const combinedFormula = composeDamageFormula({
+      isCrit,
+      baseFormula,
+      critFormula,
+      extraDamage,
+      triggerFormulas: allSelectedModifiers
+    });
 
-    // 3. Verifica se algum gatilho exige Teste de Resistência
-    const triggerWithSave = selectedTriggers.find(
+    const triggerWithSave = allSelectedModifiers.find(
       (t) => t.savingThrow?.enabled
     );
     const saveToAttach =
@@ -607,13 +634,48 @@ function VTTLayoutInner({
         ? attackMessage.rollData.damageConfig.savingThrow
         : null);
 
-    const triggerNames = selectedTriggers.map((t) => t.name);
+    const triggerNames = allSelectedModifiers.map((t) =>
+      t.allyCharacterName ? `${t.allyCharacterName}: ${t.name}` : t.name
+    );
     const baseTitle = attackMessage?.rollData?.title || "Ataque";
     const rollTitle = `${baseTitle} — ${isCrit ? "Dano Crítico" : "Dano"}${
       triggerNames.length > 0 ? ` (+ ${triggerNames.join(", ")})` : ""
     }`;
 
+    const messageTargets = Array.isArray(attackMessage?.roll?.targets)
+      ? attackMessage.roll.targets
+      : [];
     const prevTargetInfo = attackMessage?.rollData?.targetInfo || null;
+    const targetsOverride =
+      messageTargets.length > 0
+        ? messageTargets
+        : prevTargetInfo?.tokenId
+          ? [prevTargetInfo]
+          : null;
+
+    const triggerCostSummary = summarizeCombatEntryCosts(selectedTriggers);
+    const hasOwnCosts =
+      triggerCostSummary.mp > 0 ||
+      triggerCostSummary.hp > 0 ||
+      triggerCostSummary.itemsToConsume.length > 0;
+
+    // Monta pendingCosts/{opId} para cada custo de aliado (D-DER-3 / INT-13)
+    const allyCosts = [];
+    for (const assist of selectedAllyAssists) {
+      if (!assist?.allyCharacterId) continue;
+      const summary = summarizeCombatEntryCosts([assist]);
+      const costsObj = {};
+      if (summary.mp > 0) costsObj.mp = summary.mp;
+      if (summary.hp > 0) costsObj.hp = summary.hp;
+      const itemId = summary.itemsToConsume[0]?.itemId || null;
+      if (Object.keys(costsObj).length > 0 || itemId) {
+        allyCosts.push({
+          characterId: assist.allyCharacterId,
+          costs: costsObj,
+          itemId
+        });
+      }
+    }
 
     await executeRoll({
       title: rollTitle,
@@ -639,49 +701,45 @@ function VTTLayoutInner({
       savingThrow: saveToAttach,
       rollKind: ROLL_KINDS.DAMAGE,
       deferSecondaryDamage: false,
-      targetInfoOverride: prevTargetInfo
-        ? {
-            tokenId: prevTargetInfo.tokenId,
-            sceneId: prevTargetInfo.sceneId,
-            characterId: prevTargetInfo.characterId,
-            name: prevTargetInfo.name,
-            imageUrl: prevTargetInfo.imageUrl,
-            isAttackRoll: false,
-            isHit: null
-          }
-        : null,
+      targetsOverride,
       parentMessageId: attackMessage?.id || null,
-      costs: [
-        {
-          kind: "combat_items",
-          characterId: attacker?.id || null,
-          actorTokenId: resolveActorToken(attacker)?.id || null,
-          sceneId: activeSceneId,
-          items: selectedTriggers
-        }
-      ],
-      executeEffects: ({ opId }) =>
-        consumeCombatCosts({
-          campaignId,
-          campaign,
-          user,
-          character: attacker,
-          actorToken: resolveActorToken(attacker),
-          sceneId: activeSceneId,
-          itemsToConsume: selectedTriggers,
-          updateCharacterResource,
-          consumeCharacterItem,
-          opId
-        })
+      allyCosts,
+      costs: hasOwnCosts
+        ? [
+            {
+              kind: "combat_items",
+              characterId: attacker.id,
+              actorTokenId: resolveActorToken(attacker)?.id || null,
+              sceneId: activeSceneId,
+              items: selectedTriggers
+            }
+          ]
+        : [],
+      executeEffects: hasOwnCosts
+        ? ({ opId }) =>
+            consumeCombatCosts({
+              campaignId,
+              campaign,
+              user,
+              character: attacker,
+              actorToken: resolveActorToken(attacker),
+              sceneId: activeSceneId,
+              itemsToConsume: selectedTriggers,
+              updateCharacterResource,
+              consumeCharacterItem,
+              opId
+            })
+        : null
     });
 
     setSidebarOpen(true);
     setActiveSidebarTab("chat");
+    return true;
   };
 
   const handleOpenSavingThrowModal = (req) => {
     if (!req?.id) return;
-    if (messages.some((m) => m.rollData?.respondedToSaveId === req.id)) {
+    if (answeredSaveIds.has(req.id)) {
       return;
     }
     const targetCharacter = req.targetCharacterId
@@ -691,6 +749,7 @@ function VTTLayoutInner({
       ? liveTokensWithSecrets.find((token) => token.id === req.targetTokenId) || null
       : null;
     if (
+      !isGM &&
       !isUserResponsibleForSavingThrow({
         uid: user?.uid,
         isGM,
@@ -702,7 +761,7 @@ function VTTLayoutInner({
     ) {
       return;
     }
-    setActiveSavingThrowReq(req);
+    setManualSavingThrowReq(req);
   };
 
   const handleExecuteSavingThrow = async ({
@@ -716,25 +775,24 @@ function VTTLayoutInner({
     if (!savingThrowRequest || !saveId) return false;
     if (inFlightSaveIdsRef.current.has(saveId)) return false;
 
-    const alreadyAnswered = messages.some(
-      (m) => m.rollData?.respondedToSaveId === saveId
-    );
-    if (alreadyAnswered) {
-      dismissedSaveIdsRef.current.add(saveId);
-      setActiveSavingThrowReq((prev) => (prev?.id === saveId ? null : prev));
+    if (answeredSaveIds.has(saveId)) {
+      handleDismissSavingThrow(saveId);
       return false;
     }
 
     inFlightSaveIdsRef.current.add(saveId);
-    dismissedSaveIdsRef.current.add(saveId);
 
     try {
-      // Fase 3.1 (V-05): MP/HP de matriz GM/NPC saem da instância do token defensor
       const parsedDc = Number(savingThrowRequest.dc);
       const dc = Number.isFinite(parsedDc) ? parsedDc : 10;
+      const assistCostSummary = summarizeCombatEntryCosts(selectedAssists);
+      const hasAssistCosts =
+        assistCostSummary.mp > 0 ||
+        assistCostSummary.hp > 0 ||
+        assistCostSummary.itemsToConsume.length > 0;
 
       await executeRoll({
-        title: `Resistência (${attributeLabel}) — ${savingThrowRequest.sourceRollName || "Teste"}`,
+        title: `Resistência (${attributeLabel}) — ${savingThrowRequest.sourceName || savingThrowRequest.sourceRollName || "Teste"}`,
         categoryColor: "#7e22ce",
         description: savingThrowRequest.effectDescription || "",
         character: defenderCharacter,
@@ -752,44 +810,46 @@ function VTTLayoutInner({
         respondedToSaveId: saveId,
         requestMessageId: savingThrowRequest.parentMessageId,
         parentMessageId: savingThrowRequest.parentMessageId,
-        savingThrowOutcome: {
-          dc,
-          attribute: attributeLabel,
-          effectDescription: savingThrowRequest.effectDescription || ""
-        },
-        costs: [
-          {
-            kind: "combat_items",
-            characterId: defenderCharacter?.id || null,
-            actorTokenId: savingThrowRequest.targetTokenId || null,
-            sceneId: savingThrowRequest.targetSceneId || activeSceneId,
-            items: selectedAssists
-          }
-        ],
-        executeEffects: ({ opId }) =>
-          consumeCombatCosts({
-            campaignId,
-            campaign,
-            user,
-            character: defenderCharacter,
-            actorToken: resolveActorToken(
-              defenderCharacter,
-              savingThrowRequest.targetTokenId
-            ),
-            sceneId: savingThrowRequest.targetSceneId || activeSceneId,
-            itemsToConsume: selectedAssists,
-            updateCharacterResource,
-            consumeCharacterItem,
-            opId
-          })
+        costs: hasAssistCosts
+          ? [
+              {
+                kind: "combat_items",
+                characterId: defenderCharacter?.id || null,
+                actorTokenId: savingThrowRequest.targetTokenId || null,
+                sceneId: savingThrowRequest.targetSceneId || activeSceneId,
+                items: selectedAssists
+              }
+            ]
+          : [],
+        executeEffects: hasAssistCosts
+          ? ({ opId }) =>
+              consumeCombatCosts({
+                campaignId,
+                campaign,
+                user,
+                character: defenderCharacter,
+                actorToken: resolveActorToken(
+                  defenderCharacter,
+                  savingThrowRequest.targetTokenId
+                ),
+                sceneId: savingThrowRequest.targetSceneId || activeSceneId,
+                itemsToConsume: selectedAssists,
+                updateCharacterResource,
+                consumeCharacterItem,
+                opId
+              })
+          : null
       });
 
-      setActiveSavingThrowReq(null);
+      handleDismissSavingThrow(saveId);
       if (!standaloneSheetId) {
         setSidebarOpen(true);
         setActiveSidebarTab("chat");
       }
       return true;
+    } catch (error) {
+      notifyError(error);
+      return false;
     } finally {
       inFlightSaveIdsRef.current.delete(saveId);
     }
@@ -797,13 +857,17 @@ function VTTLayoutInner({
 
   const handleApplyCombatEffect = async ({
     msg,
+    targetTokenId = null,
     baseValue,
     scaleMode = "full",
     customValue = null,
     effectType = "damage",
     manualModifiers = []
   }) => {
-    const targetRef = msg?.roll?.targets?.[0] || null;
+    const messageTargets = Array.isArray(msg?.roll?.targets) ? msg.roll.targets : [];
+    const targetRef = targetTokenId
+      ? messageTargets.find((entry) => entry?.tokenId === targetTokenId) || null
+      : messageTargets[0] || null;
     const targetToken = targetRef?.tokenId
       ? liveTokensWithSecrets.find((token) => token.id === targetRef.tokenId) || null
       : null;
@@ -817,6 +881,7 @@ function VTTLayoutInner({
       campaignId,
       user,
       message: msg,
+      targetTokenId: targetRef?.tokenId || null,
       baseValue,
       scaleMode,
       customValue,
@@ -901,10 +966,10 @@ function VTTLayoutInner({
     // Mensagem de texto comum
     await sendTextMessage({
       content: raw,
+      character: activeCharacter,
       senderName: speaker.senderName,
-      senderPhotoURL: speaker.senderPhotoURL,
-      characterId: speaker.characterId,
-      characterMediaId: speaker.characterMediaId
+      senderImage: speaker.image,
+      visibility: rollVisibility
     });
     setSidebarOpen(true);
     setActiveSidebarTab("chat");
@@ -923,23 +988,22 @@ function VTTLayoutInner({
 
     await sendEmoteMessage({
       icon: emote.id,
+      character: activeCharacter,
       senderName: speaker.senderName,
-      senderPhotoURL: speaker.senderPhotoURL,
-      characterId: speaker.characterId,
-      characterMediaId: speaker.characterMediaId,
+      senderImage: speaker.image,
       visibility: rollVisibility
     });
     setSidebarOpen(true);
     setActiveSidebarTab("chat");
   };
 
-  // Fase 5: props dos modais de combate, compartilhadas pela mesa e pela janela destacada
+  // Fase 5 / Fase 9: props dos modais de combate, sem ref mutada como prop
   const combatModalsProps = {
     damageModalMsg,
     setDamageModalMsg,
     activeSavingThrowReq,
-    setActiveSavingThrowReq,
-    dismissedSaveIdsRef,
+    setActiveSavingThrowReq: setManualSavingThrowReq,
+    onDismissSavingThrow: handleDismissSavingThrow,
     allCharacters,
     handleExecuteDamageRoll,
     handleExecuteSavingThrow

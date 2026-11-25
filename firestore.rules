@@ -30,16 +30,16 @@ service cloud.firestore {
     }
 
     function isGM(campaignId) {
+      let campPath = /databases/$(database)/documents/campaigns/$(campaignId);
       return isMember(campaignId) &&
-        exists(/databases/$(database)/documents/campaigns/$(campaignId)) &&
-        'gmId' in get(/databases/$(database)/documents/campaigns/$(campaignId)).data &&
-        get(/databases/$(database)/documents/campaigns/$(campaignId)).data.gmId == request.auth.uid;
+        exists(campPath) &&
+        get(campPath).data.get('gmId', '') == request.auth.uid;
     }
 
     function isValidImageRef(img) {
       return img is map &&
+        img.size() == 2 &&
         img.keys().hasAll(['mediaId', 'url']) &&
-        img.keys().hasOnly(['mediaId', 'url']) &&
         (img.mediaId == null || (img.mediaId is string && img.mediaId.size() > 0)) &&
         (img.url == null || (img.url is string && img.url.size() > 0 && img.url.size() < 2048 && img.url.matches('(?i)^https?://[^\\s]+$'))) &&
         !(img.mediaId != null && img.url != null);
@@ -327,103 +327,79 @@ service cloud.firestore {
 
       // Chat e Rolagens (endurecido na Fase 9)
       match /messages/{messageId} {
-        function isValidMessageSender(sender) {
-          return sender is map &&
-            sender.keys().hasOnly(['uid', 'characterId', 'displayName', 'image']) &&
-            sender.uid is string && sender.uid.size() > 0 &&
-            (sender.characterId == null ||
-              (sender.characterId is string && sender.characterId.size() > 0)) &&
-            sender.displayName is string && sender.displayName.size() > 0 &&
-            isValidImageRef(sender.image);
+        function isValidMessageSender(s) {
+          return s is map &&
+            s.keys().hasOnly(['uid', 'characterId', 'displayName', 'image']) &&
+            s.uid == request.auth.uid &&
+            (s.characterId == null || s.characterId is string) &&
+            s.displayName is string && s.displayName.size() > 0 &&
+            isValidImageRef(s.image);
         }
 
-        function isValidHitEvaluation(hitEvaluation) {
-          return hitEvaluation is map &&
-            hitEvaluation.keys().hasOnly(['status', 'results']) &&
-            hitEvaluation.status in ['pending', 'done', 'none'] &&
-            hitEvaluation.results is list &&
-            hitEvaluation.results.size() <= 4 &&
-            isValidHitResultAt(hitEvaluation.results, 0) &&
-            isValidHitResultAt(hitEvaluation.results, 1) &&
-            isValidHitResultAt(hitEvaluation.results, 2) &&
-            isValidHitResultAt(hitEvaluation.results, 3);
+        function isValidHitEvaluation(he) {
+          let k = ['tokenId', 'hit', 'crit', 'fumble'];
+          let r = he.results;
+          let n = r.size();
+          return he is map &&
+            he.keys().hasOnly(['status', 'results']) &&
+            he.status in ['pending', 'done', 'none'] &&
+            r is list && n <= 8 &&
+            (n < 1 || (r[0].keys().hasOnly(k) && r[0].hit is bool)) &&
+            (n < 2 || (r[1].keys().hasOnly(k) && r[1].hit is bool)) &&
+            (n < 3 || (r[2].keys().hasOnly(k) && r[2].hit is bool)) &&
+            (n < 4 || (r[3].keys().hasOnly(k) && r[3].hit is bool)) &&
+            (n < 5 || (r[4].keys().hasOnly(k) && r[4].hit is bool)) &&
+            (n < 6 || (r[5].keys().hasOnly(k) && r[5].hit is bool)) &&
+            (n < 7 || (r[6].keys().hasOnly(k) && r[6].hit is bool)) &&
+            (n < 8 || (r[7].keys().hasOnly(k) && r[7].hit is bool));
         }
 
-        function isValidHitResultAt(results, index) {
-          return index >= results.size() || (
-            results[index] is map &&
-            results[index].keys().hasOnly(['tokenId', 'hit', 'crit', 'fumble']) &&
-            results[index].tokenId is string && results[index].tokenId.size() > 0 &&
-            results[index].hit is bool &&
-            results[index].crit is bool &&
-            results[index].fumble is bool
-          );
+        function hasValidTargets(t) {
+          let k = ['tokenId', 'sceneId', 'characterId', 'label'];
+          let n = t.size();
+          return t is list && n <= 8 &&
+            (n < 1 || t[0].keys().hasOnly(k)) &&
+            (n < 2 || t[1].keys().hasOnly(k)) &&
+            (n < 3 || t[2].keys().hasOnly(k)) &&
+            (n < 4 || t[3].keys().hasOnly(k)) &&
+            (n < 5 || t[4].keys().hasOnly(k)) &&
+            (n < 6 || t[5].keys().hasOnly(k)) &&
+            (n < 7 || t[6].keys().hasOnly(k)) &&
+            (n < 8 || t[7].keys().hasOnly(k));
         }
 
-        function isValidTargetAt(targets, index) {
-          return index >= targets.size() || (
-            targets[index] is map &&
-            targets[index].keys().hasOnly(['tokenId', 'sceneId', 'characterId', 'label']) &&
-            targets[index].tokenId is string && targets[index].tokenId.size() > 0 &&
-            (targets[index].sceneId == null || targets[index].sceneId is string) &&
-            (targets[index].characterId == null || targets[index].characterId is string) &&
-            targets[index].label is string && targets[index].label.size() > 0
-          );
-        }
-
-        function hasValidTargets(targets) {
-          return targets is list && targets.size() <= 4 &&
-            isValidTargetAt(targets, 0) && isValidTargetAt(targets, 1) &&
-            isValidTargetAt(targets, 2) && isValidTargetAt(targets, 3);
-        }
-
-        function isValidSavingThrowRequest(saveRequest) {
-          return saveRequest == null || (
-            saveRequest is map &&
-            saveRequest.keys().hasOnly([
-              'id', 'targetCharacterId', 'targetTokenId', 'targetSceneId',
-              'dc', 'attributeKey', 'effectDescription', 'sourceName'
-            ]) &&
-            saveRequest.id is string && saveRequest.id.size() > 0 &&
-            (saveRequest.targetCharacterId == null || saveRequest.targetCharacterId is string) &&
-            (saveRequest.targetTokenId == null || saveRequest.targetTokenId is string) &&
-            (saveRequest.targetSceneId == null || saveRequest.targetSceneId is string) &&
-            saveRequest.dc is number &&
-            saveRequest.attributeKey is string && saveRequest.attributeKey.size() > 0 &&
-            saveRequest.effectDescription is string &&
-            saveRequest.sourceName is string
-          );
-        }
-
-        function isValidRespondsTo(respondsTo) {
-          return respondsTo == null || (
-            respondsTo is map &&
-            respondsTo.keys().hasOnly(['messageId', 'saveId']) &&
-            respondsTo.messageId is string && respondsTo.messageId.size() > 0 &&
-            respondsTo.saveId is string && respondsTo.saveId.size() > 0
-          );
-        }
-
-        function isValidRollPayload(roll) {
-          return roll is map &&
-            roll.keys().hasOnly([
+        function isValidRollPayload(r) {
+          return r is map &&
+            r.keys().hasOnly([
               'kind', 'title', 'icon', 'color', 'rolls', 'costs', 'targets',
               'hitEvaluation', 'savingThrowRequest', 'respondsTo', 'secondary',
               'allyCostOps', 'appliedEffects'
             ]) &&
-            roll.kind in [
+            r.appliedEffects is map &&
+            r.appliedEffects.size() == 0 &&
+            r.kind in [
               'attack', 'damage', 'heal', 'mp_damage', 'mp_heal',
               'saving_throw', 'check', 'utility'
             ] &&
-            roll.title is string && roll.title.size() > 0 &&
-            (roll.icon == null || roll.icon is string) &&
-            roll.color is string && roll.color.size() > 0 &&
-            roll.rolls is list && roll.costs is list && hasValidTargets(roll.targets) &&
-            isValidHitEvaluation(roll.hitEvaluation) &&
-            isValidSavingThrowRequest(roll.savingThrowRequest) &&
-            isValidRespondsTo(roll.respondsTo) &&
-            (roll.secondary == null || roll.secondary is map) &&
-            roll.allyCostOps is list && roll.appliedEffects is map;
+            r.title is string && r.title.size() > 0 &&
+            r.rolls is list && r.costs is list && r.allyCostOps is list &&
+            hasValidTargets(r.targets) &&
+            isValidHitEvaluation(r.hitEvaluation) &&
+            (r.savingThrowRequest == null || (
+              r.savingThrowRequest is map &&
+              r.savingThrowRequest.keys().hasOnly([
+                'id', 'targetCharacterId', 'targetTokenId', 'targetSceneId',
+                'dc', 'attributeKey', 'effectDescription', 'sourceName'
+              ]) &&
+              r.savingThrowRequest.id is string &&
+              r.savingThrowRequest.dc is number
+            )) &&
+            (r.respondsTo == null || (
+              r.respondsTo is map &&
+              r.respondsTo.keys().hasOnly(['messageId', 'saveId']) &&
+              r.respondsTo.messageId is string &&
+              r.respondsTo.saveId is string
+            ));
         }
 
         function hasValidMessageAudience(data) {
@@ -433,58 +409,31 @@ service cloud.firestore {
               !('ALL' in data.visibleTo) &&
               data.sender.uid in data.visibleTo &&
               get(/databases/$(database)/documents/campaigns/$(campaignId)).data.gmId in data.visibleTo &&
-              data.visibleTo.size() ==
-                (data.sender.uid == get(/databases/$(database)/documents/campaigns/$(campaignId)).data.gmId ? 1 : 2))
+              data.visibleTo.size() <= 2)
           );
-        }
-
-        function isValidMessageShape(data) {
-          return data is map &&
-            data.keys().hasOnly([
-              'campaignId', 'type', 'seq', 'visibility', 'visibleTo', 'sender',
-              'status', 'opId', 'content', 'emote', 'skillPing', 'roll',
-              'isDeleted', 'deletedAt', 'deletedBy', 'createdAt', 'updatedAt'
-            ]) &&
-            data.campaignId == campaignId &&
-            data.type in ['text', 'emote', 'skill_ping', 'roll'] &&
-            data.seq is int && data.seq > 0 &&
-            data.visibility in ['public', 'gm_only'] &&
-            isValidMessageSender(data.sender) &&
-            hasValidMessageAudience(data) &&
-            data.status in ['committed', 'pending', 'failed'] &&
-            (data.opId == null || (data.opId is string && data.opId.size() > 0)) &&
-            (data.status != 'pending' || data.opId is string) &&
-            data.content is string &&
-            data.isDeleted is bool &&
-            (data.deletedAt == null || data.deletedAt is timestamp) &&
-            (data.deletedBy == null || data.deletedBy is string) &&
-            data.createdAt is timestamp && data.updatedAt is timestamp &&
-            (data.type != 'text' || data.content.size() > 0) &&
-            (data.type != 'emote' ||
-              ('emote' in data && data.emote is map && data.emote.icon is string && data.emote.icon.size() > 0)) &&
-            (data.type != 'skill_ping' ||
-              ('skillPing' in data && data.skillPing is map && data.skillPing.name is string && data.skillPing.name.size() > 0)) &&
-            (data.type != 'roll' || ('roll' in data && isValidRollPayload(data.roll)));
         }
 
         function isLinkedToChatCounter(data) {
           let chatPath = /databases/$(database)/documents/campaigns/$(campaignId)/state/chat;
+          let before = get(chatPath).data;
+          let after = getAfter(chatPath).data;
           return exists(chatPath) &&
-            get(chatPath).data.lastSeq is int &&
-            data.seq == get(chatPath).data.lastSeq + 1 &&
-            data.seq == getAfter(chatPath).data.lastSeq &&
-            getAfter(chatPath).data.lastMessageId == messageId;
+            before.lastSeq is int &&
+            data.seq == before.lastSeq + 1 &&
+            data.seq == after.lastSeq &&
+            after.lastMessageId == messageId;
         }
 
         function canRespondForCharacter(characterId) {
           let characterPath = /databases/$(database)/documents/campaigns/$(campaignId)/characters/$(characterId);
+          let charData = get(characterPath).data;
           return exists(characterPath) && (
-            (get(characterPath).data.type == 'npc' && isGM(campaignId)) ||
-            (get(characterPath).data.type == 'pc' && (
-              get(characterPath).data.ownerId == request.auth.uid ||
-              ('editableBy' in get(characterPath).data &&
-                (request.auth.uid in get(characterPath).data.editableBy ||
-                 'ALL' in get(characterPath).data.editableBy))
+            isGM(campaignId) ||
+            (charData.type == 'pc' && (
+              charData.ownerId == request.auth.uid ||
+              ('editableBy' in charData &&
+                (request.auth.uid in charData.editableBy ||
+                 'ALL' in charData.editableBy))
             ))
           );
         }
@@ -497,6 +446,7 @@ service cloud.firestore {
           return messageId == 'save_' + response.saveId &&
             exists(sourcePath) &&
             source.type == 'roll' && source.roll is map &&
+            'savingThrowRequest' in source.roll &&
             saveRequest is map && saveRequest.id == response.saveId && (
               (saveRequest.targetCharacterId is string &&
                 saveRequest.targetCharacterId.size() > 0 &&
@@ -537,22 +487,40 @@ service cloud.firestore {
                   request.resource.data.roll.hitEvaluation.status == 'done'))));
         }
 
+        function canCreateMessage() {
+          let d = request.resource.data;
+          return d.keys().hasOnly([
+              'campaignId', 'type', 'seq', 'visibility', 'visibleTo', 'sender',
+              'status', 'opId', 'content', 'emote', 'skillPing', 'roll',
+              'isDeleted', 'deletedAt', 'deletedBy', 'createdAt', 'updatedAt'
+            ]) &&
+            d.campaignId == campaignId &&
+            d.type in ['text', 'emote', 'skill_ping', 'roll'] &&
+            d.seq is int && d.seq > 0 &&
+            d.status in ['committed', 'pending'] &&
+            (d.status != 'pending' || d.opId is string) &&
+            d.isDeleted == false &&
+            d.deletedAt == null &&
+            d.deletedBy == null &&
+            d.createdAt == request.time &&
+            d.updatedAt == request.time &&
+            isValidMessageSender(d.sender) &&
+            (d.type != 'text' || (d.content is string && d.content.size() > 0)) &&
+            (d.type != 'emote' || (d.emote is map && d.emote.icon is string)) &&
+            (d.type != 'skill_ping' || (d.skillPing is map && d.skillPing.name is string)) &&
+            (d.type != 'roll' || isValidRollPayload(d.roll)) &&
+            isMember(campaignId) &&
+            hasValidMessageAudience(d) &&
+            isLinkedToChatCounter(d) &&
+            (
+              (d.type == 'roll' && d.roll.respondsTo != null)
+                ? isAuthorizedSavingThrowResponse(d)
+                : !messageId.matches('^save_.*')
+            );
+        }
+
         allow read: if isMember(campaignId) && canSeeResource(campaignId, resource.data);
-        allow create: if isMember(campaignId) &&
-          isValidMessageShape(request.resource.data) &&
-          request.resource.data.sender.uid == request.auth.uid &&
-          request.resource.data.status in ['committed', 'pending'] &&
-          request.resource.data.isDeleted == false &&
-          request.resource.data.deletedAt == null &&
-          request.resource.data.deletedBy == null &&
-          request.resource.data.createdAt == request.time &&
-          request.resource.data.updatedAt == request.time &&
-          isLinkedToChatCounter(request.resource.data) &&
-          (request.resource.data.type != 'roll' ||
-            request.resource.data.roll.appliedEffects.size() == 0) &&
-          (request.resource.data.type != 'roll' ||
-            request.resource.data.roll.respondsTo == null ||
-            isAuthorizedSavingThrowResponse(request.resource.data));
+        allow create: if canCreateMessage();
         allow update: if isMember(campaignId) &&
           (isSenderStatusTransition() || isGmMessageMutation());
         allow delete: if isGM(campaignId);
@@ -565,12 +533,14 @@ service cloud.firestore {
         }
 
         function canEditPendingCostCharacter(characterId) {
+          let path = characterPath(characterId);
+          let charData = get(path).data;
           return characterId is string && characterId.size() > 0 &&
-            exists(characterPath(characterId)) && (
-              get(characterPath(characterId)).data.ownerId == request.auth.uid ||
-              ('editableBy' in get(characterPath(characterId)).data &&
-                (request.auth.uid in get(characterPath(characterId)).data.editableBy ||
-                 'ALL' in get(characterPath(characterId)).data.editableBy))
+            exists(path) && (
+              charData.ownerId == request.auth.uid ||
+              ('editableBy' in charData &&
+                (request.auth.uid in charData.editableBy ||
+                 'ALL' in charData.editableBy))
             );
         }
 
@@ -600,11 +570,14 @@ service cloud.firestore {
 
         function wasAppliedAtomically(data) {
           let path = characterPath(data.characterId);
+          let before = get(path).data;
+          let after = getAfter(path).data;
           return exists(path) &&
-            getAfter(path).data.rev is int && get(path).data.rev is int &&
-            getAfter(path).data.rev > get(path).data.rev &&
-            getAfter(path).data.recentOps is map &&
-            opId in getAfter(path).data.recentOps;
+            after.recentOps is map &&
+            opId in after.recentOps && (
+              (before.recentOps is map && opId in before.recentOps) ||
+              (after.rev is int && before.rev is int && after.rev > before.rev)
+            );
         }
 
         allow read: if isMember(campaignId) && (
@@ -619,13 +592,13 @@ service cloud.firestore {
           request.resource.data.appliedAt == null &&
           request.resource.data.createdAt == request.time;
         allow update: if isMember(campaignId) &&
-          isValidPendingCost(request.resource.data) &&
           resource.data.status == 'pending' &&
           request.resource.data.status == 'applied' &&
           request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['status', 'appliedBy', 'appliedAt']) &&
           request.resource.data.appliedBy == request.auth.uid &&
           request.resource.data.appliedAt == request.time &&
+          isValidPendingCost(request.resource.data) &&
           (isGM(campaignId) || canEditPendingCostCharacter(resource.data.characterId)) &&
           wasAppliedAtomically(request.resource.data);
         allow delete: if isGM(campaignId);

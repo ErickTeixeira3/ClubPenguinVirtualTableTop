@@ -4,6 +4,7 @@ import { useMembers } from "../../contexts/MembersContext";
 import { useMediaUrl } from "../../hooks/useMediaUrl";
 import { ROLL_KINDS } from "../../engines/combatEngine";
 import { resolveSpeakerIdentity } from "../../domain/speakerIdentity.js";
+import { adaptMessageForLegacyChat } from "../../engines/chat/messageSelector.js";
 import MessageAvatar from "./MessageAvatar";
 import EmoteMessageCard from "./EmoteMessageCard";
 import SkillPingCard from "./SkillPingCard";
@@ -141,10 +142,9 @@ export default function ChatSidebarPanel({
 
     await onSendText({
       content: raw,
+      character: speakAs === "player" ? null : currentIdentity.character,
       senderName: currentIdentity.name,
-      senderPhotoURL: currentIdentity.senderPhotoURL,
-      characterId: currentIdentity.characterId,
-      characterMediaId: currentIdentity.characterMediaId,
+      senderImage: currentIdentity.image,
       visibility: rollVisibility
     });
   };
@@ -256,7 +256,8 @@ export default function ChatSidebarPanel({
           WebkitUserSelect: "text"
         }}
       >
-        {(messages || []).map((msg) => {
+        {(messages || []).map((rawMsg) => {
+          const msg = adaptMessageForLegacyChat(rawMsg);
           const isSecret = msg.visibility && msg.visibility !== "public";
 
           if (msg.type === "emote" && msg.icon) {
@@ -283,7 +284,7 @@ export default function ChatSidebarPanel({
             );
           }
 
-          if (msg.type === "ability_roll" && msg.rollData) {
+          if ((msg.type === "roll" || msg.type === "ability_roll") && msg.rollData) {
             return (
               <RollMessageCard
                 key={msg.id}

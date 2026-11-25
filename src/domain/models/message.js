@@ -140,6 +140,7 @@ function normalizeSkillPing(rawSkill) {
       typeof rawSkill.hitFormula === "string" ? rawSkill.hitFormula : "",
     effectFormula:
       typeof rawSkill.effectFormula === "string" ? rawSkill.effectFormula : "",
+    rollKind: trimOrNull(rawSkill.rollKind),
     trigger: trimOrEmpty(rawSkill.trigger) || "active",
     effectType: trimOrEmpty(rawSkill.effectType) || EFFECT_TYPES.DAMAGE,
     savingThrow: createDefaultSavingThrow(rawSkill.savingThrow),

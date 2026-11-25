@@ -25,6 +25,7 @@ export function useCharacters() {
   const { user } = useAuth();
   const { campaignId, campaign, isRealGM, isGM } = useCampaign();
   const [rawItems, setRawItems] = useState([]);
+  const [loadedSessionKey, setLoadedSessionKey] = useState(null);
   const { folders: dedicatedFolders, setFolders: setDedicatedFolders } = useFolders(
     FOLDER_DOMAINS.CHARACTER
   );
@@ -32,6 +33,10 @@ export function useCharacters() {
   const listenerUid = user?.uid || null;
   const campaignReady = Boolean(campaign);
   const gmId = campaign?.gmId || null;
+  const sessionKey =
+    listenerUid && campaignId && campaignReady
+      ? `${campaignId}:${listenerUid}:${isRealGM ? "gm" : "player"}`
+      : null;
 
   useEffect(() => {
     if (!listenerUid || !campaignId || !campaignReady) return;
@@ -40,10 +45,15 @@ export function useCharacters() {
       gmId,
       isRealGM,
       uid: listenerUid,
-      onData: setRawItems,
+      onData: (items) => {
+        setRawItems(items);
+        setLoadedSessionKey(sessionKey);
+      },
       onError: notifyError
     });
-  }, [listenerUid, campaignId, campaignReady, isRealGM, gmId]);
+  }, [listenerUid, campaignId, campaignReady, isRealGM, gmId, sessionKey]);
+
+  const loaded = Boolean(sessionKey && loadedSessionKey === sessionKey);
 
   const rawCharacters = useMemo(
     () => rawItems.filter((i) => !i.isFolder && !i.isDeleted),
@@ -290,6 +300,7 @@ export function useCharacters() {
     characters,
     allCharacters: rawCharacters,
     folders,
+    loaded,
     canEditCharacter,
     canEditFolder,
     canDeleteCharacter,

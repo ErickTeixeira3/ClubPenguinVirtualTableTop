@@ -1,9 +1,38 @@
-import { EFFECT_TYPES, ROLL_KINDS, canUserSeeTargetDefense, canUserSeeTargetOutcome, computeModifiedEffectValue } from "../../engines/combatEngine";
-import { isUserResponsibleForSavingThrow } from "../../domain/permissions.js";
+import { useState } from "react";
+import {
+  EFFECT_TYPE_META,
+  EFFECT_TYPES,
+  HIT_EVALUATION_STATUS,
+  ROLL_KINDS
+} from "../../domain/constants.js";
+import {
+  canSeeTargetOutcome,
+  isUserResponsibleForSavingThrow
+} from "../../domain/permissions.js";
+import {
+  computeModifiedEffectValue,
+  evaluateSavingThrowOutcome
+} from "../../engines/combat/index.js";
 import { isAttackRollMessage } from "../../engines/rolls/rollClassifier.js";
 import { adaptMessageForLegacyChat } from "../../engines/chat/messageSelector.js";
 import { renderCpFlashIcon } from "../sheets/CpFlashIcons";
 import MessageAvatar from "./MessageAvatar";
+
+const EFFECT_TYPE_LABELS = {
+  [EFFECT_TYPES.DAMAGE]: "Dano (PV)",
+  [EFFECT_TYPES.HEAL]: "Cura (PV)",
+  [EFFECT_TYPES.MP_DAMAGE]: "Dreno de Energia (PE)",
+  [EFFECT_TYPES.MP_HEAL]: "Recuperar Energia (PE)",
+  [EFFECT_TYPES.UTILITY]: "Utilidade / Condição"
+};
+
+const APPLY_EFFECT_OPTIONS = Object.entries(EFFECT_TYPE_META)
+  .filter(([, meta]) => Boolean(meta?.resourceKey))
+  .map(([id, meta]) => ({
+    id,
+    label: EFFECT_TYPE_LABELS[id] || id,
+    resourceKey: meta.resourceKey
+  }));
 
 /**
  * Fase 5: card de rolagem do chat (ataque, dano, cura, teste de resistência) e calculadora de
@@ -33,12 +62,35 @@ export default function RollMessageCard({
   setEffectCustomVal,
   setEffectFlatMod
 }) {
+  const [selectedEffectTargetId, setSelectedEffectTargetId] = useState(null);
   const msg = adaptMessageForLegacyChat(rawMessage);
   if (!msg.rollData) return null;
+
+  const parentSaveMsg = msg.rollData.respondedToSaveId
+    ? (messages || []).find((m) => {
+        const adapted = adaptMessageForLegacyChat(m);
+        return (
+          adapted.id === msg.rollData.parentMessageId ||
+          adapted.rollData?.savingThrowRequest?.id === msg.rollData.respondedToSaveId
+        );
+      }) || null
+    : null;
+  const parentSaveReq = parentSaveMsg
+    ? adaptMessageForLegacyChat(parentSaveMsg).rollData?.savingThrowRequest || null
+    : null;
+  const derivedSaveOutcome =
+    msg.rollData.savingThrowOutcome ||
+    (msg.rollData.respondedToSaveId && parentSaveReq
+      ? evaluateSavingThrowOutcome({
+          dc: parentSaveReq.dc,
+          rollTotal: msg.rollData.rolls?.[0]?.total
+        })
+      : null);
+
   const isDamageRollMessage =
     msg.rollData.rollKind === ROLL_KINDS.DAMAGE ||
     Boolean(
-      msg.rollData.parentMessageId && !msg.rollData.savingThrowOutcome
+      msg.rollData.parentMessageId && !msg.rollData.respondedToSaveId && !derivedSaveOutcome
     );
 
   const isAttackMessage = isAttackRollMessage({ roll: msg.roll });
@@ -46,45 +98,66 @@ export default function RollMessageCard({
   // FUN-06/SEG-08: o card nunca consulta o alvo selecionado por quem está vendo.
   // Alvo e avaliação são fatos imutáveis da mensagem v2.
   const targetInfo = msg.rollData.targetInfo || null;
+  const targetCharId = targetInfo?.characterId || null;
+  const targetChar = targetCharId
+    ? allCharacters.find((c) => c.id === targetCharId) || null
+    : null;
+  const messageTargetToken = targetInfo
+    ? targetedToken?.id === (targetInfo.tokenId || targetInfo.id)
+      ? targetedToken
+      : {
+          id: targetInfo.tokenId || targetInfo.id || null,
+          characterId: targetInfo.characterId || null,
+          label: targetInfo.name || targetInfo.label || "Alvo"
+        }
+    : null;
 
   const showTargetOutcome = Boolean(
     targetInfo &&
-      canUserSeeTargetOutcome({
-        user,
+      canSeeTargetOutcome({
+        uid: user?.uid,
         isGM,
-        targetInfo,
-        senderId: msg.senderId,
-        accessibleCharacters: characters
+        senderUid: msg.senderId,
+        token: messageTargetToken,
+        character: targetChar || (targetCharId ? characters.find((c) => c.id === targetCharId) || null : null)
       })
   );
 
-  const showTargetDefense = Boolean(
+  const hitEvalStatus =
+    msg.roll?.hitEvaluation?.status ||
+    (targetInfo && (typeof targetInfo.isHit === "boolean" || targetInfo.targets?.some((t) => typeof t?.isHit === "boolean"))
+      ? HIT_EVALUATION_STATUS.DONE
+      : HIT_EVALUATION_STATUS.NONE);
+
+  const isPendingHitEval =
     isAttackMessage &&
-      !isDamageRollMessage &&
-      targetInfo &&
-      canUserSeeTargetDefense({
-        user,
-        isGM,
-        targetInfo,
-        accessibleCharacters: characters
-      })
-  );
+    !isDamageRollMessage &&
+    Boolean(targetInfo) &&
+    hitEvalStatus === HIT_EVALUATION_STATUS.PENDING;
 
   const hasHitOutcome =
     isAttackMessage &&
     !isDamageRollMessage &&
     showTargetOutcome &&
-    targetInfo.isHit !== null &&
-    targetInfo.isHit !== undefined;
+    hitEvalStatus === HIT_EVALUATION_STATUS.DONE &&
+    Boolean(
+      (targetInfo?.isHit !== null && targetInfo?.isHit !== undefined) ||
+        (Array.isArray(targetInfo?.targets) &&
+          targetInfo.targets.some((t) => typeof t?.isHit === "boolean"))
+    );
 
-  const saveOutcome = msg.rollData.savingThrowOutcome || null;
+  const anyTargetHit = Array.isArray(targetInfo?.targets)
+    ? targetInfo.targets.some((t) => t?.isHit === true)
+    : Boolean(targetInfo?.isHit);
+
+  const saveOutcome = derivedSaveOutcome;
 
   let cardBg = isSecret ? "#0b192c" : "#ffffff";
   let borderColor = msg.rollData.categoryColor || "#02529c";
   let cardBoxShadow = "0 3px 0 #001b3a";
 
   if (hasHitOutcome) {
-    if (targetInfo.isHit) {
+    if (anyTargetHit) {
       cardBg = isSecret ? "#064e3b" : "#dcfce7";
       borderColor = "#16a34a";
       cardBoxShadow = "0 0 12px rgba(22, 163, 74, 0.55), 0 3px 0 #14532d";
@@ -114,9 +187,16 @@ export default function RollMessageCard({
 
   const saveReq = msg.rollData.savingThrowRequest || null;
   const saveResponseMsg = saveReq
-    ? (messages || []).find(
-        (m) => m.rollData?.respondedToSaveId === saveReq.id
-      )
+    ? (messages || [])
+        .map((m) => adaptMessageForLegacyChat(m))
+        .find((m) => m.rollData?.respondedToSaveId === saveReq.id) || null
+    : null;
+  const saveResponseOutcome = saveReq && saveResponseMsg
+    ? saveResponseMsg.rollData?.savingThrowOutcome ||
+      evaluateSavingThrowOutcome({
+        dc: saveReq.dc,
+        rollTotal: saveResponseMsg.rollData?.rolls?.[0]?.total
+      })
     : null;
 
   const rollsList = msg.rollData.rolls || [];
@@ -130,29 +210,18 @@ export default function RollMessageCard({
   const sourceChar = msg.characterId
     ? allCharacters.find((c) => c.id === msg.characterId) || null
     : null;
-  const targetCharId =
-    targetInfo?.characterId || null;
-  const targetChar = targetCharId
-    ? allCharacters.find((c) => c.id === targetCharId) || null
-    : null;
-  const messageTargetToken = targetInfo
-    ? targetedToken?.id === (targetInfo.tokenId || targetInfo.id)
-      ? targetedToken
-      : {
-          id: targetInfo.tokenId || targetInfo.id || null,
-          characterId: targetInfo.characterId || null,
-          label: targetInfo.name || targetInfo.label || "Alvo"
-        }
-    : null;
   const canRespondToSave = saveReq
-    ? isUserResponsibleForSavingThrow({
-        uid: user?.uid,
-        isGM,
-        savingThrowRequest: saveReq,
-        targetCharacter: saveReq.targetCharacterId
-          ? allCharacters.find((character) => character.id === saveReq.targetCharacterId) || null
-          : null
-      })
+    ? Boolean(
+        isGM ||
+          isUserResponsibleForSavingThrow({
+            uid: user?.uid,
+            isGM,
+            savingThrowRequest: saveReq,
+            targetCharacter: saveReq.targetCharacterId
+              ? allCharacters.find((character) => character.id === saveReq.targetCharacterId) || null
+              : null
+          })
+      )
     : false;
 
   const manualMods =
@@ -168,14 +237,38 @@ export default function RollMessageCard({
         ]
       : [];
 
+  const messageTargets = Array.isArray(msg.roll?.targets)
+    ? msg.roll.targets.filter((entry) => entry?.tokenId)
+    : Array.isArray(targetInfo?.targets)
+      ? targetInfo.targets.filter((entry) => entry?.tokenId)
+      : targetInfo?.tokenId
+        ? [targetInfo]
+        : [];
+  const activeEffectTarget =
+    messageTargets.find((entry) => entry.tokenId === selectedEffectTargetId) ||
+    messageTargets[0] ||
+    null;
+  const activeEffectTargetChar = activeEffectTarget?.characterId
+    ? allCharacters.find((c) => c.id === activeEffectTarget.characterId) || null
+    : targetChar;
+  const activeEffectTargetToken = activeEffectTarget
+    ? targetedToken?.id === activeEffectTarget.tokenId
+      ? targetedToken
+      : {
+          id: activeEffectTarget.tokenId,
+          characterId: activeEffectTarget.characterId || null,
+          label: activeEffectTarget.label || activeEffectTarget.name || "Alvo"
+        }
+    : messageTargetToken;
+
   const fullPreview = isEffectMenuOpen
     ? computeModifiedEffectValue({
         baseValue: baseEffectVal,
         scaleMode: "full",
         effectType: effectMenuType,
         sourceCharacter: sourceChar,
-        targetCharacter: targetChar,
-        targetToken: messageTargetToken,
+        targetCharacter: activeEffectTargetChar,
+        targetToken: activeEffectTargetToken,
         manualModifiers: manualMods
       })
     : null;
@@ -186,8 +279,8 @@ export default function RollMessageCard({
         scaleMode: "half",
         effectType: effectMenuType,
         sourceCharacter: sourceChar,
-        targetCharacter: targetChar,
-        targetToken: messageTargetToken,
+        targetCharacter: activeEffectTargetChar,
+        targetToken: activeEffectTargetToken,
         manualModifiers: manualMods
       })
     : null;
@@ -228,11 +321,26 @@ export default function RollMessageCard({
           <span>{msg.senderName}</span>
         </div>
         <div style={{ display: "flex", gap: "4px", alignItems: "center", flexWrap: "wrap" }}>
-          {showTargetDefense && (
+          {isPendingHitEval && (
+            <span
+              style={{
+                background: "#78350f",
+                color: "#fef08a",
+                border: "1px solid #f59e0b",
+                borderRadius: "999px",
+                padding: "1px 6px",
+                fontSize: "10px",
+                fontWeight: 900
+              }}
+            >
+              AGUARDANDO AVALIAÇÃO
+            </span>
+          )}
+          {hasHitOutcome && (
             targetInfo.targets?.length > 1 ? (
               targetInfo.targets.map((tgt, tIdx) => (
                 <span
-                  key={tIdx}
+                  key={tgt.tokenId || tIdx}
                   style={{
                     background: tgt.isHit ? "#14532d" : "#7f1d1d",
                     color: "#ffffff",
@@ -243,40 +351,23 @@ export default function RollMessageCard({
                     fontWeight: 900
                   }}
                 >
-                  🛡️ {tgt.name}: DEF {tgt.defense} ({tgt.isHit ? "ACERTOU" : "ERROU"})
+                  🎯 {tgt.name}: {tgt.isHit ? "ACERTOU" : "ERROU"}
                 </span>
               ))
-            ) : targetInfo?.defense !== undefined ? (
-              <>
-                <span
-                  style={{
-                    background: "#0f172a",
-                    color: "#38bdf8",
-                    border: "1px solid #38bdf8",
-                    borderRadius: "999px",
-                    padding: "1px 6px",
-                    fontSize: "10px",
-                    fontWeight: 900
-                  }}
-                >
-                  🛡️ DEF {targetInfo.defense}
-                </span>
-                {hasHitOutcome && (
-                  <span
-                    style={{
-                      background: targetInfo.isHit ? "#15803d" : "#b91c1c",
-                      color: "#ffffff",
-                      borderRadius: "999px",
-                      padding: "1px 6px",
-                      fontSize: "10px",
-                      fontWeight: 900
-                    }}
-                  >
-                    {targetInfo.isHit ? "ACERTOU" : "ERROU"}
-                  </span>
-                )}
-              </>
-            ) : null
+            ) : (
+              <span
+                style={{
+                  background: targetInfo.isHit ? "#15803d" : "#b91c1c",
+                  color: "#ffffff",
+                  borderRadius: "999px",
+                  padding: "1px 6px",
+                  fontSize: "10px",
+                  fontWeight: 900
+                }}
+              >
+                {targetInfo.isHit ? "ACERTOU" : "ERROU"}
+              </span>
+            )
           )}
           {saveOutcome && (
             <span
@@ -565,50 +656,83 @@ export default function RollMessageCard({
       {/* Pedido de Teste de Resistência no Card */}
       {saveReq && (
         <div style={{ marginTop: "6px" }}>
-          <button
-            type="button"
-            disabled={Boolean(saveResponseMsg) || !canRespondToSave}
-            onClick={() => {
-              if (!saveResponseMsg && canRespondToSave) {
+          {saveResponseMsg ? (
+            <div
+              style={{
+                width: "100%",
+                padding: "5px 10px",
+                borderRadius: "10px",
+                border: "2px solid #7e22ce",
+                background: saveResponseOutcome?.passed ? "#15803d" : "#b91c1c",
+                color: "#ffffff",
+                fontWeight: 900,
+                fontSize: "11px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                boxShadow: "0 2px 0 #3b0764"
+              }}
+            >
+              <span>
+                🛡️ Resistência ({saveReq.attribute}) — CD {saveReq.dc}
+              </span>
+              <span style={{ fontSize: "10px" }}>
+                {`${saveResponseOutcome?.passed ? "PASSOU" : "FALHOU"} (${
+                  saveResponseMsg.rollData?.rolls?.[0]?.total ?? ""
+                })`}
+              </span>
+            </div>
+          ) : canRespondToSave ? (
+            <button
+              type="button"
+              onClick={() => {
                 onOpenSavingThrowModal?.({ ...saveReq, parentMessageId: msg.id });
-              }
-            }}
-            style={{
-              width: "100%",
-              padding: "5px 10px",
-              borderRadius: "10px",
-              border: "2px solid #7e22ce",
-              background: saveResponseMsg
-                ? saveResponseMsg.rollData?.savingThrowOutcome?.passed
-                  ? "#15803d"
-                  : "#b91c1c"
-                : "linear-gradient(180deg, #a855f7 0%, #6b21a8 100%)",
-              color: "#ffffff",
-              fontWeight: 900,
-              fontSize: "11px",
-              cursor: saveResponseMsg || !canRespondToSave ? "default" : "pointer",
-              opacity: canRespondToSave ? 1 : 0.65,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              boxShadow: "0 2px 0 #3b0764"
-            }}
-          >
-            <span>
-              🛡️ Resistência ({saveReq.attribute}) — CD {saveReq.dc}
-            </span>
-            <span style={{ fontSize: "10px" }}>
-              {saveResponseMsg
-                ? `${
-                    saveResponseMsg.rollData?.savingThrowOutcome?.passed
-                      ? "PASSOU"
-                      : "FALHOU"
-                  } (${saveResponseMsg.rollData?.rolls?.[0]?.total ?? ""})`
-                : canRespondToSave
-                  ? "ROLAR"
-                  : "AGUARDANDO"}
-            </span>
-          </button>
+              }}
+              style={{
+                width: "100%",
+                padding: "5px 10px",
+                borderRadius: "10px",
+                border: "2px solid #7e22ce",
+                background: "linear-gradient(180deg, #a855f7 0%, #6b21a8 100%)",
+                color: "#ffffff",
+                fontWeight: 900,
+                fontSize: "11px",
+                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                boxShadow: "0 2px 0 #3b0764"
+              }}
+            >
+              <span>
+                🛡️ Resistência ({saveReq.attribute}) — CD {saveReq.dc}
+              </span>
+              <span style={{ fontSize: "10px" }}>ROLAR</span>
+            </button>
+          ) : (
+            <div
+              style={{
+                width: "100%",
+                padding: "5px 10px",
+                borderRadius: "10px",
+                border: "2px solid #7e22ce",
+                background: "linear-gradient(180deg, #a855f7 0%, #6b21a8 100%)",
+                color: "#ffffff",
+                fontWeight: 900,
+                fontSize: "11px",
+                opacity: 0.65,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                boxShadow: "0 2px 0 #3b0764"
+              }}
+            >
+              <span>
+                🛡️ Resistência ({saveReq.attribute}) — CD {saveReq.dc}
+              </span>
+              <span style={{ fontSize: "10px" }}>AGUARDANDO</span>
+            </div>
+          )}
         </div>
       )}
 
@@ -647,7 +771,7 @@ export default function RollMessageCard({
                   padding: "2px 6px"
                 }}
               >
-                ✓ {eff.label}: {eff.finalValue} em {eff.targetName}
+                ✓ {EFFECT_TYPE_LABELS[eff.effectType] || eff.label}: {eff.finalValue} em {eff.targetName}
               </span>
             ))}
           </div>
@@ -679,12 +803,39 @@ export default function RollMessageCard({
               color: "#38bdf8"
             }}
           >
-            <span>
-              🎯{" "}
-              {targetInfo?.name ||
-                "Sem alvo da mensagem"}
-            </span>
+            {messageTargets.length > 1 ? (
+              <select
+                aria-label="Alvo do efeito"
+                value={activeEffectTarget?.tokenId || ""}
+                onChange={(e) => setSelectedEffectTargetId(e.target.value)}
+                style={{
+                  background: "#1e293b",
+                  color: "#38bdf8",
+                  border: "1px solid #475569",
+                  borderRadius: "6px",
+                  fontSize: "10px",
+                  fontWeight: 800,
+                  padding: "1px 4px",
+                  maxWidth: "140px"
+                }}
+              >
+                {messageTargets.map((tgt) => (
+                  <option key={tgt.tokenId} value={tgt.tokenId}>
+                    🎯 {tgt.label || tgt.name || "Alvo"}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span>
+                🎯{" "}
+                {activeEffectTarget?.label ||
+                  activeEffectTarget?.name ||
+                  targetInfo?.name ||
+                  "Sem alvo da mensagem"}
+              </span>
+            )}
             <select
+              aria-label="Tipo de efeito"
               value={effectMenuType}
               onChange={(e) => setEffectMenuType(e.target.value)}
               style={{
@@ -697,7 +848,7 @@ export default function RollMessageCard({
                 padding: "1px 4px"
               }}
             >
-              {EFFECT_TYPES.filter((et) => et.resourceKey).map((et) => (
+              {APPLY_EFFECT_OPTIONS.map((et) => (
                 <option key={et.id} value={et.id}>
                   {et.label}
                 </option>
@@ -711,6 +862,7 @@ export default function RollMessageCard({
               onClick={async () => {
                 await onApplyEffect?.({
                   msg,
+                  targetTokenId: activeEffectTarget?.tokenId || null,
                   baseValue: baseEffectVal,
                   scaleMode: "full",
                   effectType: effectMenuType,
@@ -737,6 +889,7 @@ export default function RollMessageCard({
               onClick={async () => {
                 await onApplyEffect?.({
                   msg,
+                  targetTokenId: activeEffectTarget?.tokenId || null,
                   baseValue: baseEffectVal,
                   scaleMode: "half",
                   effectType: effectMenuType,
@@ -781,6 +934,7 @@ export default function RollMessageCard({
               onClick={async () => {
                 await onApplyEffect?.({
                   msg,
+                  targetTokenId: activeEffectTarget?.tokenId || null,
                   baseValue: baseEffectVal,
                   scaleMode: "custom",
                   customValue: Number(effectCustomVal) || 0,

@@ -10,7 +10,7 @@ import {
   runFirestoreIdempotentTransaction
 } from "../infra/transactions.js";
 import { consumeItem } from "./characterService.js";
-import { runSagaOperation } from "./operationRunner.js";
+import { recoverPendingOperations, runSagaOperation } from "./operationRunner.js";
 import {
   adjustTokenResource,
   spawnCharacterToken
@@ -43,6 +43,8 @@ export function isGmTemplateCharacter(character, campaign, token = null) {
  * - Matriz GM/NPC ou token livre: desconta transacionalmente em `tokenSecrets` + projeta `bars`.
  */
 export async function deductActorResources({
+  firestoreDb = db,
+  realtimeDb = null,
   campaignId,
   campaign,
   user = null,
@@ -55,16 +57,34 @@ export async function deductActorResources({
 }) {
   if (!character) return { deducted: false };
   const template = isGmTemplateCharacter(character, campaign, actorToken);
+  const positiveCosts = {};
+  for (const resKey of ["hp", "mp"]) {
+    const amount = Number(costs?.[resKey]) || 0;
+    if (amount > 0) {
+      positiveCosts[resKey] = amount;
+    }
+  }
+  const entries = Object.entries(positiveCosts);
+  if (entries.length === 0) return { deducted: false, template };
+
+  if (!template && opId && campaignId && character.id) {
+    const result = await applyCharacterCostsIdempotently({
+      firestoreDb,
+      campaignId,
+      characterId: character.id,
+      costs: positiveCosts,
+      opId
+    });
+    return { deducted: Boolean(result?.applied || result?.duplicate), template };
+  }
+
   let deducted = false;
-
-  for (const [resKey, rawAmount] of Object.entries(costs || {})) {
-    const amount = Number(rawAmount) || 0;
-    if (amount <= 0 || (resKey !== "mp" && resKey !== "hp")) continue;
-
+  for (const [resKey, amount] of entries) {
     if (template) {
       const tokenSceneId = actorToken?.sceneId || sceneId;
       if (!campaignId || !actorToken?.id || !tokenSceneId) continue;
       await adjustTokenResource({
+        ...(realtimeDb ? { realtimeDb } : {}),
         campaignId,
         sceneId: tokenSceneId,
         token: actorToken,
@@ -75,14 +95,6 @@ export async function deductActorResources({
         user: user || { uid: campaign?.gmId || "gm" }
       });
       deducted = true;
-    } else if (opId && campaignId && character.id) {
-      const result = await applyCharacterCostsIdempotently({
-        campaignId,
-        characterId: character.id,
-        costs: { [resKey]: amount },
-        opId: `${opId}_${resKey}`
-      });
-      deducted = Boolean(result?.applied || result?.duplicate);
     } else if (updateCharacterResource) {
       const currentVal = Number(character.resources?.[resKey]?.current ?? 0);
       await updateCharacterResource(character.id, resKey, Math.max(0, currentVal - amount));
@@ -129,6 +141,7 @@ export async function applyCharacterCostsIdempotently({
  */
 export async function executeCostedRollSaga({
   firestoreDb = db,
+  realtimeDb = null,
   campaignId,
   messagePayload,
   character = null,
@@ -166,6 +179,7 @@ export async function executeCostedRollSaga({
           }
           results.push(
             await adjustTokenResource({
+              ...(realtimeDb ? { realtimeDb } : {}),
               campaignId,
               sceneId: actorToken.sceneId || sceneId,
               token: actorToken,
@@ -224,6 +238,8 @@ export async function executeSavingThrowSaga({
  * pois tokens não possuem inventário próprio.
  */
 export async function consumeCombatCosts({
+  firestoreDb = db,
+  realtimeDb = null,
   campaignId = null,
   campaign = null,
   user = null,
@@ -280,6 +296,8 @@ export async function consumeCombatCosts({
   let deductedResource = false;
   if (mpChanged || hpChanged) {
     const deductRes = await deductActorResources({
+      firestoreDb,
+      realtimeDb,
       campaignId,
       campaign,
       user,
@@ -299,6 +317,7 @@ export async function consumeCombatCosts({
           await consumeCharacterItem(character.id, targetItemId, count);
         } else {
           await consumeItem({
+            firestoreDb,
             campaignId: campaignId || character.campaignId,
             charId: character.id,
             itemId: targetItemId,
@@ -318,15 +337,137 @@ export async function consumeCombatCosts({
 }
 
 /**
+ * Reexecuta idempotentemente as sagas `pending` do próprio usuário ao iniciar/conectar (INT-03).
+ */
+export async function recoverActorPendingSagas({
+  firestoreDb = db,
+  realtimeDb = null,
+  campaignId,
+  uid,
+  isGM = false,
+  campaign = null,
+  user = null,
+  allCharacters = [],
+  liveTokens = [],
+  updateCharacterResource = null,
+  consumeCharacterItem = null
+}) {
+  if (!campaignId || !uid) {
+    return { recovered: [], failed: [] };
+  }
+  return recoverPendingOperations({
+    firestoreDb,
+    campaignId,
+    uid,
+    isGM,
+    executeRecoveryEffects: async (message) => {
+      const opId = message.opId;
+      const costEntries = Array.isArray(message.roll?.costs) ? message.roll.costs : [];
+      const aggregatedResourceCosts = new Map();
+
+      for (const entry of costEntries) {
+        if (!entry || typeof entry !== "object") continue;
+        const character = entry.characterId
+          ? allCharacters.find((c) => c.id === entry.characterId) || null
+          : null;
+        if (entry.characterId && !character) {
+          throw new AppError(
+            ERROR_CODES.INVALID_REFERENCE,
+            "Ficha necessária para recuperar a saga ainda não está carregada.",
+            { characterId: entry.characterId, opId }
+          );
+        }
+        if (!character) continue;
+        const actorToken = entry.actorTokenId
+          ? liveTokens.find((t) => t.id === entry.actorTokenId) || null
+          : null;
+        const sceneId = entry.sceneId || actorToken?.sceneId || null;
+        const isNpcEntry = isGmTemplateCharacter(character, campaign, actorToken);
+
+        if (entry.kind === "combat_items" && Array.isArray(entry.items)) {
+          const hasNpcResourceCost =
+            isNpcEntry &&
+            entry.items.some(
+              (item) =>
+                item?.sourceType === "ability" &&
+                (Number(item.costMp) > 0 ||
+                  Number(item.costHp) > 0 ||
+                  Number(item.cost?.amount) > 0)
+            );
+          if (hasNpcResourceCost && entry.actorTokenId && !actorToken) {
+            throw new AppError(
+              ERROR_CODES.INVALID_REFERENCE,
+              "Token NPC necessário para recuperar a saga ainda não está disponível na cena.",
+              { actorTokenId: entry.actorTokenId, sceneId, opId }
+            );
+          }
+          await consumeCombatCosts({
+            firestoreDb,
+            realtimeDb,
+            campaignId,
+            campaign,
+            user: user || { uid },
+            character,
+            actorToken,
+            sceneId,
+            itemsToConsume: entry.items,
+            updateCharacterResource,
+            consumeCharacterItem,
+            opId
+          });
+        } else if (entry.resource && Number(entry.amount) > 0) {
+          if (isNpcEntry && entry.actorTokenId && !actorToken) {
+            throw new AppError(
+              ERROR_CODES.INVALID_REFERENCE,
+              "Token NPC necessário para recuperar a saga ainda não está disponível na cena.",
+              { actorTokenId: entry.actorTokenId, sceneId, opId }
+            );
+          }
+          const key = `${character.id}::${actorToken?.id || ""}::${sceneId || ""}`;
+          const existing = aggregatedResourceCosts.get(key) || {
+            character,
+            actorToken,
+            sceneId,
+            costs: {}
+          };
+          existing.costs[entry.resource] =
+            (existing.costs[entry.resource] || 0) + Number(entry.amount);
+          aggregatedResourceCosts.set(key, existing);
+        }
+      }
+
+      for (const bucket of aggregatedResourceCosts.values()) {
+        await deductActorResources({
+          firestoreDb,
+          realtimeDb,
+          campaignId,
+          campaign,
+          user: user || { uid },
+          character: bucket.character,
+          actorToken: bucket.actorToken,
+          sceneId: bucket.sceneId,
+          costs: bucket.costs,
+          updateCharacterResource,
+          opId
+        });
+      }
+      return { replayedCount: costEntries.length };
+    }
+  });
+}
+
+/**
  * GM-only effect command for message v2. The target comes exclusively from
  * the immutable message snapshot; UI selection can never redirect it.
  */
 export async function applyCombatEffect({
   firestoreDb = db,
+  realtimeDb = null,
   campaignId,
   user,
   message,
   opId = null,
+  targetTokenId = null,
   baseValue,
   scaleMode = "full",
   customValue = null,
@@ -339,7 +480,10 @@ export async function applyCombatEffect({
   if (!message?.id) {
     throw new AppError(ERROR_CODES.MISSING_REQUIRED_FIELD, "message.id is required.");
   }
-  const target = message.roll?.targets?.[0] || null;
+  const messageTargets = Array.isArray(message.roll?.targets) ? message.roll.targets : [];
+  const target = targetTokenId
+    ? messageTargets.find((entry) => entry?.tokenId === targetTokenId) || null
+    : messageTargets[0] || null;
   if (!target?.tokenId) {
     throw new AppError(
       ERROR_CODES.INVALID_REFERENCE,
@@ -382,6 +526,7 @@ export async function applyCombatEffect({
         );
       }
       authorityResult = await adjustTokenResource({
+        ...(realtimeDb ? { realtimeDb } : {}),
         campaignId,
         sceneId: target.sceneId,
         token: targetToken,

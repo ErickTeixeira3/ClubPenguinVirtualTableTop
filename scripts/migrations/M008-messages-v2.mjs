@@ -210,6 +210,17 @@ function canonicalizeMessage({ raw, messageId, campaignId, gmUid, seq, createdAt
   return toMessageDoc(canonical);
 }
 
+function mergeAudienceLists(existing = [], additions = []) {
+  const combined = new Set(
+    [...(Array.isArray(existing) ? existing : []), ...(Array.isArray(additions) ? additions : [])]
+      .filter((entry) => typeof entry === "string" && entry.trim().length > 0)
+  );
+  if (combined.has("ALL")) {
+    return ["ALL"];
+  }
+  return Array.from(combined).sort();
+}
+
 export default {
   id: "M008-messages-v2",
   description:
@@ -223,8 +234,10 @@ export default {
       messagesUpdated: 0,
       chatStatesUpdated: 0,
       mediaCreated: 0,
+      mediaUpdated: 0,
       base64AvatarsMoved: 0,
       legacyKindsClassified: 0,
+      legacyKindBreakdown: {},
       legacyFieldsRemoved: 0
     };
 
@@ -240,7 +253,7 @@ export default {
         firestore.doc(`campaigns/${campaignId}/state/chat`).get()
       ]);
       const existingMedia = new Map(mediaSnap.docs.map((doc) => [doc.id, doc.data() || {}]));
-      const plannedMedia = new Set();
+      const plannedMedia = new Map();
 
       const ordered = messagesSnap.docs
         .map((doc) => ({ doc, raw: doc.data() || {} }))
@@ -250,6 +263,7 @@ export default {
           return timeA - timeB || a.doc.id.localeCompare(b.doc.id);
         });
 
+      const messageOps = [];
       for (let index = 0; index < ordered.length; index += 1) {
         const { doc: messageDoc, raw } = ordered[index];
         const seq = index + 1;
@@ -263,25 +277,33 @@ export default {
           mediaId = mediaIdForDataUrl(avatarInfo.dataUrl);
           const senderUid = trimOrNull(raw.sender?.uid ?? raw.senderId) || gmUid || "system";
           const audience = resolveVisibility(raw, senderUid, gmUid).visibleTo;
-          if (!existingMedia.has(mediaId) && !plannedMedia.has(mediaId)) {
-            operations.push({
-              kind: "fs.set",
-              path: `campaigns/${campaignId}/media/${mediaId}`,
-              data: {
-                campaignId,
-                category: "chat_avatar",
-                mimeType: avatarInfo.mimeType,
-                widthPx: 1,
-                heightPx: 1,
-                byteLength: avatarInfo.byteLength,
-                dataUrl: avatarInfo.dataUrl,
-                uploadedBy: senderUid,
-                visibleTo: audience,
-                createdAt
-              }
+          const prevPlanned = plannedMedia.get(mediaId);
+          if (prevPlanned) {
+            prevPlanned.visibleTo = mergeAudienceLists(prevPlanned.visibleTo, audience);
+          } else if (existingMedia.has(mediaId)) {
+            const current = existingMedia.get(mediaId);
+            const merged = mergeAudienceLists(current.visibleTo, audience);
+            if (!stableEquals(current.visibleTo || [], merged)) {
+              plannedMedia.set(mediaId, {
+                isExisting: true,
+                ...current,
+                visibleTo: merged
+              });
+            }
+          } else {
+            plannedMedia.set(mediaId, {
+              isExisting: false,
+              campaignId,
+              category: "avatar",
+              mimeType: avatarInfo.mimeType,
+              widthPx: 1,
+              heightPx: 1,
+              byteLength: avatarInfo.byteLength,
+              dataUrl: avatarInfo.dataUrl,
+              uploadedBy: senderUid,
+              visibleTo: mergeAudienceLists([], audience),
+              createdAt
             });
-            plannedMedia.add(mediaId);
-            summary.mediaCreated += 1;
           }
           summary.base64AvatarsMoved += 1;
         }
@@ -298,14 +320,33 @@ export default {
         const rawRoll = isPlainRecord(raw.roll) ? raw.roll : raw.rollData;
         if (isPlainRecord(rawRoll) && !VALID_ROLL_KINDS.has(rawRoll.kind ?? rawRoll.rollKind)) {
           summary.legacyKindsClassified += 1;
+          const inferredKind = canonical.roll?.kind || ROLL_KINDS.CHECK;
+          summary.legacyKindBreakdown[inferredKind] =
+            (summary.legacyKindBreakdown[inferredKind] || 0) + 1;
         }
         const presentLegacy = LEGACY_MESSAGE_KEYS.filter((key) => Object.hasOwn(raw, key));
         if (presentLegacy.length > 0) summary.legacyFieldsRemoved += 1;
         if (!stableEquals(raw, canonical)) {
-          operations.push({ kind: "fs.set", path: messageDoc.ref.path, data: canonical });
+          messageOps.push({ kind: "fs.set", path: messageDoc.ref.path, data: canonical });
           summary.messagesUpdated += 1;
         }
       }
+
+      // Garante criação/expansão de mídia antes das mensagens que a referenciam (invariante 6.3.7).
+      for (const [mediaId, mediaEntry] of plannedMedia.entries()) {
+        const { isExisting, ...mediaData } = mediaEntry;
+        operations.push({
+          kind: "fs.set",
+          path: `campaigns/${campaignId}/media/${mediaId}`,
+          data: mediaData
+        });
+        if (isExisting) {
+          summary.mediaUpdated += 1;
+        } else {
+          summary.mediaCreated += 1;
+        }
+      }
+      operations.push(...messageOps);
 
       const lastMessage = ordered.at(-1)?.doc.id ?? null;
       const targetState = {
