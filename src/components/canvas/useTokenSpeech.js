@@ -1,31 +1,32 @@
 import { useCallback, useMemo } from "react";
-import { selectMessageView } from "../../engines/chat/messageSelector.js";
+import { getMessageTimestampMs } from "../../engines/chat/index.js";
 
 /**
- * Seletor da origem de fala sobre o adaptador T5. Identidade e horário vêm do contrato v2.
+ * Seletor da origem de fala diretamente sobre o schema v2 de mensagens.
  * FUN-04: identifica falas exclusivamente por `tokenId` ou `characterId` (sem casar nomes).
  */
 export function getSpeechSource(msg) {
   if (!msg || typeof msg !== "object") return null;
-  const view = selectMessageView(msg);
 
-  const icon = view.emote?.icon || view.roll?.icon || null;
-  const isText = view.type === "text" && Boolean(view.content.trim());
-  const isEmote = view.type === "emote" && Boolean(icon);
-  const isAbilityWithIcon = view.type === "roll" && Boolean(icon);
+  const type = msg.type || "text";
+  const icon = msg.emote?.icon || msg.roll?.icon || null;
+  const content = typeof msg.content === "string" ? msg.content : "";
+  const isText = type === "text" && Boolean(content.trim());
+  const isEmote = type === "emote" && Boolean(icon);
+  const isRollWithIcon = type === "roll" && Boolean(icon);
 
-  if (!isText && !isEmote && !isAbilityWithIcon) {
+  if (!isText && !isEmote && !isRollWithIcon) {
     return null;
   }
 
   return {
     tokenId: msg.tokenId || msg.sender?.tokenId || null,
-    characterId: view.sender.characterId,
+    characterId: msg.sender?.characterId || null,
     speech: {
-      id: view.id,
-      text: isEmote || isAbilityWithIcon ? null : view.content,
-      icon: isEmote || isAbilityWithIcon ? icon : null,
-      timestampMs: view.createdAtMs
+      id: msg.id || null,
+      text: isEmote || isRollWithIcon ? null : content,
+      icon: isEmote || isRollWithIcon ? icon : null,
+      timestampMs: getMessageTimestampMs(msg.createdAt)
     }
   };
 }

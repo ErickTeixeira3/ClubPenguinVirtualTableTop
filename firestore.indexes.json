@@ -95,6 +95,14 @@
       ]
     },
     {
+      "collectionGroup": "messages",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "visibleTo", "arrayConfig": "CONTAINS" },
+        { "fieldPath": "roll.respondsTo.saveId", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "pendingCosts",
       "queryScope": "COLLECTION",
       "fields": [

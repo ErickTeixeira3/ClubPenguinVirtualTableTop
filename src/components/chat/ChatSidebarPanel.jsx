@@ -1,26 +1,37 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../../contexts/AuthContext";
 import { useMembers } from "../../contexts/MembersContext";
-import { useMediaUrl } from "../../hooks/useMediaUrl";
-import { ROLL_KINDS } from "../../engines/combatEngine";
+import { ROLL_KINDS } from "../../domain/constants.js";
 import { resolveSpeakerIdentity } from "../../domain/speakerIdentity.js";
-import { adaptMessageForLegacyChat } from "../../engines/chat/messageSelector.js";
-import MessageAvatar from "./MessageAvatar";
-import EmoteMessageCard from "./EmoteMessageCard";
-import SkillPingCard from "./SkillPingCard";
-import RollMessageCard from "./RollMessageCard";
+import { useNotifications } from "../../hooks/useNotifications.js";
+import ConfirmDialog from "../ui/ConfirmDialog";
+import ChatComposer from "./ChatComposer";
+import ChatPaginationBar from "./ChatPaginationBar";
+import QuickDiceRoller from "./QuickDiceRoller";
+import { resolveMessageRenderer } from "./messageRenderers.js";
 
-const QUICK_DICE = [4, 6, 8, 10, 12, 20, 100];
+const EMPTY_MESSAGES = [];
 
 export default function ChatSidebarPanel({
-  messages,
+  messages = [],
+  pageMessages = null,
+  liveMessages = null,
+  currentPage = 1,
+  totalPages = 1,
+  isLivePage = true,
+  loadingPage = false,
+  goToPage,
+  goToFirstPage,
+  goToPrevPage,
+  goToNextPage,
+  goToLatestPage,
   campaignId,
-  activeCharacter,
+  activeCharacter = null,
   characters = [],
   allCharacters = [],
   targetedToken = null,
   canEditCharacter,
-  rollVisibility,
+  rollVisibility = "public",
   onChangeRollVisibility,
   onSendText,
   onExecuteRoll,
@@ -28,143 +39,114 @@ export default function ChatSidebarPanel({
   onOpenSavingThrowModal,
   onApplyEffect,
   onDeleteMessage,
-  isGM
+  isGM = false
 }) {
   const { user } = useAuth();
-  // TRANSITION(T1): playersMap / myPlayerProfile derivados de Members até Fase 10
   const { playersMap, myPlayerProfile } = useMembers();
-  const [text, setText] = useState("");
-  const [effectMenuMsgId, setEffectMenuMsgId] = useState(null);
-  const [effectMenuType, setEffectMenuType] = useState("damage");
-  const [effectCustomVal, setEffectCustomVal] = useState("");
-  const [effectFlatMod, setEffectFlatMod] = useState("");
+  const { notifyError } = useNotifications();
+  const [pendingDeleteMsg, setPendingDeleteMsg] = useState(null);
+  const [selectedSpeakerId, setSelectedSpeakerId] = useState(null);
+
+  const quickRollCharacter = useMemo(() => {
+    const candidateId =
+      selectedSpeakerId !== null ? selectedSpeakerId : activeCharacter?.id || "player";
+    if (candidateId === "player") return null;
+    const accessible = (characters || []).filter((c) =>
+      isGM
+        ? true
+        : typeof canEditCharacter === "function"
+          ? canEditCharacter(c)
+          : c.ownerId === user?.uid
+    );
+    return accessible.find((c) => c.id === candidateId) || null;
+  }, [selectedSpeakerId, activeCharacter?.id, characters, isGM, canEditCharacter, user?.uid]);
+
+  const scrollContainerRef = useRef(null);
   const bottomRef = useRef(null);
+  const scrollPositionsByPageRef = useRef(new Map());
+  const prevPageRef = useRef(currentPage);
+  const prevLastSeqRef = useRef(0);
 
-  const toggleEffectMenu = (msg) => {
-    if (!isGM || !msg) return;
-    if (effectMenuMsgId === msg.id) {
-      setEffectMenuMsgId(null);
-      return;
+  const displayedMessages = pageMessages ?? messages ?? EMPTY_MESSAGES;
+  const allLiveMessages = liveMessages ?? messages ?? EMPTY_MESSAGES;
+  const allMessagesForCards = useMemo(() => {
+    if (!pageMessages || pageMessages === allLiveMessages) {
+      return displayedMessages;
     }
-    const defaultType = msg.rollData?.effectType || "damage";
-    const rolls = msg.rollData?.rolls || [];
-    const baseVal =
-      msg.rollData?.effectValue ??
-      (rolls.length > 0 ? Number(rolls[rolls.length - 1]?.total) || 0 : 0);
-    setEffectMenuMsgId(msg.id);
-    setEffectMenuType(defaultType === "utility" ? "damage" : defaultType);
-    setEffectCustomVal(String(baseVal));
-    setEffectFlatMod("");
-  };
+    const byId = new Map();
+    for (const m of displayedMessages) {
+      if (m?.id) byId.set(m.id, m);
+    }
+    for (const m of allLiveMessages) {
+      if (m?.id && !byId.has(m.id)) byId.set(m.id, m);
+    }
+    return Array.from(byId.values());
+  }, [pageMessages, displayedMessages, allLiveMessages]);
 
-  // Fichas acessíveis para este jogador falar no chat
-  const accessibleCharacters = useMemo(() => {
-    if (!characters) return [];
-    if (isGM) return characters;
-    return characters.filter((c) => {
-      if (typeof canEditCharacter === "function") {
-        return canEditCharacter(c);
-      }
-      return c.ownerId === user?.uid;
-    });
-  }, [characters, isGM, canEditCharacter, user?.uid]);
+  const latestLiveSeq = useMemo(() => {
+    let max = 0;
+    for (const m of displayedMessages) {
+      if (Number.isInteger(m?.seq) && m.seq > max) max = m.seq;
+    }
+    return max;
+  }, [displayedMessages]);
 
-  // Seletor de emissor: 'player' ou characterId
-  const [userChosenSpeakerId, setUserChosenSpeakerId] = useState(null);
-
-  // Garante que se o personagem selecionado não existir mais, fala como player
-  const speakAs = useMemo(() => {
-    const candidateId = userChosenSpeakerId !== null ? userChosenSpeakerId : (activeCharacter?.id || "player");
-    if (candidateId === "player") return "player";
-    const exists = accessibleCharacters.some((c) => c.id === candidateId);
-    return exists ? candidateId : "player";
-  }, [userChosenSpeakerId, activeCharacter?.id, accessibleCharacters]);
-
-  const currentCharacter = useMemo(() => {
-    if (speakAs === "player") return null;
-    return accessibleCharacters.find((c) => c.id === speakAs) || null;
-  }, [speakAs, accessibleCharacters]);
-
-  const { url: selectedCharAvatarUrl } = useMediaUrl(
-    currentCharacter?.avatar?.mediaId ??
-      currentCharacter?.token?.image?.mediaId ??
-      currentCharacter?.avatarMediaId ??
-      currentCharacter?.defaultToken?.mediaId,
-    currentCharacter?.avatar?.url ??
-      currentCharacter?.token?.image?.url ??
-      currentCharacter?.avatarExternalUrl ??
-      currentCharacter?.defaultToken?.externalUrl,
-    campaignId
-  );
-
-  // Resolve os dados da identidade selecionada via serviço único (nome, avatar e personagem)
-  const currentIdentity = useMemo(
-    () =>
-      resolveSpeakerIdentity({
-        character: currentCharacter,
-        user,
-        myPlayerProfile,
-        playersMap,
-        resolvedAvatarUrl: selectedCharAvatarUrl
-      }),
-    [currentCharacter, user, myPlayerProfile, playersMap, selectedCharAvatarUrl]
-  );
-
+  // Preserva posição de rolagem ao trocar de página e rola ao fim apenas quando chega mensagem nova na vista ao vivo.
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages?.length]);
-
-  const handleSend = async (e) => {
-    e.preventDefault();
-    if (!text.trim()) return;
-    const raw = text.trim();
-    setText("");
-
-    // Atalho de rolagem direta no chat via /r ou /roll (ex: /r 2d6 + 3)
-    if (raw.startsWith("/r ") || raw.startsWith("/roll ")) {
-      const expr = raw.replace(/^\/r(oll)?\s+/i, "");
-      await onExecuteRoll({
-        title: `Rolagem (${expr})`,
-        primaryFormula: expr,
-        primaryLabel: "Resultado",
-        // Fase 3.1 (V-03): rolagem livre é teste (CHECK), nunca ataque contra a Defesa
-        rollKind: ROLL_KINDS.CHECK,
-        character:
-          speakAs === "player"
-            ? null
-            : currentIdentity.character || activeCharacter,
-        senderName: currentIdentity.name,
-        senderPhotoURL: currentIdentity.senderPhotoURL,
-        visibility: rollVisibility
-      });
+    const container = scrollContainerRef.current;
+    const prevPage = prevPageRef.current;
+    if (prevPage !== currentPage) {
+      prevPageRef.current = currentPage;
+      prevLastSeqRef.current = latestLiveSeq;
+      if (container && scrollPositionsByPageRef.current.has(currentPage)) {
+        container.scrollTop = scrollPositionsByPageRef.current.get(currentPage);
+      }
       return;
     }
 
-    await onSendText({
-      content: raw,
-      character: speakAs === "player" ? null : currentIdentity.character,
-      senderName: currentIdentity.name,
-      senderImage: currentIdentity.image,
-      visibility: rollVisibility
-    });
-  };
+    if (isLivePage && latestLiveSeq > prevLastSeqRef.current) {
+      bottomRef.current?.scrollIntoView?.({ behavior: "smooth" });
+    } else if (
+      isLivePage &&
+      prevLastSeqRef.current === 0 &&
+      displayedMessages.length > 0 &&
+      !scrollPositionsByPageRef.current.has(currentPage)
+    ) {
+      bottomRef.current?.scrollIntoView?.({ behavior: "smooth" });
+    }
+    prevLastSeqRef.current = latestLiveSeq;
+  }, [currentPage, isLivePage, latestLiveSeq, displayedMessages.length]);
 
   const handleQuickDie = async (sides) => {
-    await onExecuteRoll({
-      title: `1d${sides}`,
-      categoryColor: "#02529c",
-      primaryFormula: `1d${sides}`,
-      primaryLabel: `d${sides}`,
-      // Fase 3.1 (V-03): dado rápido é teste (CHECK), nunca ataque contra a Defesa
-      rollKind: ROLL_KINDS.CHECK,
-      character:
-        speakAs === "player"
-          ? null
-          : currentIdentity.character || activeCharacter,
-      senderName: currentIdentity.name,
-      senderPhotoURL: currentIdentity.senderPhotoURL,
-      visibility: rollVisibility
+    const speaker = resolveSpeakerIdentity({
+      character: quickRollCharacter,
+      user,
+      myPlayerProfile,
+      playersMap
     });
+    try {
+      await onExecuteRoll?.({
+        title: `1d${sides}`,
+        categoryColor: "#02529c",
+        primaryFormula: `1d${sides}`,
+        primaryLabel: `d${sides}`,
+        rollKind: ROLL_KINDS.CHECK,
+        character: quickRollCharacter,
+        senderName: speaker.displayName,
+        senderImage: speaker.image,
+        senderPhotoURL: speaker.photoURL,
+        visibility: rollVisibility
+      });
+    } catch (err) {
+      notifyError(err, "Não foi possível rolar o dado.");
+    }
+  };
+
+  const confirmDelete = async () => {
+    const target = pendingDeleteMsg;
+    setPendingDeleteMsg(null);
+    if (!target?.id) return;
+    await onDeleteMessage?.(target.id);
   };
 
   return (
@@ -178,70 +160,32 @@ export default function ChatSidebarPanel({
         gap: "8px"
       }}
     >
-      {/* Seletor de Visibilidade da Rolagem + Dados Rápidos */}
+      <ChatPaginationBar
+        currentPage={currentPage}
+        totalPages={totalPages}
+        isLivePage={isLivePage}
+        loadingPage={loadingPage}
+        onGoToPage={goToPage}
+        onFirstPage={goToFirstPage}
+        onPrevPage={goToPrevPage}
+        onNextPage={goToNextPage}
+        onLatestPage={goToLatestPage}
+      />
+
+      <QuickDiceRoller
+        rollVisibility={rollVisibility}
+        onChangeRollVisibility={onChangeRollVisibility}
+        onRollQuickDie={handleQuickDie}
+      />
+
       <div
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          gap: "6px",
-          background: "#ffffff",
-          border: "2px solid var(--cp-blue-border)",
-          borderRadius: "10px",
-          padding: "6px",
-          flexShrink: 0
+        ref={scrollContainerRef}
+        onScroll={(e) => {
+          scrollPositionsByPageRef.current.set(
+            currentPage,
+            e.currentTarget.scrollTop
+          );
         }}
-      >
-        <div style={{ display: "flex", gap: "4px" }}>
-          <button
-            type="button"
-            className={`cp-btn ${
-              rollVisibility === "public" ? "cp-btn-gold" : ""
-            }`}
-            style={{ flex: 1, padding: "4px 6px", fontSize: "11px" }}
-            onClick={() => onChangeRollVisibility("public")}
-          >
-            Pública
-          </button>
-          <button
-            type="button"
-            className={`cp-btn cp-btn-epf ${
-              rollVisibility === "gm_only" ? "active" : ""
-            }`}
-            style={{ flex: 1, padding: "4px 6px", fontSize: "11px" }}
-            onClick={() => onChangeRollVisibility("gm_only")}
-          >
-            Secreta (GM)
-          </button>
-        </div>
-
-        <div
-          style={{
-            display: "flex",
-            gap: "4px",
-            justifyContent: "space-between"
-          }}
-        >
-          {QUICK_DICE.map((sides) => (
-            <button
-              key={sides}
-              type="button"
-              className="cp-btn"
-              style={{
-                flex: 1,
-                padding: "4px 2px",
-                fontSize: "11px",
-                borderRadius: "8px"
-              }}
-              onClick={() => handleQuickDie(sides)}
-            >
-              d{sides}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Lista de Mensagens e Cards de Rolagem com Scrollbar Independente */}
-      <div
         className="cp-chat-scrollable"
         style={{
           flex: 1,
@@ -256,193 +200,54 @@ export default function ChatSidebarPanel({
           WebkitUserSelect: "text"
         }}
       >
-        {(messages || []).map((rawMsg) => {
-          const msg = adaptMessageForLegacyChat(rawMsg);
-          const isSecret = msg.visibility && msg.visibility !== "public";
-
-          if (msg.type === "emote" && msg.icon) {
-            return (
-              <EmoteMessageCard
-                key={msg.id}
-                msg={msg}
-                isSecret={isSecret}
-                campaignId={campaignId}
-              />
-            );
-          }
-
-          if (msg.type === "skill_ping" && msg.skillData) {
-            return (
-              <SkillPingCard
-                key={msg.id}
-                msg={msg}
-                campaignId={campaignId}
-                allCharacters={allCharacters}
-                canEditCharacter={canEditCharacter}
-                onExecuteRoll={onExecuteRoll}
-              />
-            );
-          }
-
-          if ((msg.type === "roll" || msg.type === "ability_roll") && msg.rollData) {
-            return (
-              <RollMessageCard
-                key={msg.id}
-                msg={msg}
-                targetedToken={targetedToken}
-                allCharacters={allCharacters}
-                user={user}
-                isGM={isGM}
-                characters={characters}
-                isSecret={isSecret}
-                messages={messages}
-                effectMenuMsgId={effectMenuMsgId}
-                effectFlatMod={effectFlatMod}
-                effectMenuType={effectMenuType}
-                toggleEffectMenu={toggleEffectMenu}
-                campaignId={campaignId}
-                onDeleteMessage={onDeleteMessage}
-                onOpenDamageModal={onOpenDamageModal}
-                onOpenSavingThrowModal={onOpenSavingThrowModal}
-                setEffectMenuType={setEffectMenuType}
-                onApplyEffect={onApplyEffect}
-                setEffectMenuMsgId={setEffectMenuMsgId}
-                effectCustomVal={effectCustomVal}
-                setEffectCustomVal={setEffectCustomVal}
-                setEffectFlatMod={setEffectFlatMod}
-              />
-            );
-          }
-
+        {displayedMessages.map((msg) => {
+          const Renderer = resolveMessageRenderer(msg);
           return (
-            <div
+            <Renderer
               key={msg.id}
-              style={{
-                background: isSecret ? "#0b192c" : "#ffffff",
-                color: isSecret ? "#e2f1ff" : "var(--cp-text-dark)",
-                border: "2.5px solid var(--cp-blue-border)",
-                borderRadius: "14px",
-                padding: "8px 10px",
-                boxShadow: "0 2px 0 rgba(0,27,58,0.2)"
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  fontSize: "11px",
-                  fontWeight: 800,
-                  color: isSecret ? "var(--epf-cyan-glow)" : "#02529c",
-                  marginBottom: "4px"
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                  <MessageAvatar msg={msg} campaignId={campaignId} />
-                  <span>{msg.senderName}</span>
-                </div>
-                {isSecret && <span>SECRETO</span>}
-              </div>
-              <div style={{ fontSize: "13px", fontWeight: 700 }}>
-                {msg.content}
-              </div>
-            </div>
+              msg={msg}
+              campaignId={campaignId}
+              targetedToken={targetedToken}
+              allCharacters={allCharacters}
+              characters={characters}
+              user={user}
+              isGM={isGM}
+              messages={allMessagesForCards}
+              canEditCharacter={canEditCharacter}
+              onExecuteRoll={onExecuteRoll}
+              onOpenDamageModal={onOpenDamageModal}
+              onOpenSavingThrowModal={onOpenSavingThrowModal}
+              onApplyEffect={onApplyEffect}
+              onRequestDelete={(targetMsg) => setPendingDeleteMsg(targetMsg)}
+            />
           );
         })}
         <div ref={bottomRef} />
       </div>
 
-      {/* Input de Mensagem / Comando /r com seletor de identidade */}
-      <form onSubmit={handleSend} style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-        {/* Seletor de Emissor: Player ou Personagens (com scroll se mais de ~5) */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "6px",
-            background: "#ffffff",
-            border: "2px solid var(--cp-blue-border)",
-            borderRadius: "10px",
-            padding: "4px 8px"
-          }}
-        >
-          {/* Avatar da identidade ativa selecionada */}
-          <div
-            style={{
-              width: "24px",
-              height: "24px",
-              borderRadius: "50%",
-              overflow: "hidden",
-              border: "1.5px solid #001b3a",
-              background: "#e2f1ff",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              flexShrink: 0
-            }}
-          >
-            {currentIdentity.photoURL ? (
-              <img
-                src={currentIdentity.photoURL}
-                alt=""
-                style={{ width: "100%", height: "100%", objectFit: "cover" }}
-              />
-            ) : currentIdentity.type === "character" ? (
-              <span style={{ fontSize: "12px", fontWeight: "bold" }}>
-                {(currentIdentity.name || "P").slice(0, 1).toUpperCase()}
-              </span>
-            ) : (
-              <span style={{ fontSize: "14px" }}>👤</span>
-            )}
-          </div>
+      <ChatComposer
+        variant="sidebar"
+        campaignId={campaignId}
+        activeCharacter={activeCharacter}
+        characters={characters}
+        canEditCharacter={canEditCharacter}
+        rollVisibility={rollVisibility}
+        isGM={isGM}
+        selectedSpeakerId={selectedSpeakerId}
+        onSelectSpeakerId={setSelectedSpeakerId}
+        onSendText={onSendText}
+        onExecuteRoll={onExecuteRoll}
+      />
 
-          <select
-            value={speakAs}
-            onChange={(e) => setUserChosenSpeakerId(e.target.value)}
-            style={{
-              flex: 1,
-              minWidth: 0,
-              background: "transparent",
-              border: "none",
-              outline: "none",
-              fontWeight: 800,
-              fontSize: "12px",
-              color: "#001b3a",
-              cursor: "pointer",
-              padding: "2px 0",
-              maxHeight: "160px"
-            }}
-          >
-            <option value="player">
-              {myPlayerProfile?.displayName || user?.displayName || "Você"}
-            </option>
-            {accessibleCharacters.map((char) => (
-              <option key={char.id} value={char.id}>
-                {char.name}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div style={{ display: "flex", gap: "6px" }}>
-          <input
-            type="text"
-            className="cp-input"
-            style={{ padding: "8px 10px", fontSize: "13px" }}
-            placeholder="Mensagem ou /r 1d20+4..."
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-          />
-          <button
-            type="submit"
-            className="cp-btn cp-btn-green"
-            style={{ padding: "8px 12px", fontSize: "13px" }}
-          >
-            Enviar
-          </button>
-        </div>
-      </form>
+      {pendingDeleteMsg && (
+        <ConfirmDialog
+          title="Excluir mensagem?"
+          question="Deseja remover esta mensagem do chat?"
+          confirmLabel="Excluir"
+          onConfirm={confirmDelete}
+          onCancel={() => setPendingDeleteMsg(null)}
+        />
+      )}
     </div>
   );
 }
-

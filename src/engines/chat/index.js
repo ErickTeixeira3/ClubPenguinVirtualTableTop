@@ -1,7 +1,11 @@
 export { parseChatInput } from "./chatCommandParser.js";
 export {
-  adaptMessageForLegacyChat,
-  compareMessagesBySeq,
-  getMessageCreatedAtMs,
-  selectMessageView
-} from "./messageSelector.js";
+  clampPageNumber,
+  compareMessagesV2,
+  filterMessagesForPage,
+  getMaxMessageSeq,
+  getMessageTimestampMs,
+  getPageForSeq,
+  getPageSeqBounds,
+  getTotalPages
+} from "./chatPagination.js";

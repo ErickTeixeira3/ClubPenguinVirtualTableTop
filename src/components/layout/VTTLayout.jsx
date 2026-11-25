@@ -51,6 +51,7 @@ import ScenesManagerModal from "../scenes/ScenesManagerModal";
 import CharacterSheetModal from "../sheets/CharacterSheetModal";
 import CharactersSidebarList from "../sheets/CharactersSidebarList";
 import CompendiumModal from "../compendium/CompendiumModal";
+import ChatComposer from "../chat/ChatComposer";
 import ChatSidebarPanel from "../chat/ChatSidebarPanel";
 import JournalWorkspace from "../journal/JournalWorkspace";
 import PlayerProfileModal from "./PlayerProfileModal";
@@ -231,6 +232,17 @@ function VTTLayoutInner({
 
   const {
     messages,
+    liveMessages,
+    pageMessages,
+    currentPage,
+    totalPages,
+    isLivePage,
+    loadingPage,
+    goToPage,
+    goToFirstPage,
+    goToPrevPage,
+    goToNextPage,
+    goToLatestPage,
     sendTextMessage,
     sendEmoteMessage,
     sendSkillPing,
@@ -277,9 +289,10 @@ function VTTLayoutInner({
   const [compendiumModalOpen, setCompendiumModalOpen] = useState(false);
   const [openCharacterId, setOpenCharacterId] = useState(null);
   const [rollVisibility, setRollVisibility] = useState("public"); // 'public' | 'gm_only'
-  const [dockChatText, setDockChatText] = useState("");
   const [hotbarOpen, setHotbarOpen] = useState(false);
   const [emotePickerOpen, setEmotePickerOpen] = useState(false);
+  const hotbarBtnRef = useRef(null);
+  const emoteBtnRef = useRef(null);
   const [snowballAimActive, setSnowballAimActive] = useState(false);
   const [selectedTokenOnBoard, setSelectedTokenOnBoard] = useState(null);
   const { targetedTokens, primaryTarget: targetedToken } = useTargetSelection();
@@ -526,7 +539,7 @@ function VTTLayoutInner({
     () =>
       new Set(
         (messages || [])
-          .map((m) => m.roll?.respondsTo?.saveId || m.rollData?.respondedToSaveId)
+          .map((m) => m.roll?.respondsTo?.saveId)
           .filter(Boolean)
       ),
     [messages]
@@ -539,7 +552,7 @@ function VTTLayoutInner({
 
     for (let i = messages.length - 1; i >= 0; i--) {
       const m = messages[i];
-      const req = m?.rollData?.savingThrowRequest;
+      const req = m?.roll?.savingThrowRequest;
       if (!req || !req.id) continue;
       if (answeredSaveIds.has(req.id) || dismissedSaveIds.has(req.id)) continue;
 
@@ -627,17 +640,12 @@ function VTTLayoutInner({
     const triggerWithSave = allSelectedModifiers.find(
       (t) => t.savingThrow?.enabled
     );
-    const saveToAttach =
-      triggerWithSave?.savingThrow ||
-      (!attackMessage?.rollData?.savingThrowRequest &&
-      attackMessage?.rollData?.damageConfig?.savingThrow?.enabled
-        ? attackMessage.rollData.damageConfig.savingThrow
-        : null);
+    const saveToAttach = triggerWithSave?.savingThrow || null;
 
     const triggerNames = allSelectedModifiers.map((t) =>
       t.allyCharacterName ? `${t.allyCharacterName}: ${t.name}` : t.name
     );
-    const baseTitle = attackMessage?.rollData?.title || "Ataque";
+    const baseTitle = attackMessage?.roll?.title || "Ataque";
     const rollTitle = `${baseTitle} — ${isCrit ? "Dano Crítico" : "Dano"}${
       triggerNames.length > 0 ? ` (+ ${triggerNames.join(", ")})` : ""
     }`;
@@ -645,13 +653,7 @@ function VTTLayoutInner({
     const messageTargets = Array.isArray(attackMessage?.roll?.targets)
       ? attackMessage.roll.targets
       : [];
-    const prevTargetInfo = attackMessage?.rollData?.targetInfo || null;
-    const targetsOverride =
-      messageTargets.length > 0
-        ? messageTargets
-        : prevTargetInfo?.tokenId
-          ? [prevTargetInfo]
-          : null;
+    const targetsOverride = messageTargets.length > 0 ? messageTargets : null;
 
     const triggerCostSummary = summarizeCombatEntryCosts(selectedTriggers);
     const hasOwnCosts =
@@ -681,7 +683,7 @@ function VTTLayoutInner({
       title: rollTitle,
       categoryColor: isCrit
         ? "#f59e0b"
-        : (attackMessage?.rollData?.categoryColor || "#e53935"),
+        : (attackMessage?.roll?.color || "#e53935"),
       description:
         triggerNames.length > 0
           ? `Gatilhos: ${triggerNames.join(", ")}`
@@ -691,12 +693,12 @@ function VTTLayoutInner({
       primaryLabel: isCrit ? "Dano Crítico (2x)" : "Dano",
       secondaryFormula: "",
       visibility: attackMessage?.visibility || rollVisibility,
-      icon: attackMessage?.icon || attackMessage?.rollData?.icon || "sword",
+      icon: attackMessage?.roll?.icon || "sword",
       targetedToken: null,
       allCharacters,
       effectType:
         triggerWithSave?.effectType ||
-        attackMessage?.rollData?.damageConfig?.effectType ||
+        attackMessage?.roll?.secondary?.effectType ||
         "damage",
       savingThrow: saveToAttach,
       rollKind: ROLL_KINDS.DAMAGE,
@@ -929,50 +931,6 @@ function VTTLayoutInner({
       canEditCharacter,
       updateCharacter
     });
-  };
-
-  const handleDockChatSubmit = async (e) => {
-    e.preventDefault();
-    if (!dockChatText.trim()) return;
-    const raw = dockChatText.trim();
-    setDockChatText("");
-
-    const speaker = resolveSpeakerIdentity({
-      character: activeCharacter,
-      user,
-      myPlayerProfile,
-      playersMap
-    });
-
-    // Rolagens no chat
-    // Fase 6.3 (A14): passa pelo mesmo caminho da barra lateral (handleExecuteSheetRoll), que
-    // anexa os alvos atuais e aplica o bloqueio do Modo de Turno.
-    if (raw.startsWith("/r ") || raw.startsWith("/roll ")) {
-      const expr = raw.replace(/^\/r(oll)?\s+/i, "");
-      await handleExecuteSheetRoll({
-        title: `Rolagem (${expr})`,
-        primaryFormula: expr,
-        primaryLabel: "Resultado",
-        // Fase 3.1 (V-03): rolagem livre é teste (CHECK), nunca ataque contra a Defesa
-        rollKind: ROLL_KINDS.CHECK,
-        character: activeCharacter,
-        senderName: speaker.senderName,
-        senderPhotoURL: speaker.senderPhotoURL,
-        visibility: rollVisibility
-      });
-      return;
-    }
-
-    // Mensagem de texto comum
-    await sendTextMessage({
-      content: raw,
-      character: activeCharacter,
-      senderName: speaker.senderName,
-      senderImage: speaker.image,
-      visibility: rollVisibility
-    });
-    setSidebarOpen(true);
-    setActiveSidebarTab("chat");
   };
 
   const handleSelectEmote = async (emote) => {
@@ -1408,6 +1366,7 @@ function VTTLayoutInner({
             {/* Ações Rápidas (Hotbar 3x3) */}
             <div style={{ position: "relative" }}>
               <button
+                ref={hotbarBtnRef}
                 type="button"
                 className={`cp-dock-btn ${hotbarOpen ? "active" : ""}`}
                 title="Ações Rápidas"
@@ -1426,6 +1385,7 @@ function VTTLayoutInner({
               {hotbarOpen && (
                 <QuickActionsHotbar
                   character={activeCharacter}
+                  anchorRef={hotbarBtnRef}
                   onExecuteRoll={handleExecuteSheetRoll}
                   onUpdateCharacter={updateCharacter}
                   onSetHotbarSlot={setCharacterHotbarSlot}
@@ -1464,6 +1424,7 @@ function VTTLayoutInner({
             {/* Novo Botão Emotes (à esquerda do chat) */}
             <div style={{ position: "relative" }}>
               <button
+                ref={emoteBtnRef}
                 type="button"
                 className={`cp-dock-btn ${emotePickerOpen ? "active" : ""}`}
                 title="Emotes"
@@ -1481,6 +1442,7 @@ function VTTLayoutInner({
 
               {emotePickerOpen && (
                 <EmotePickerMenu
+                  anchorRef={emoteBtnRef}
                   onSelectEmote={handleSelectEmote}
                   onClose={() => setEmotePickerOpen(false)}
                 />
@@ -1488,30 +1450,20 @@ function VTTLayoutInner({
             </div>
           </div>
 
-          {/* Barra de Chat Central */}
-          <form className="cp-dock-chat-form" onSubmit={handleDockChatSubmit}>
-            <input
-              type="text"
-              className="cp-dock-chat-input"
-              placeholder="Falar ou /r 1d20+4..."
-              value={dockChatText}
-              onChange={(e) => setDockChatText(e.target.value)}
-            />
-            <button
-              type="submit"
-              className="cp-dock-chat-send"
-              title="Enviar mensagem / rolar"
-            >
-              <img
-                src={getAssetUrl("icones/iconeChat.png")}
-                alt="Enviar"
-                width="16"
-                height="16"
-                draggable={false}
-                style={{ objectFit: "contain", pointerEvents: "none" }}
-              />
-            </button>
-          </form>
+          {/* Barra de Chat Central (composer único respeitando rollVisibility) */}
+          <ChatComposer
+            variant="dock"
+            campaignId={campaignId}
+            activeCharacter={activeCharacter}
+            rollVisibility={rollVisibility}
+            isGM={isGM}
+            onSendText={sendTextMessage}
+            onExecuteRoll={handleExecuteSheetRoll}
+            onAfterTextSent={() => {
+              setSidebarOpen(true);
+              setActiveSidebarTab("chat");
+            }}
+          />
 
           {/* Grupo Direita */}
           <div className="cp-dock-group">
@@ -1640,12 +1592,22 @@ function VTTLayoutInner({
           {activeSidebarTab === "chat" && (
             <ChatSidebarPanel
               messages={messages}
+              liveMessages={liveMessages}
+              pageMessages={pageMessages}
+              currentPage={currentPage}
+              totalPages={totalPages}
+              isLivePage={isLivePage}
+              loadingPage={loadingPage}
+              goToPage={goToPage}
+              goToFirstPage={goToFirstPage}
+              goToPrevPage={goToPrevPage}
+              goToNextPage={goToNextPage}
+              goToLatestPage={goToLatestPage}
               campaignId={campaignId}
               activeCharacter={activeCharacter}
               characters={characters}
               allCharacters={allCharacters}
               targetedToken={targetedToken}
-              targetedTokens={targetedTokens}
               canEditCharacter={canEditCharacter}
               rollVisibility={rollVisibility}
               onChangeRollVisibility={setRollVisibility}

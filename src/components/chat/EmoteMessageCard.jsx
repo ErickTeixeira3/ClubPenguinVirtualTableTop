@@ -1,17 +1,18 @@
 import { renderCpFlashIcon } from "../sheets/CpFlashIcons";
-import MessageAvatar from "./MessageAvatar";
+import MessageHeader from "./MessageHeader";
 
-/**
- * Fase 5: card de emote do chat, extraído de ChatSidebarPanel.jsx (JSX inalterado).
- */
 export default function EmoteMessageCard({
   msg,
-  isSecret,
-  campaignId
+  campaignId,
+  isGM = false,
+  onRequestDelete = null
 }) {
+  const icon = msg?.emote?.icon || null;
+  if (!icon) return null;
+  const isSecret = Boolean(msg?.visibility && msg.visibility !== "public");
+
   return (
     <div
-      key={msg.id}
       style={{
         background: isSecret ? "#0b192c" : "#ffffff",
         color: isSecret ? "#e2f1ff" : "var(--cp-text-dark)",
@@ -21,23 +22,13 @@ export default function EmoteMessageCard({
         boxShadow: "0 2px 0 rgba(0,27,58,0.2)"
       }}
     >
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          fontSize: "11px",
-          fontWeight: 800,
-          color: isSecret ? "var(--epf-cyan-glow)" : "#02529c",
-          marginBottom: "4px"
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-          <MessageAvatar msg={msg} campaignId={campaignId} />
-          <span>{msg.senderName}</span>
-        </div>
-        {isSecret && <span>SECRETO</span>}
-      </div>
+      <MessageHeader
+        msg={msg}
+        campaignId={campaignId}
+        isSecret={isSecret}
+        isGM={isGM}
+        onRequestDelete={onRequestDelete}
+      />
       <div style={{ display: "flex", alignItems: "center", padding: "4px 0" }}>
         <div
           style={{
@@ -48,7 +39,7 @@ export default function EmoteMessageCard({
             justifyContent: "center"
           }}
         >
-          {renderCpFlashIcon(msg.icon, 34)}
+          {renderCpFlashIcon(icon, 34)}
         </div>
       </div>
     </div>

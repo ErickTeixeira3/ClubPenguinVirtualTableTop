@@ -3,6 +3,8 @@ import {
   doc,
   getDoc,
   getDocs,
+  onSnapshot,
+  orderBy,
   query,
   runTransaction,
   serverTimestamp,
@@ -11,6 +13,7 @@ import {
 } from "firebase/firestore";
 import { computeAudience } from "../domain/audience.js";
 import {
+  CHAT_PAGE_SIZE,
   HIT_EVALUATION_STATUS,
   ID_PREFIXES,
   MESSAGE_STATUS,
@@ -23,12 +26,19 @@ import { normalizeMessage, validateMessage } from "../domain/models/message.js";
 import { toMessageSender } from "../domain/speakerIdentity.js";
 import { resolveSpeakerIdentity } from "../domain/speakerIdentity.js";
 import {
+  compareMessagesV2,
+  getPageSeqBounds
+} from "../engines/chat/index.js";
+import {
   buildTargetInfo,
   evaluateDcFormula
 } from "../engines/combat/index.js";
 import { evaluateFormula } from "../engines/formula/index.js";
 import { classifyRollKind } from "../engines/rolls/index.js";
-import { messageConverter } from "../infra/converters/firestoreConverters.js";
+import {
+  chatStateConverter,
+  messageConverter
+} from "../infra/converters/firestoreConverters.js";
 import { db } from "../infra/firebase.js";
 import {
   chatStateDocPath,
@@ -680,11 +690,145 @@ export async function executeChatRollMessage(options = {}) {
   return { ...pending, status: MESSAGE_STATUS.COMMITTED };
 }
 
-export async function softDeleteChatMessage({ campaignId, user, msgId }) {
+export async function softDeleteChatMessage({
+  firestoreDb = db,
+  campaignId,
+  user,
+  msgId
+}) {
   return softDeleteMessage({
+    firestoreDb,
     campaignId,
     messageId: msgId,
     deletedBy: user?.uid
   });
+}
+
+export async function readChatState({ firestoreDb = db, campaignId }) {
+  const cleanCampaignId = assertRequiredString(campaignId, "campaignId");
+  const ref = doc(firestoreDb, chatStateDocPath(cleanCampaignId)).withConverter(
+    chatStateConverter
+  );
+  const snapshot = await getDoc(ref);
+  if (!snapshot.exists()) {
+    return { lastSeq: 0, lastMessageId: null };
+  }
+  return snapshot.data() || { lastSeq: 0, lastMessageId: null };
+}
+
+function buildVisibilityConstraints({ isRealGM, uid }) {
+  if (isRealGM) return [];
+  const cleanUid = assertRequiredString(uid, "uid");
+  return [where("visibleTo", "array-contains-any", ["ALL", cleanUid])];
+}
+
+export function buildLiveChatMessagesQuery({
+  firestoreDb = db,
+  campaignId,
+  startSeq = 1,
+  isRealGM = false,
+  uid = null
+}) {
+  const cleanCampaignId = assertRequiredString(campaignId, "campaignId");
+  const normalizedStart =
+    Number.isInteger(Number(startSeq)) && Number(startSeq) >= 1
+      ? Math.floor(Number(startSeq))
+      : 1;
+  const colRef = collection(
+    firestoreDb,
+    messagesCollectionPath(cleanCampaignId)
+  ).withConverter(messageConverter);
+  return query(
+    colRef,
+    ...buildVisibilityConstraints({ isRealGM, uid }),
+    where("isDeleted", "==", false),
+    where("seq", ">=", normalizedStart),
+    orderBy("seq", "asc")
+  );
+}
+
+export function buildChatPageQuery({
+  firestoreDb = db,
+  campaignId,
+  page,
+  pageSize = CHAT_PAGE_SIZE,
+  isRealGM = false,
+  uid = null
+}) {
+  const cleanCampaignId = assertRequiredString(campaignId, "campaignId");
+  const { startSeq, endSeq } = getPageSeqBounds(page, pageSize);
+  const colRef = collection(
+    firestoreDb,
+    messagesCollectionPath(cleanCampaignId)
+  ).withConverter(messageConverter);
+  return query(
+    colRef,
+    ...buildVisibilityConstraints({ isRealGM, uid }),
+    where("isDeleted", "==", false),
+    where("seq", ">=", startSeq),
+    where("seq", "<=", endSeq),
+    orderBy("seq", "asc")
+  );
+}
+
+export function subscribeLiveChatMessages({
+  firestoreDb = db,
+  campaignId,
+  startSeq = 1,
+  isRealGM = false,
+  uid = null,
+  onData,
+  onError,
+  onSnapshotMeta = null
+}) {
+  const liveQuery = buildLiveChatMessagesQuery({
+    firestoreDb,
+    campaignId,
+    startSeq,
+    isRealGM,
+    uid
+  });
+  return onSnapshot(
+    liveQuery,
+    (snapshot) => {
+      onSnapshotMeta?.({
+        size: snapshot.size,
+        changes:
+          typeof snapshot.docChanges === "function"
+            ? snapshot.docChanges().length
+            : snapshot.size
+      });
+      const list = snapshot.docs
+        .map((docSnap) => docSnap.data())
+        .filter((msg) => msg && !msg.isDeleted);
+      list.sort(compareMessagesV2);
+      onData?.(list);
+    },
+    onError
+  );
+}
+
+export async function fetchChatPage({
+  firestoreDb = db,
+  campaignId,
+  page,
+  pageSize = CHAT_PAGE_SIZE,
+  isRealGM = false,
+  uid = null
+}) {
+  const pageQuery = buildChatPageQuery({
+    firestoreDb,
+    campaignId,
+    page,
+    pageSize,
+    isRealGM,
+    uid
+  });
+  const snapshot = await getDocs(pageQuery);
+  const list = snapshot.docs
+    .map((docSnap) => docSnap.data())
+    .filter((msg) => msg && !msg.isDeleted);
+  list.sort(compareMessagesV2);
+  return list;
 }
 

@@ -33,7 +33,6 @@ import SkillPingCard from "../../../src/components/chat/SkillPingCard.jsx";
 import CombatModals from "../../../src/components/combat/CombatModals.jsx";
 import DamageRollModal from "../../../src/components/combat/DamageRollModal.jsx";
 import SavingThrowModal from "../../../src/components/combat/SavingThrowModal.jsx";
-import { adaptMessageForLegacyChat } from "../../../src/engines/chat/messageSelector.js";
 import { useRefereeLoop } from "../../../src/hooks/useRefereeLoop.js";
 import { useAllyCostsProcessor } from "../../../src/hooks/useAllyCostsProcessor.js";
 
@@ -531,8 +530,8 @@ describe("Fase 9 UI — Chat, RollMessageCard, SkillPingCard e CombatModals", ()
       })
     );
 
-    // 4. mensagem v2 adaptada via adaptMessageForLegacyChat (T5) preserva secondary.critFormula
-    const adaptedV2WithCrit = adaptMessageForLegacyChat({
+    // 4. mensagem v2 direta preserva secondary.critFormula sem adaptador T5
+    const v2WithCrit = {
       ...baseAttackMsg,
       roll: {
         ...baseAttackMsg.roll,
@@ -542,14 +541,13 @@ describe("Fase 9 UI — Chat, RollMessageCard, SkillPingCard e CombatModals", ()
           critFormula: "3d8 + 2"
         }
       }
-    });
-    expect(adaptedV2WithCrit.rollData.damageConfig.critFormula).toBe("3d8 + 2");
+    };
 
     rerender(
       <DamageRollModal
         open={true}
         onClose={() => {}}
-        attackMessage={adaptedV2WithCrit}
+        attackMessage={v2WithCrit}
         character={attacker}
         allCharacters={[attacker]}
         onExecuteDamageRoll={onExecuteDamageRoll}
@@ -705,7 +703,6 @@ describe("Fase 9 UI — Chat, RollMessageCard, SkillPingCard e CombatModals", ()
 
   it("RollMessageCard exibe rótulos no menu Aplicar Efeito e permite aplicar em alvos distintos (multi-alvo)", async () => {
     const onApplyEffect = vi.fn(async () => {});
-    const setEffectMenuMsgId = vi.fn();
     const multiTargetDamageMsg = {
       ...baseAttackMsg,
       id: "msg_dmg_multi",
@@ -731,20 +728,13 @@ describe("Fase 9 UI — Chat, RollMessageCard, SkillPingCard e CombatModals", ()
         characters={[]}
         user={{ uid: "gm1" }}
         isGM={true}
-        isSecret={false}
         messages={[multiTargetDamageMsg]}
-        effectMenuMsgId="msg_dmg_multi"
-        effectMenuType="damage"
-        effectFlatMod=""
-        effectCustomVal="12"
-        setEffectMenuType={() => {}}
-        setEffectMenuMsgId={setEffectMenuMsgId}
-        setEffectCustomVal={() => {}}
-        setEffectFlatMod={() => {}}
         onApplyEffect={onApplyEffect}
         campaignId="camp_1"
       />
     );
+
+    fireEvent.click(screen.getByTitle("Aplicar Efeito"));
 
     const effectTypeSelect = screen.getByLabelText("Tipo de efeito");
     expect(effectTypeSelect.textContent).toContain("Dano (PV)");

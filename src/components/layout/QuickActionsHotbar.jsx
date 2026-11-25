@@ -7,6 +7,7 @@ import {
 } from "../../engines/rolls";
 import { renderCpFlashIcon } from "../sheets/CpFlashIcons";
 import ConfirmDialog from "../ui/ConfirmDialog";
+import DockPopupArrow from "./DockPopupArrow";
 
 export default function QuickActionsHotbar({
   character,
@@ -14,25 +15,30 @@ export default function QuickActionsHotbar({
   onUpdateCharacter,
   onSetHotbarSlot = null,
   onOpenSheet,
-  onClose
+  onClose,
+  anchorRef = null
 }) {
   const containerRef = useRef(null);
   const [pickingSlotIndex, setPickingSlotIndex] = useState(null);
   const [confirmClearSlotIdx, setConfirmClearSlotIdx] = useState(null);
 
-  // Fecha ao clicar fora do componente
+  // FUN-13: ignora cliques no botão âncora da dock para não fechar e reabrir no click seguinte.
   useEffect(() => {
     const handlePointerDownOutside = (e) => {
       if (confirmClearSlotIdx !== null) return;
-      if (containerRef.current && !containerRef.current.contains(e.target)) {
-        onClose();
+      if (containerRef.current && containerRef.current.contains(e.target)) {
+        return;
       }
+      if (anchorRef?.current && anchorRef.current.contains(e.target)) {
+        return;
+      }
+      onClose();
     };
     document.addEventListener("mousedown", handlePointerDownOutside);
     return () => {
       document.removeEventListener("mousedown", handlePointerDownOutside);
     };
-  }, [onClose, confirmClearSlotIdx]);
+  }, [onClose, confirmClearSlotIdx, anchorRef]);
 
   // Lista consolidada e resolvida dinamicamente de todas as rolagens disponíveis na ficha
   const allRolls = useMemo(() => {
@@ -183,20 +189,7 @@ export default function QuickActionsHotbar({
         <div style={{ textAlign: "center", padding: "8px 4px", fontSize: "12px", color: "#334155" }}>
           Nenhuma ficha ativa
         </div>
-        {/* Seta indicadora voltada para a bola de neve */}
-        <div className="cp-hotbar-arrow">
-          <svg width="18" height="10" viewBox="0 0 18 10" style={{ display: "block" }}>
-            <polygon points="1,-2 17,-2 9,10" fill="#ffffff" />
-            <polyline
-              points="1,0 9,10 17,0"
-              fill="none"
-              stroke="#001b3a"
-              strokeWidth="3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-        </div>
+        <DockPopupArrow />
       </div>
     );
   }
@@ -376,20 +369,7 @@ export default function QuickActionsHotbar({
         </div>
       )}
 
-      {/* Seta indicadora voltada para a bola de neve */}
-      <div className="cp-hotbar-arrow">
-        <svg width="18" height="10" viewBox="0 0 18 10" style={{ display: "block" }}>
-          <polygon points="1,-2 17,-2 9,10" fill="#ffffff" />
-          <polyline
-            points="1,0 9,10 17,0"
-            fill="none"
-            stroke="#001b3a"
-            strokeWidth="3"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-      </div>
+      <DockPopupArrow />
 
       {confirmClearSlotIdx !== null && (
         <ConfirmDialog

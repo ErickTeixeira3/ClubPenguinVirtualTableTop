@@ -1,17 +1,9 @@
 import { useMediaUrl } from "../../hooks/useMediaUrl";
-import { selectMessageView } from "../../engines/chat/messageSelector.js";
 
-/**
- * Fase 5: avatar do remetente no chat, extraído de ChatSidebarPanel.jsx (conteúdo inalterado).
- */
 export default function MessageAvatar({ msg, campaignId }) {
-  const view = selectMessageView(msg);
-  const { url } = useMediaUrl(
-    view.sender.image?.mediaId || null,
-    view.sender.image?.url || null,
-    campaignId
-  );
-  const resolvedUrl = view.sender.image?.url || url || null;
+  const image = msg?.sender?.image || {};
+  const { url } = useMediaUrl(image.mediaId || null, image.url || null, campaignId);
+  const resolvedUrl = image.url || url || null;
 
   if (resolvedUrl) {
     return (
@@ -28,7 +20,10 @@ export default function MessageAvatar({ msg, campaignId }) {
     );
   }
 
-  const initial = (view.sender.displayName || "P").trim().slice(0, 1).toUpperCase();
+  const initial = (msg?.sender?.displayName || "P")
+    .trim()
+    .slice(0, 1)
+    .toUpperCase();
   return (
     <div
       style={{

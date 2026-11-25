@@ -2032,7 +2032,6 @@ Plano: `PLANO_REFATORACAO_2.md`. Cada fase registra o que foi feito, os IDs do c
 | T1 | `src/services/memberService.js`, `src/contexts/MembersProvider.jsx`, `src/contexts/PresenceProvider.jsx`, `src/services/presenceService.js`, `src/components/layout/VTTLayout.jsx`, `src/components/chat/ChatSidebarPanel.jsx`, `src/hooks/useChatRolls.js` | Adaptador de `members` + `presence` para `playersMap` / `onlineUsers` nos consumidores ainda v1. | Fase 3 (TRANSITION) | Fase 11 |
 | T-TURN-1 | `src/services/campaignService.js` | Preserva `raw.combatState` no documento assinado para manter o `CampaignContext` compatível até a extração para `state/turn` (`M009`). | Fase 3 (TRANSITION) | Fase 11 |
 | T2 | `src/services/combatService.js`, `src/engines/formulaEngine.js`, `src/engines/combatEngine.js`, `src/components/layout/QuickActionsHotbar.jsx` | Compatibilidade residual de leitura de mapas v2 com coleções legadas em consumidores de turno/hotbar ainda não migrados (`rollService.js`, `DamageRollModal.jsx` e `SavingThrowModal.jsx` migrados na Fase 9). | Fase 5 (TRANSITION) | Fase 11 |
-| T5 | `src/engines/chat/messageSelector.js`, `src/hooks/useChatRolls.js`, `src/components/chat/ChatSidebarPanel.jsx` | Seletor transitório que adapta mensagens Firestore v2 (`sender`, `roll`, `seq`, `secondary`, `costs`, `hitEvaluation`) para o chat/cards v1 até a reescrita do chat. | Fase 9 (TRANSITION) | Fase 10 |
 
 ## Fase 0 — Fundação e rede de segurança (2026-11-17)
 
@@ -2711,3 +2710,56 @@ Nenhuma dependência existente mudou de versão no lockfile (conferido pacote a 
 - **Branch de trabalho:** desenvolvimento contínuo na `refatoracao2` (a partir do commit base `b1385ca`) sem commits ou deploys automáticos conforme instrução do usuário até aceite em Gate G9.
 
 **Aceite da Fase 9:** todos os critérios atendidos (`npm run check` verde após a edição final, Apêndice B **B6.1–B6.7**, pior caso de 8 alvos sob limite de 1.000 expressões, **B7.4** PC/NPC/`combat_items`, **B7.8**, **B7.9**, `applyCombatEffect` multi-alvo e **D-DER-3**/**SEG-08** aprovados nos emuladores reais de Firestore e RTDB, `M008-messages-v2` + `audit-v2` com `0` violações e `0` operações na re-execução sobre fixture sintética e snapshot real de produção, cobertura de branches `>= 90%` em todos os módulos puros alterados, remoção de `rollService.js` e `T4`, introdução de `T5`). Observação: interação visual ao vivo em navegador não foi executada nesta sessão. **Gate G9:** informativo.
+
+## Fase 10 — Chat (2026-11-25)
+
+### Instruções do usuário para esta fase
+- **Gate G10 (informativo — U5a já confirmada):** executar a Fase 10 e criar um commit local ao final, **sem push** e **sem deploy**.
+- **UI sem textos explicativos:** sem subtítulos ou textos explicativos antes de botões ou na barra de paginação; lógica de negócio encapsulada no código.
+
+### O que foi feito
+- **Engines puros e remoção do adaptador `T5` (`src/engines/chat/`):**
+  - Criado `src/engines/chat/chatPagination.js` (`getTotalPages`, `getPageSeqBounds`, `getPageForSeq`, `clampPageNumber`, `getMaxMessageSeq`, `getMessageTimestampMs`, `compareMessagesV2`, `filterMessagesForPage`), usando `CHAT_PAGE_SIZE = 50`.
+  - Atualizado `src/engines/chat/index.js` para reexportar `chatCommandParser.js` e `chatPagination.js`, e removido `src/engines/chat/messageSelector.js` (eliminando **T5**).
+- **Manifesto de consultas, índices Firestore e verificação (`src/infra/queries.manifest.js`, `firestore.indexes.json`, `scripts/check-indexes.mjs`, `package.json`):**
+  - Adicionado em `firestore.indexes.json` o índice composto `(visibleTo CONTAINS, roll.respondsTo.saveId ASC)` em `messages` (usado por `savingThrowResponseExists` para não-GM).
+  - Criado `src/infra/queries.manifest.js` (`FIRESTORE_QUERIES_MANIFEST`) cobrindo todas as consultas compostas e simples do aplicativo (Apêndice A + chat paginado + resistência).
+  - Criado `scripts/check-indexes.mjs` (`requiresCompositeIndex`, `matchesCompositeIndex`, `validateIndexes`) validando cobertura do manifesto em `firestore.indexes.json` e referência em `firebase.json`, integrado ao script `check:indexes` e ao `npm run check`.
+- **Serviço e Hook paginado (`src/services/chatMessageService.js`, `src/hooks/useChatRolls.js`):**
+  - Adicionados em `src/services/chatMessageService.js`: `readChatState` (leitura única `getDoc` em `state/chat`), `buildLiveChatMessagesQuery`, `buildChatPageQuery`, `subscribeLiveChatMessages` (um único listener a partir do `startSeq` da página atual) e `fetchChatPage` (`getDocs` único por intervalo de `seq` sem listener), além de `firestoreDb` configurável em `softDeleteChatMessage`.
+  - Reescrito `src/hooks/useChatRolls.js` sem imports de `firebase/*` nem `infra/firebase.js`: leitura única inicial do contador, listener único na vista ao vivo (avançando automaticamente de página quando a página atual enche e preservando `liveMessages` para balões de fala e resistência automática), páginas antigas congeladas sob demanda sem gerar leituras nos demais clientes, descarte de respostas antigas fora de ordem em `goToPage`, e guardas coerentes (`isRealGM` nas consultas Firestore e `isGM` nas ações/UI — **FUN-26**).
+- **Decomposição do Chat, `ChatComposer` único e `MESSAGE_RENDERERS` (`src/components/chat/`):**
+  - Atualizados `MessageAvatar.jsx`, `EmoteMessageCard.jsx` e `SkillPingCard.jsx` para consumir exclusivamente o schema v2 (`sender`, `emote`, `skillPing`, `roll`, `seq`, `createdAt`) e compartilhar `MessageHeader.jsx` junto ao novo `TextMessageCard.jsx`.
+  - Decomposto `RollMessageCard.jsx` em `useRollCardModel.js` (com `EFFECT_TYPE_LABELS`), `TargetBadges.jsx` (`TargetOutcomeBadges`, `TargetTitleBadge`), `RollLines.jsx`, `SaveRequestButton.jsx` e `EffectApplyMenu.jsx` (estado próprio no card no lugar de 8 props externas, preservando `EFFECT_TYPES.UTILITY` sem converter para `"damage"` — **FUN-26**).
+  - Criados `messageRenderers.js` (`MESSAGE_RENDERERS` e `resolveMessageRenderer`), `QuickDiceRoller.jsx` (`CPButton`), `ChatPaginationBar.jsx` (`«`, `‹`, input numérico + `/ total`, `›`, `Atual`, sem textos explicativos) e `ChatComposer.jsx` (composer único `"sidebar" | "dock"` com `parseChatInput`, `ROLL_KINDS.CHECK`, `rollVisibility` respeitado na dock — **SEG-10** — e `speakAs === "player"` enviando `character: null` — **A25**).
+  - Reescrito `ChatSidebarPanel.jsx`: compõe paginação, dados rápidos, lista via `resolveMessageRenderer`, `ChatComposer` (compartilhando `selectedSpeakerId` com os dados rápidos), confirmação via `ConfirmDialog` ao excluir mensagem (**U6** / **FUN-19**) e preservação da posição `scrollTop` por página.
+- **Pop-ups da dock, `useTokenSpeech` e `VTTLayout` (`src/components/layout/`, `src/components/canvas/`):**
+  - Criado `DockPopupArrow.jsx` eliminando as 3 cópias do SVG de seta em `QuickActionsHotbar.jsx` e `EmotePickerMenu.jsx`, e adicionada proteção via `anchorRef` para impedir fechamento e reabertura no clique do botão da dock (**FUN-13**).
+  - Atualizado `src/components/canvas/useTokenSpeech.js` para ler diretamente o schema v2 + `getMessageTimestampMs` sem `T5`.
+  - Atualizado `src/components/layout/VTTLayout.jsx` para usar `<ChatComposer variant="dock" />`, repassar `anchorRef` aos pop-ups da dock, passar paginação ao `ChatSidebarPanel` mantendo `liveMessages` para `useTokenSpeech` e resistência automática, remover a prop morta `targetedTokens` e eliminar leituras residuais de `rollData`/`senderName`.
+- **Testes adicionados/atualizados:**
+  - Substituído `messageSelector.test.js` por `tests/unit/engines/chat/chatPagination.test.js` (`8` testes).
+  - Criados `tests/unit/scripts/checkIndexes.test.js` (`2` testes), `tests/unit/services/phase10ChatPagination.test.js` (`3` testes) e `tests/unit/components/phase10-chat-ui.test.jsx` (`6` testes cobrindo `ChatPaginationBar`, `ChatComposer` dock/sidebar + **SEG-10** + **A25**, `MESSAGE_RENDERERS`, `EffectApplyMenu` `"utility"`, `ConfirmDialog` **U6**, preservação de `scrollTop` e reprodução **FUN-13**).
+  - Atualizado `tests/unit/components/phase9-combat-ui.test.jsx` para o contrato v2 direto sem `T5` e menu de efeito interno.
+  - Criado `tests/rules/phase10-chat-pagination.test.js` (`1` suíte completa no emulador Firestore real com **2.030 mensagens / 41 páginas** comprovando contagem de leituras na entrada, salto direto à página 20, `0` snapshots em outros clientes ao abrir páginas antigas, avanço automático `41 → 42`, soft delete ao vivo, página congelada e isolamento de `gm_only` com numeração idêntica).
+
+### Verificações executadas
+| Check | Resultado observado |
+| :--- | :--- |
+| `oxlint` | `0` erros, `3` avisos pré-existentes (`402` arquivos; `0` avisos novos) |
+| `lint:layers` | `271` arquivos analisados; `36` violações totais (`37 → 36`, eliminadas as importações de SDK em `useChatRolls.js`) |
+| `check:indexes` | `15` consultas compostas cobertas por `13` índices (`23` consultas no manifesto) |
+| `npm run test` | `87` arquivos, `664` testes aprovados |
+| `npm run test:rules` | `15` arquivos, `102` testes aprovados nos emuladores reais (`phase10-chat-pagination` com 2.030 mensagens, além das suítes das Fases 0–9) |
+| Cobertura módulos puros (`--coverage`) | `src/engines/chat/**` (`chatCommandParser.js` + `chatPagination.js`): `100%` statements, `100%` branches (`>= 90%`), `100%` funções (`12` testes) |
+| `npm run build` | `vite build` ok (`305` módulos transformados em `1.37s`) |
+
+### IDs do catálogo resolvidos na fase
+- **SEG-10 / PERF-01 / FUN-13 / FUN-26 / FUN-19 (mensagens) / EST-04 (chat) / EST-05 (`/r`, cabeçalhos) / EST-08 (chat):** chat paginado em páginas fixas de 50 mensagens por `seq` com vista atual ao vivo e páginas antigas congeladas sem listener, manifesto e verificador `check-indexes.mjs`, `ChatComposer` único respeitando `rollVisibility` na dock, registro `MESSAGE_RENDERERS` e decomposição de `RollMessageCard`, preservação de `"utility"` e guardas coerentes `isGM`/`isRealGM`, confirmação **U6** ao excluir mensagens, correção de **FUN-13** nos pop-ups da dock, eliminação de SVG duplicado e remoção definitiva do adaptador **T5**.
+
+### Decisões e desvios
+- **Índice composto adicional para `savingThrowResponseExists`:** incluído em `firestore.indexes.json` e `FIRESTORE_QUERIES_MANIFEST` o índice `(visibleTo CONTAINS, roll.respondsTo.saveId ASC)` em `messages`, já exigido pela consulta de verificação de resposta de resistência para não-GM.
+- **Preservação de `liveMessages` para efeitos colaterais da sessão:** `useChatRolls` mantém o fluxo ao vivo separado da página exibida (`pageMessages`), garantindo que navegar para páginas históricas congeladas no chat não interrompa balões de fala (`useTokenSpeech`) nem pedidos automáticos de resistência no `VTTLayout`.
+- **Commit local:** commit criado na branch `refatoracao2` sem `git push` e sem `firebase deploy`, conforme autorização explícita do usuário.
+
+**Aceite da Fase 10:** todos os critérios atendidos (`npm run check` verde após a última edição de código e testes, cobertura de `100%` de branches em `src/engines/chat/**`, suíte de 2.030 mensagens no emulador aprovada com contagem de leituras validada, `check:indexes` verde e remoção completa de **T5**). Observação: interação visual ao vivo no navegador não foi executada nesta sessão. **Gate G10:** informativo.
