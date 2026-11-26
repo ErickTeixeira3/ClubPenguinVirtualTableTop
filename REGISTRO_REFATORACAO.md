@@ -2914,3 +2914,63 @@ Nenhuma dependência existente mudou de versão no lockfile (conferido pacote a 
 - **Commit local:** commit criado na branch `refatoracao2` sem `git push` e sem `firebase deploy`, conforme autorização explícita do usuário.
 
 **Aceite da Fase 13:** todos os critérios 4.1.1 a 4.1.11 atendidos (`npm run check` 100% verde com `0` erros, `0` avisos de lint, `0` violações de camadas/pureza, `0` avisos de build, `92` suítes unitárias e `20` suítes de emulador/regras aprovadas). **Gate G13:** documentos históricos removidos conforme instrução do usuário; relatório de desempenho registrado acima.
+
+---
+
+## Fase 14 — Ensaio geral (emulador) e preparação para cutover (2026-11-26)
+
+### Instruções do usuário e limites aplicados
+- **Escopo autorizado nesta etapa:** executar o ensaio geral da Fase 14 com **autorização somente de leitura em produção** (`pode ler produção`).
+- **Nenhuma escrita ou deploy em produção**, **nenhum `git commit`** e **nenhum `firebase deploy`** foram executados; o **Cutover** (Passos 1–9) permanece bloqueado aguardando autorização explícita no **Gate G14**.
+
+### O que foi feito (ferramental de cutover, rollback e ensaio)
+- **Scripts de backup e restauração (`scripts/ops/`, `package.json`):**
+  - Criado `scripts/ops/backup-production.mjs` (npm script `backup:prod`): exporta Firestore (todas as coleções/subcoleções preservando tipos), RTDB completo e usuários do Auth em modo somente leitura para `local-data/backups/<rótulo>/`, recusa sobrescrever um diretório de backup já existente, executa verificação imediata de integridade (`verifyBackupDir`) exigindo `manifest.counts`, validando caminhos/tipos de documentos e conferindo contagens, e imprime apenas contagens agregadas (sem PII).
+  - Criado `scripts/ops/restore-production.mjs` (npm script `restore:prod`): exige `--target`, `--backup <pasta>` (validado por `verifyBackupDir`) e `--confirm-production` em produção; roda em `--dry-run` por padrão (`--apply` obrigatório para gravar); pré-decodifica e valida todos os documentos do backup antes de executar qualquer exclusão; remove todo documento/subcoleção do Firestore ausente do backup (`members`, `invites`, `platformAdmins`, `appConfig`, `state/*`, pastas novas, mídias da D-DER-9, `pendingCosts`), restaura todos os documentos do backup com `batch.set` (lotes `<= 450`), restaura a raiz do RTDB (eliminando `platformAdmins` e nós v2), reverte flags `emailVerified`/`disabled` alteradas no Auth (reportando contagens de divergência `missingInTarget`/`extraInTarget`), respeita guarda `--max-writes` (padrão `15000`), suporta `--skip-rtdb` (mantendo Firestore + Auth para rollback combinado com `firebase database:set`) e `--firestore-only` (apenas Firestore).
+- **Regras da janela de manutenção (Cutover Passo 3):**
+  - Criados `firestore.maintenance.rules` (`allow read, write: if false;`), `database.maintenance.rules.json` (`".read": false, ".write": false`) e `firebase.maintenance.json` (referenciando exclusivamente os dois arquivos de regras, sem `hosting` nem `indexes`, para deploy isolado via `firebase deploy --config firebase.maintenance.json --only firestore:rules,database --account <conta>`).
+- **Simulação encadeada de `M001 → M011` em `--dry-run` (`scripts/migrations/lib/runner.mjs`, `scripts/migrations/run.mjs`):**
+  - Corrigido o executor de migrações para que, em simulação encadeada (`apply: false` com múltiplas migrações), leia o destino **uma única vez** e aplique cada plano exclusivamente em memória antes de planejar a migração seguinte (sem realizar nenhuma escrita real), preservando a semântica do Admin SDK (`Date → Timestamp`, `DocumentReference` vinculado ao Firestore virtual, rejeição de `FieldValue.delete()` em `fs.set`/mapas aninhados, semântica de arrays/poda de nós vazios no RTDB e validação de UID em `auth.verifyEmail`). Isso elimina o erro de pré-requisito da `M011-cleanup` durante a simulação completa `M001 → M011`, reduz leituras na simulação de produção e produz contagens de operações e escritas idênticas às do `--apply`. Adicionadas as flags `--dry-run` (sobrepondo `--apply`) e `--log-dir` em `scripts/migrations/run.mjs` e `--log-dir` em `scripts/ops/restore-production.mjs`.
+- **Suítes de ensaio e regressão (`tests/emulator/phase14-rehearsal-and-restore.test.js`, `tests/unit/scripts/phase14RunnerAndBackup.test.js`):**
+  - Validam regras de manutenção (Firestore + RTDB negando anônimo, jogador, Mestre e `platformAdmin`), travas de `backup-production.mjs` e `restore-production.mjs` (backup corrompido, ausência de `counts`, sobrescrita duplicada, payload inválido abortando antes de apagar, `--max-writes`), casos de borda do simulador em memória, tipos especiais (`GeoPoint`/`DocumentReference`/`Buffer`/`Timestamp`), subcoleções órfãs, RTDB `null`, `--skip-rtdb`, `--firestore-only`, e o ciclo completo no snapshot fresco de produção: `seed → backup → simulação M001→M011 (0 mutações reais) → apply M001→M011 → idempotência → audit-v2 (0 violações) → set-runtime-config (v2) → restore-production → comparação de igualdade exata`.
+
+### Resultados do Ensaio (Passos 1–8)
+1. **Snapshot fresco de produção (somente leitura):** `local-data/snapshots/2026-11-26T17-43-03-317Z-production` — `148` documentos Firestore (`campaigns: 1`, `characters: 7`, `compendium: 1`, `folders: 3`, `media: 5`, `messages: 114`, `notes: 14`, `scenes: 3`), `18.505` bytes no RTDB e `3` usuários no Auth (idêntico ao snapshot de 2026-11-17; `0` jogadores online na presença de produção no momento da leitura).
+2. **Simulação (`--dry-run`) e Aplicação (`--apply`) `M001 → M011` no emulador (contagens 100% idênticas entre simulação e aplicação; segunda execução com `0` operações):**
+
+| Migração | Operações | Escritas | Resumo medido |
+| :--- | :---: | :---: | :--- |
+| `M001-identity` | 11 | 13 | 1 campanha limpa, 3 `members`, 3 `invites`, 1 `platformAdmin` (FS + RTDB), 1 usuário verificado no Auth, 1 `rtdb.update` (`meta`) |
+| `M002-audience` | 21 | 21 | 2 fichas, 1 pasta, 14 notas, 3 cenas, 1 compêndio normalizados |
+| `M003-media` | 5 | 5 | 5 mídias atualizadas para v2 com audiência calculada |
+| `M004-characters-v2` | 6 | 6 | 5 fichas (`2` do Mestre corrigidas para `"npc"`, `0` colisões de chave, `20` ícones), 2 pastas legadas puladas, 1 compêndio |
+| `M005-folders` | 19 | 19 | 2 pastas legadas de ficha + 1 de nota migradas e removidas, 3 pastas normalizadas, 13 notas com `folderId`, 0 ciclos |
+| `M006-notes-v2` | 13 | 13 | 13 notas migradas para v2 com remoção de campos legados |
+| `M007-rtdb-v2` | 1 | 42 | 3 cenas, 12 tokens (`3` `tokenSecrets`), `22` desenhos migrados de `fog/*/drawings`, `3` normalizados, `1` `fog` normalizado, `1` `fog` vazio removido |
+| `M008-messages-v2` | 118 | 118 | `114` mensagens (`seq 1..114`), `state/chat`, `13` avatares Base64 movidos para `3` mídias deduplicadas (D-DER-9), `49` rolagens classificadas (`40 check`, `9 attack`) |
+| `M009-turn-state` | 2 | 2 | `state/turn` criado, `combatState` legado removido |
+| `M010-scenes-v2` | 3 | 3 | 3 cenas convertidas (`mapImage.image`, `fogDefaults`, `grid` válido) |
+| `M011-cleanup` | 0 | 0 | `preAuditViolations: 0`, `postAuditViolations: 0` |
+| **Total** | **199** | **242** | **157 documentos Firestore pós-migração (`158` após `appConfig/runtime`)** |
+
+3. **`audit-v2`:** código de saída `0`, **`0` violações** em todos os `9` validadores (`157` documentos pós-migração; permanece `0` violações após `set-runtime-config`).
+4. **`set-runtime-config`:** gravou `appConfig/runtime` com `minClientVersion: "2.0.0"`, `schemaVersion: 2`.
+5. **Todas as suítes (`npm run check`):**
+   - `npm run lint` (`oxlint --deny-warnings`): `0` erros, `0` avisos (`436` arquivos).
+   - `npm run lint:layers` (`--strict`): `0` violações (`289` arquivos).
+   - `npm run check:indexes`: `15` consultas compostas cobertas por `13` índices (`23` consultas no manifesto).
+   - `npm run test`: `93` arquivos, `697` testes aprovados.
+   - `npm run test:rules`: `21` arquivos, `122` testes aprovados nos emuladores reais.
+   - `npm run build`: `vite build` ok (`324` módulos, `0` avisos).
+6. **Smoke test automatizado em navegador (Chrome headless contra `dev:emu` + emulador migrado `demo-cpvtt`):**
+   - **Mestre** (senha local só no emulador) e **Jogador** (conta de senha do snapshot) autenticaram e carregaram a mesa (`canvas`, imagens de `media` sem `brokenImgs`, troca de abas Fichas e Diário) com **`0` erros e `0` avisos no console**.
+   - **Pendente com o usuário:** execução interativa dos roteiros manuais completos da Seção 11 (duas contas + janela destacada) antes ou durante o cutover.
+7. **Estimativa de cotas Spark (limites diários gratuitos: 50.000 leituras · 20.000 escritas · 20.000 exclusões; trava local: 15.000 escritas):**
+   - **Cutover completo (backup + dry-run + apply M001–M011 + audit-v2 + set-runtime-config):** ~`945` leituras Firestore (**1,89%**), ~`193` escritas Firestore (**0,97%**), `3` exclusões Firestore (**0,015%**), `46` atualizações de caminho no RTDB e `1` atualização no Auth (`242` escritas contabilizadas no runner = **1,61%** do teto de `15.000`).
+   - **Cutover + rollback completo no mesmo dia (`restore-production`):** ~`1.103` leituras (**2,21%**), ~`341` escritas (**1,71%**) e `16` exclusões (**0,08%**).
+   - **Sessão típica pós-cutover:** ~`45` leituras Firestore na entrada por jogador (com chat na página atual de até 50 mensagens); páginas antigas geram até 50 leituras apenas para quem abriu.
+8. **Ensaio da restauração:** `backup-production` → `M001–M011` + `set-runtime-config` → `restore-production` (`13` documentos pós-backup removidos, `148` documentos restaurados, `18.505` bytes RTDB restaurados, `1` usuário Auth revertido) devolveu Firestore, RTDB e Auth **100% idênticos** ao backup pré-migração.
+
+### Status de Gate G14
+- **Ensaio no emulador:** concluído e verde (pendente apenas validação manual interativa da Seção 11 com o usuário, se desejada antes do cutover).
+- **Cutover em produção (Passos 1–9):** **não iniciado** — aguardando autorização explícita do usuário no Gate G14 (incluindo conta `--account` da Firebase CLI e janela de manutenção). **Itens `PERF-02` e `INT-10` em produção** só fecham após a execução autorizada do cutover.
