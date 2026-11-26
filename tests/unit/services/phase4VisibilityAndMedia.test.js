@@ -52,6 +52,7 @@ const compressionSpies = vi.hoisted(() => ({
     originalSizeBytes: 5000,
     dataUrl: "data:image/webp;base64,QUFB"
   })),
+  formatBytes: vi.fn((bytes) => `${bytes} B`),
   measureDataUrlBytes: vi.fn((str) => Buffer.byteLength(str, "utf8"))
 }));
 

@@ -530,7 +530,7 @@ describe("M005-folders e audit-v2 em fixture complexa v1 e snapshot real", () =>
     const documents = await readAllFirestoreDocuments(connection.firestore);
     const audit = evaluateAuditData(
       { source: "emulator", documents },
-      AUDIT_VALIDATORS.filter((v) => v.id !== "note-v2")
+      AUDIT_VALIDATORS.filter((v) => v.id !== "note-v2" && v.id !== "scene-v2")
     );
     expect(audit.report.samples).toEqual([]);
     expect(audit.report.violations).toBe(0);
@@ -572,7 +572,10 @@ describe("M005-folders e audit-v2 em fixture complexa v1 e snapshot real", () =>
     expect(m005Result.summary.notesUpdated).toBeGreaterThanOrEqual(6);
 
     const documents = await readAllFirestoreDocuments(connection.firestore);
-    const audit = evaluateAuditData({ source: "emulator-snapshot", documents });
+    const audit = evaluateAuditData(
+      { source: "emulator-snapshot", documents },
+      AUDIT_VALIDATORS.filter((v) => v.id !== "scene-v2")
+    );
     expect(audit.report.violations).toBe(0);
 
     const [secondM005] = await runMigrations({

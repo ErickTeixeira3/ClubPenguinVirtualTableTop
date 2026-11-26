@@ -40,6 +40,11 @@ import {
 } from "../../../src/domain/models/ping.js";
 import { validatePresence } from "../../../src/domain/models/presence.js";
 import {
+  LEGACY_SCENE_KEYS,
+  LEGACY_SCENE_MAP_IMAGE_KEYS,
+  validateScene
+} from "../../../src/domain/models/scene.js";
+import {
   LEGACY_TOKEN_KEYS,
   validateToken,
   validateTokenSecret
@@ -960,6 +965,60 @@ const turnStateV2Validator = {
   }
 };
 
+const LEGACY_SCENE_TOP_FIELDS = ["id", ...LEGACY_SCENE_KEYS];
+
+const sceneV2Validator = {
+  id: "scene-v2",
+  check({ documents }) {
+    const violations = [];
+    for (const [docPath, rawDoc] of Object.entries(documents || {})) {
+      const match = /^campaigns\/([^/]+)\/scenes\/([^/]+)$/.exec(docPath);
+      if (!match || !rawDoc || typeof rawDoc !== "object") continue;
+
+      const [, campaignId, sceneId] = match;
+      for (const legacyField of LEGACY_SCENE_TOP_FIELDS) {
+        if (Object.hasOwn(rawDoc, legacyField)) {
+          violations.push({
+            path: docPath,
+            code: `LEGACY_FIELD_${legacyField}`
+          });
+        }
+      }
+
+      if (
+        rawDoc.mapImage &&
+        typeof rawDoc.mapImage === "object" &&
+        !Array.isArray(rawDoc.mapImage)
+      ) {
+        for (const legacyMapField of LEGACY_SCENE_MAP_IMAGE_KEYS) {
+          if (Object.hasOwn(rawDoc.mapImage, legacyMapField)) {
+            violations.push({
+              path: docPath,
+              code: `LEGACY_MAP_IMAGE_FIELD_${legacyMapField}`
+            });
+          }
+        }
+      }
+
+      const decoded = decodeSnapshotValue(rawDoc);
+      const res = validateScene({
+        id: sceneId,
+        campaignId: decoded.campaignId ?? campaignId,
+        ...decoded
+      });
+      if (!res.ok) {
+        for (const err of res.errors) {
+          violations.push({
+            path: docPath,
+            code: err.code || "INVALID_SCENE_V2"
+          });
+        }
+      }
+    }
+    return violations;
+  }
+};
+
 export const AUDIT_VALIDATORS = [
   characterV2Validator,
   compendiumEntryV2Validator,
@@ -967,5 +1026,6 @@ export const AUDIT_VALIDATORS = [
   noteV2Validator,
   messagesV2Validator,
   rtdbV2Validator,
-  turnStateV2Validator
+  turnStateV2Validator,
+  sceneV2Validator
 ];

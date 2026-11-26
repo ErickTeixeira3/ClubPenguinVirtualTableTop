@@ -297,11 +297,75 @@ service cloud.firestore {
         allow delete: if isGM(campaignId);
       }
 
-      // Mapas / Cenas
+      // Mapas / Cenas (Schema v2 - Fase 12)
       match /scenes/{sceneId} {
+        function isValidSceneGrid(g) {
+          return g is map &&
+            g.keys().hasAll([
+              'enabled', 'snapToGrid', 'cellSizePx', 'offsetX', 'offsetY', 'color', 'opacity'
+            ]) &&
+            g.keys().hasOnly([
+              'enabled', 'snapToGrid', 'cellSizePx', 'offsetX', 'offsetY', 'color', 'opacity'
+            ]) &&
+            g.enabled is bool &&
+            g.snapToGrid is bool &&
+            g.cellSizePx is number &&
+            g.cellSizePx >= 8 &&
+            g.offsetX is number &&
+            g.offsetY is number &&
+            g.color is string &&
+            g.color.trim().size() > 0 &&
+            g.opacity is number &&
+            g.opacity >= 0 &&
+            g.opacity <= 1;
+        }
+
+        function isValidSceneMapImage(m) {
+          return m is map &&
+            m.keys().hasAll(['image', 'mimeType', 'widthPx', 'heightPx']) &&
+            m.keys().hasOnly(['image', 'mimeType', 'widthPx', 'heightPx']) &&
+            isValidImageRef(m.image) &&
+            m.widthPx is number &&
+            m.widthPx > 0 &&
+            m.heightPx is number &&
+            m.heightPx > 0 &&
+            (m.mimeType == null || (m.mimeType is string && m.mimeType.trim().size() > 0)) &&
+            (m.image.mediaId != null || m.mimeType == null);
+        }
+
+        function isValidSceneFogDefaults(f) {
+          return f is map &&
+            f.keys().hasAll(['enabled', 'defaultOpaque']) &&
+            f.keys().hasOnly(['enabled', 'defaultOpaque']) &&
+            f.enabled is bool &&
+            f.defaultOpaque is bool;
+        }
+
+        function isValidSceneV2(d) {
+          return d.keys().hasAll([
+              'campaignId', 'name', 'visibleTo', 'mapImage', 'grid', 'fogDefaults', 'isDeleted'
+            ]) &&
+            d.keys().hasOnly([
+              'campaignId', 'name', 'visibleTo', 'mapImage', 'grid', 'fogDefaults',
+              'ambientAudio', 'isDeleted', 'deletedAt', 'deletedBy', 'createdAt', 'updatedAt'
+            ]) &&
+            d.campaignId == campaignId &&
+            d.name is string &&
+            d.name.trim().size() > 0 &&
+            d.visibleTo is list &&
+            isValidSceneMapImage(d.mapImage) &&
+            isValidSceneGrid(d.grid) &&
+            isValidSceneFogDefaults(d.fogDefaults) &&
+            d.isDeleted is bool &&
+            (!('ambientAudio' in d) || d.ambientAudio == null || d.ambientAudio is map);
+        }
+
         allow read: if isMember(campaignId) && canSeeResource(campaignId, resource.data);
-        allow create, update: if isGM(campaignId) &&
-          !('visibleToPlayers' in request.resource.data);
+        allow create: if isGM(campaignId) &&
+          isValidSceneV2(request.resource.data) &&
+          request.resource.data.isDeleted == false;
+        allow update: if isGM(campaignId) &&
+          isValidSceneV2(request.resource.data);
         allow delete: if isGM(campaignId);
       }
 

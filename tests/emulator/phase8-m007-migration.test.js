@@ -11,6 +11,7 @@ import {
   readSnapshot
 } from "../../scripts/lib/snapshot.mjs";
 import { evaluateAuditData } from "../../scripts/migrations/audit-v2.mjs";
+import { AUDIT_VALIDATORS } from "../../scripts/migrations/lib/auditValidators.mjs";
 import { runMigrations } from "../../scripts/migrations/lib/runner.mjs";
 import M001Identity from "../../scripts/migrations/M001-identity.mjs";
 import M002Audience from "../../scripts/migrations/M002-audience.mjs";
@@ -328,7 +329,10 @@ describe("Migração M007-rtdb-v2 + auditoria rtdb-v2", () => {
     // 3. Auditoria audit-v2: 0 violações
     const documents = await readAllFirestoreDocuments(connection.firestore);
     const database = (await connection.database.ref("/").once("value")).val();
-    const audit = evaluateAuditData({ source: "emulator-m7-fixture", documents, database });
+    const audit = evaluateAuditData(
+      { source: "emulator-m7-fixture", documents, database },
+      AUDIT_VALIDATORS.filter((v) => v.id !== "scene-v2")
+    );
     expect(audit.report.samples).toEqual([]);
     expect(audit.report.violations).toBe(0);
 
@@ -384,11 +388,14 @@ describe("Migração M007-rtdb-v2 + auditoria rtdb-v2", () => {
     expect(Object.keys(mainTable?.drawings?.scene_1793998208523_dapr || {}).length).toBeGreaterThan(0);
 
     const documents = await readAllFirestoreDocuments(connection.firestore);
-    const audit = evaluateAuditData({
-      source: "emulator-snapshot-m7",
-      documents,
-      database
-    });
+    const audit = evaluateAuditData(
+      {
+        source: "emulator-snapshot-m7",
+        documents,
+        database
+      },
+      AUDIT_VALIDATORS.filter((v) => v.id !== "scene-v2")
+    );
     expect(audit.report.samples).toEqual([]);
     expect(audit.report.violations).toBe(0);
 

@@ -2024,7 +2024,6 @@ Plano: `PLANO_REFATORACAO_2.md`. Cada fase registra o que foi feito, os IDs do c
 
 | ID | Arquivo | Motivo | Criado na | Remover na |
 | :--- | :--- | :--- | :--- | :--- |
-| T-INFRA-3 | `src/components/scenes/ScenesManagerModal.jsx` | Importação direta de `infra/imageCompression.js` até a reescrita de cenas. | Fase 2 (TRANSITION) | Fase 12 |
 | T-INFRA-5 | `src/infra/rtdbPaths.js` | Constantes `RTDB_LAYOUT`/`IS_SPLIT_RTDB_LAYOUT` e caminhos `legacyDrawingsPath`/`legacyPingsPath` mantidos até limpeza final. | Fase 2 (TRANSITION) | Fase 13 |
 
 ## Fase 0 — Fundação e rede de segurança (2026-11-17)
@@ -2806,3 +2805,53 @@ Nenhuma dependência existente mudou de versão no lockfile (conferido pacote a 
 - **Commit local:** commit criado na branch `refatoracao2` sem `git push` e sem `firebase deploy`, conforme autorização explícita do usuário.
 
 **Aceite da Fase 11:** todos os critérios atendidos (`npm run check` verde após a última edição, cobertura `>= 90%` de branches nos módulos puros tocados, emuladores aprovando regras e migração `M001 → M009`, `0` vestígios dos adaptadores retirados em `src/`). **Gate G11:** informativo.
+
+---
+
+## Fase 12 — Cenas (2026-11-26)
+
+### Instruções do usuário para esta fase
+- Executar a Fase 12 (`INT-12`, `INT-10 (M010)`, `MOD-06 (cenas)`, `MOD-14 (cenas)`, `FUN-18`, `FUN-19 (cenas)`, `EST-01 (useScenes)`, `EST-04 (ScenesManagerModal)`) mantendo UI limpa (sem textos explicativos) e criar o commit local ao final, **sem push** e **sem deploy**.
+
+### O que foi feito
+- **Domínio (`src/domain/models/scene.js`, `src/domain/models/index.js`):**
+  - Exportadas constantes congeladas `LEGACY_SCENE_KEYS` (`["visibleToPlayers", "fogOfWar"]`) e `LEGACY_SCENE_MAP_IMAGE_KEYS` (`["sizeBytes", "mediaId", "externalUrl", "byteLength"]`).
+  - Atualizado `validateScene` para rejeitar `byteLength` em `mapImage` e exigir `mapImage.mimeType === null` também quando não há `mediaId` definido.
+  - Criado helper puro `buildSceneMapImage` unificando upload WebP, limpeza explícita (`clearImage`), limpeza/substituição de `externalUrl` (preservando mídia existente ao editar nome/grid sem apagar), objeto `mapImage` explícito e fallback.
+- **Security Rules (`firestore.rules`):**
+  - Endurecida `match /campaigns/{campaignId}/scenes/{sceneId}` com `isValidSceneGrid` (`cellSizePx >= 8`, `opacity` em `[0, 1]`, tipos obrigatórios), `isValidSceneMapImage` (`isValidImageRef`, `widthPx > 0`, `heightPx > 0`, `mimeType == null` quando sem `mediaId`), `isValidSceneFogDefaults` e `isValidSceneV2` (rejeitando chaves legadas `visibleToPlayers`, `fogOfWar`, `mapImage.{sizeBytes,mediaId,externalUrl,byteLength}`).
+- **Serviços e Hooks (`src/services/`, `src/hooks/`):**
+  - Criado `src/services/sceneService.js`: `compressSceneImageFile` (compressão única para prévia/envio), `subscribeScenes` (`sceneConverter`), `createScene` (validação v2 e `cellSizePx >= 8` antes de subir mídia), `updateScene` (limpeza de URL externa, `grantMediaAudience`, preservação de `visibleTo` quando não alterado), `softDeleteScene` (limpando `activeSceneId` quando ativa) e `activateScene` (1. libera cena e mídias para `["ALL"]`, 2. lê snapshot RTDB via `readSceneTokensSnapshot` e `readSceneFog` e executa `reconcileScenePcProjections` + `reconcileSceneFogPartition`, 3. só então define `activeSceneId`).
+  - Atualizados `src/services/mediaService.js` (cache/deduplicação `getCachedMediaMetadataSync` e `getMediaMetadata` populado no upload e no `getMediaDataUrl`, reexportando `DEFAULT_CAMPAIGN_ID` e `formatBytes`), `src/services/tokenService.js` (`readSceneTokensSnapshot`), `src/services/fogService.js` (`readSceneFog`) e `src/hooks/useMediaUrl.js` (removida importação de `infra/firebase.js`, expondo `metadata`).
+  - Criado `src/hooks/useSceneImageCompression.js` e reescrito `src/hooks/useScenes.js` sem imports de `firebase/firestore` ou `infra/firebase.js`, usando `DEFAULT_GRID_CONFIG`/`DEFAULT_FOG_DEFAULTS` de `src/domain/defaults.js` e propagando erros via `notificationService.notifyError`.
+- **UI de Cenas e Leitores (`src/components/scenes/`, `src/components/canvas/BoardViewport.jsx`, `src/app/MainApp.jsx`):**
+  - Decomposto `ScenesManagerModal.jsx` (removendo **T-INFRA-3** e o `useEffect` com `setState`) em `sceneEditorReducer.js` (`useReducer`), `SceneEditor.jsx` (validação explícita de `cellSizePx >= 8`, botão `"Remover Imagem"`, limpeza de URL externa, `CPButton`), `SceneList.jsx` (`useMediaUrl` com `mapImage.image` e exibição de tamanho via `metadata.formattedSize` de `media.byteLength`) e `CampaignMapViewer.jsx` (`WindowModal`, `CPButton`, `getAssetUrl("Mapa Campanhaa.jpg")` e botão de fechar `"✕"` visível).
+  - Adicionado `ConfirmDialog` (**U6** / **FUN-19**) antes de excluir cena em `ScenesManagerModal.jsx`.
+  - Atualizados `src/components/canvas/BoardViewport.jsx` (`DEFAULT_GRID_CONFIG` de `domain/defaults.js`, leitura de `mapImage.image.{mediaId,url}` e `MIN_GRID_CELL_SIZE_PX`) e `src/app/MainApp.jsx` (`useScenes({ characters: charactersApi.allCharacters })` e `MIN_GRID_CELL_SIZE_PX`).
+- **Migração `M010-scenes-v2` e Auditoria (`scripts/migrations/`):**
+  - Criada `scripts/migrations/M010-scenes-v2.mjs` e registrada em `scripts/migrations/registry.mjs`: converte `mapImage.{mediaId,externalUrl}` → `mapImage.image`, resolve `mimeType` a partir de `media/{mediaId}` (ou `null`), converte `fogOfWar` → `fogDefaults`, repara `grid.cellSizePx < 8` e remove chaves legadas de forma idempotente; atualizado `scripts/migrations/M003-media.mjs` para cobrir `s.mapImage?.image?.mediaId`.
+  - Registrado `sceneV2Validator` (`id: "scene-v2"`) em `scripts/migrations/lib/auditValidators.mjs`.
+- **Testes adicionados/atualizados:**
+  - Expandidos `tests/unit/domain/models/sceneCompendiumMedia.test.js` (`buildSceneMapImage`, `LEGACY_SCENE_KEYS`, `LEGACY_SCENE_MAP_IMAGE_KEYS`, `mimeType`) e `tests/unit/services/phase4VisibilityAndMedia.test.js`.
+  - Criados `tests/unit/services/phase12SceneService.test.js` (`6` testes), `tests/unit/components/phase12-scenes-ui.test.jsx` (`4` testes), `tests/rules/phase12-scenes-rules.test.js` (`2` testes cobrindo `scenes` v2, recusa de `cellSizePx: 0`/`7` e campos legados) e `tests/emulator/phase12-m010-migration.test.js` (`2` testes cobrindo fixture v1 e cadeia completa `M001 → M010` sobre o snapshot real de produção com **todos** os validadores de `audit-v2` reportando `0` violações e re-execução com `0` operações).
+  - Atualizados `tests/tooling/dev-environment.test.js` (confirmando `0` violações de SDK em `useScenes.js`, `useMediaUrl.js` e `ScenesManagerModal.jsx`) e as suítes `tests/emulator/phase{5,6,7,8,9,11}-*.test.js` para filtrar `scene-v2` antes da etapa `M010`.
+
+### Verificações executadas
+| Check | Resultado observado |
+| :--- | :--- |
+| `oxlint` | `0` erros, `2` avisos pré-existentes (`AuthContext.jsx`, `CampaignContext.jsx`; `429` arquivos, `0` avisos novos e `-1` aviso eliminado) |
+| `lint:layers` | `288` arquivos analisados; `28` violações totais (`30 → 28`), **`0` violações de SDK fora de `services/`/`infra/`**, **`0` violações de pureza** |
+| `check:indexes` | `15` consultas compostas cobertas por `13` índices (`23` consultas no manifesto) |
+| `npm run test` | `91` arquivos, `688` testes aprovados |
+| `npm run test:rules` | `19` arquivos, `112` testes aprovados nos emuladores reais (`phase12-scenes-rules`, `phase12-m010-migration` com cadeia `M001 → M010` no snapshot real de produção e `0` violações globais em `audit-v2`) |
+| Cobertura módulos puros (`--coverage`) | `src/domain/models/scene.js`: `98.77%` Stmts, `92.56%` Branch (`>= 90%`), `100%` Funcs, `98.76%` Lines |
+| `npm run build` | `vite build` ok (`322` módulos transformados em `1.41s`) |
+
+### IDs do catálogo resolvidos na fase
+- **INT-12 / INT-10 (`M010`) / MOD-06 (cenas) / MOD-14 (cenas) / FUN-18 / FUN-19 (cenas) / EST-01 (`useScenes`) / EST-04 (`ScenesManagerModal`):** migração completa de Cenas para o schema v2 (`mapImage.image`, `mimeType` via mídia, `fogDefaults`, `grid.cellSizePx >= 8` validado no serviço e nas rules, limpeza de URL externa, `sceneService` com reconciliação na ativação, decomposição de `ScenesManagerModal` com `ConfirmDialog`, remoção de `T-INFRA-3` e migração idempotente `M010-scenes-v2` + validador `scene-v2`).
+
+### Decisões e desvios
+- **Preservação de `visibleTo` em atualizações parciais de `sceneService.updateScene`:** quando uma atualização não altera `isPublic` nem `visibleTo`, o payload de `updateDoc` omite `visibleTo` (mantido no documento pelas rules), evitando reescritas desnecessárias e preservando compatibilidade com `tests/regression/phase4-callers-ui.test.jsx`.
+- **Commit local:** commit criado na branch `refatoracao2` sem `git push` e sem `firebase deploy`, conforme autorização explícita do usuário.
+
+**Aceite da Fase 12:** todos os critérios atendidos (`npm run check` verde após a última edição de código, cobertura `>= 90%` de branches em `src/domain/models/scene.js`, emuladores aprovando regras de `scenes` v2 com rejeição de `cellSizePx: 0` e cadeia `M001 → M010` com `0` violações em `audit-v2`, remoção de `T-INFRA-3` e `0` violações de SDK fora de `services/`/`infra/`). **Gate G12:** informativo.

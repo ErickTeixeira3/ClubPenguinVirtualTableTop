@@ -127,6 +127,9 @@ export {
 } from "./note.js";
 
 export {
+  LEGACY_SCENE_KEYS,
+  LEGACY_SCENE_MAP_IMAGE_KEYS,
+  buildSceneMapImage,
   normalizeScene,
   validateScene,
   toSceneDoc,

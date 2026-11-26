@@ -16,7 +16,13 @@ import {
   validateImageRef
 } from "./imageRef.js";
 
-const LEGACY_SCENE_KEYS = ["visibleToPlayers", "fogOfWar"];
+export const LEGACY_SCENE_KEYS = Object.freeze(["visibleToPlayers", "fogOfWar"]);
+export const LEGACY_SCENE_MAP_IMAGE_KEYS = Object.freeze([
+  "sizeBytes",
+  "mediaId",
+  "externalUrl",
+  "byteLength"
+]);
 
 function isPlainRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -68,6 +74,116 @@ function resolveNumber(value, fallback) {
     return trimmed.length > 0 ? Number(trimmed) : Number.NaN;
   }
   return Number.NaN;
+}
+
+function resolvePositiveDimension(value) {
+  const parsed = resolveNumber(value, Number.NaN);
+  return typeof parsed === "number" && Number.isFinite(parsed) && parsed > 0
+    ? parsed
+    : null;
+}
+
+export function buildSceneMapImage({
+  uploaded = null,
+  externalUrl = undefined,
+  clearImage = false,
+  mapImage = undefined,
+  existingMapImage = null,
+  widthPx = undefined,
+  heightPx = undefined
+} = {}) {
+  const existing = isPlainRecord(existingMapImage) ? existingMapImage : {};
+  const existingImage = isPlainRecord(existing.image)
+    ? normalizeImageRef(existing.image)
+    : fromImageRefDoc({
+        mediaId: existing.mediaId,
+        externalUrl: existing.externalUrl
+      });
+
+  const fallbackW =
+    resolvePositiveDimension(widthPx) ??
+    resolvePositiveDimension(existing.widthPx) ??
+    DEFAULT_MAP_DIMENSIONS.widthPx;
+  const fallbackH =
+    resolvePositiveDimension(heightPx) ??
+    resolvePositiveDimension(existing.heightPx) ??
+    DEFAULT_MAP_DIMENSIONS.heightPx;
+
+  if (isPlainRecord(uploaded) && trimOrNull(uploaded.mediaId) !== null) {
+    return {
+      image: {
+        mediaId: trimOrNull(uploaded.mediaId),
+        url: null
+      },
+      mimeType: trimOrNull(uploaded.mimeType) || "image/webp",
+      widthPx: resolvePositiveDimension(uploaded.widthPx) ?? fallbackW,
+      heightPx: resolvePositiveDimension(uploaded.heightPx) ?? fallbackH
+    };
+  }
+
+  if (clearImage === true) {
+    return {
+      image: { mediaId: null, url: null },
+      mimeType: null,
+      widthPx: fallbackW,
+      heightPx: fallbackH
+    };
+  }
+
+  if (externalUrl !== undefined) {
+    const cleanUrl = trimOrNull(externalUrl);
+    if (cleanUrl !== null) {
+      return {
+        image: { mediaId: null, url: cleanUrl },
+        mimeType: null,
+        widthPx: fallbackW,
+        heightPx: fallbackH
+      };
+    }
+    if (existingImage.url !== null || existingImage.mediaId === null) {
+      return {
+        image: { mediaId: null, url: null },
+        mimeType: null,
+        widthPx: fallbackW,
+        heightPx: fallbackH
+      };
+    }
+    return {
+      image: existingImage,
+      mimeType: trimOrNull(existing.mimeType) ?? null,
+      widthPx: fallbackW,
+      heightPx: fallbackH
+    };
+  }
+
+  if (isPlainRecord(mapImage)) {
+    const explicitImage = isPlainRecord(mapImage.image)
+      ? normalizeImageRef(mapImage.image)
+      : fromImageRefDoc({
+          mediaId: mapImage.mediaId,
+          externalUrl: mapImage.externalUrl ?? mapImage.url
+        });
+    const mimeType =
+      explicitImage.mediaId !== null
+        ? trimOrNull(mapImage.mimeType) ?? trimOrNull(existing.mimeType) ?? null
+        : null;
+    return {
+      image: explicitImage,
+      mimeType,
+      widthPx: resolvePositiveDimension(mapImage.widthPx) ?? fallbackW,
+      heightPx: resolvePositiveDimension(mapImage.heightPx) ?? fallbackH
+    };
+  }
+
+  return {
+    image: existingImage,
+    mimeType:
+      existingImage.mediaId !== null
+        ? trimOrNull(existing.mimeType) ?? null
+        : null,
+    widthPx: fallbackW,
+    heightPx: fallbackH
+  };
 }
 
 function normalizeAmbientAudio(rawAudio) {
@@ -290,9 +406,21 @@ export function validateScene(scene) {
           { field: "mapImage.mimeType" }
         )
       );
+    } else if (
+      (scene.mapImage.image?.mediaId === null ||
+        scene.mapImage.image?.mediaId === undefined) &&
+      scene.mapImage.mimeType !== null
+    ) {
+      errors.push(
+        new AppError(
+          ERROR_CODES.VALIDATION_FAILED,
+          "Scene mapImage.mimeType must be null when no mediaId is set.",
+          { field: "mapImage.mimeType" }
+        )
+      );
     }
 
-    for (const legacyMapKey of ["sizeBytes", "mediaId", "externalUrl"]) {
+    for (const legacyMapKey of LEGACY_SCENE_MAP_IMAGE_KEYS) {
       if (Object.hasOwn(scene.mapImage, legacyMapKey)) {
         errors.push(
           new AppError(

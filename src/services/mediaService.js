@@ -17,6 +17,7 @@ import { mediaDocPath } from "../infra/firestorePaths.js";
 import { createId } from "../infra/ids.js";
 import {
   compressImageToWebP,
+  formatBytes,
   measureDataUrlBytes
 } from "../infra/imageCompression.js";
 import {
@@ -26,11 +27,47 @@ import {
 } from "../infra/mediaCache.js";
 import { assertClientUpToDate } from "./runtimeConfigService.js";
 
+const mediaMetadataCache = new Map();
+const inFlightMetadata = new Map();
+
 function resolveCampaignId(campaignId) {
   return campaignId === undefined || campaignId === null || campaignId === ""
     ? DEFAULT_CAMPAIGN_ID
     : campaignId;
 }
+
+function buildMetadataRecord(mediaId, raw = {}) {
+  const byteLength = Number(raw.byteLength ?? raw.sizeBytes ?? 0) || 0;
+  const formatter =
+    typeof formatBytes === "function" ? formatBytes : (bytes) => `${bytes} B`;
+  return {
+    mediaId,
+    byteLength,
+    mimeType: typeof raw.mimeType === "string" && raw.mimeType.trim() ? raw.mimeType.trim() : null,
+    widthPx: Number(raw.widthPx) || 0,
+    heightPx: Number(raw.heightPx) || 0,
+    formattedSize: byteLength > 0 ? formatter(byteLength) : ""
+  };
+}
+
+function storeCachedMetadata(campaignId, mediaId, raw) {
+  if (!mediaId) return null;
+  const record = buildMetadataRecord(mediaId, raw);
+  mediaMetadataCache.set(`${resolveCampaignId(campaignId)}:${mediaId}`, record);
+  return record;
+}
+
+export function clearMediaMetadataCache() {
+  mediaMetadataCache.clear();
+  inFlightMetadata.clear();
+}
+
+export function getCachedMediaMetadataSync(mediaId, campaignId = DEFAULT_CAMPAIGN_ID) {
+  if (!mediaId) return null;
+  return mediaMetadataCache.get(`${resolveCampaignId(campaignId)}:${mediaId}`) || null;
+}
+
+export { DEFAULT_CAMPAIGN_ID, formatBytes };
 
 export function getCachedMediaSync(mediaId, campaignId = DEFAULT_CAMPAIGN_ID) {
   if (!mediaId) return null;
@@ -74,6 +111,12 @@ export async function uploadCompressedMedia({
   });
 
   await setCachedMedia(targetCampaignId, mediaId, result.dataUrl);
+  storeCachedMetadata(targetCampaignId, mediaId, {
+    byteLength,
+    mimeType: result.mimeType,
+    widthPx: result.widthPx,
+    heightPx: result.heightPx
+  });
 
   return {
     mediaId,
@@ -124,6 +167,12 @@ export async function uploadDataUrlMedia({
   });
 
   await setCachedMedia(targetCampaignId, mediaId, dataUrl);
+  storeCachedMetadata(targetCampaignId, mediaId, {
+    byteLength,
+    mimeType,
+    widthPx,
+    heightPx
+  });
 
   return {
     mediaId,
@@ -195,6 +244,38 @@ export async function grantMediaAudience({
 
 export { grantMediaAudience as grantAudience };
 
+export async function getMediaMetadata(
+  mediaId,
+  campaignId = DEFAULT_CAMPAIGN_ID,
+  { firestoreDb = db } = {}
+) {
+  if (!mediaId) return null;
+  const targetCampaignId = resolveCampaignId(campaignId);
+  const cacheKey = `${targetCampaignId}:${mediaId}`;
+  const cached = mediaMetadataCache.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+  if (inFlightMetadata.has(cacheKey)) {
+    return inFlightMetadata.get(cacheKey);
+  }
+
+  const promise = (async () => {
+    const mediaRef = doc(firestoreDb, mediaDocPath(targetCampaignId, mediaId));
+    const snapshot = await getDoc(mediaRef);
+    if (!snapshot.exists()) {
+      return null;
+    }
+    const data = snapshot.data() || {};
+    return storeCachedMetadata(targetCampaignId, mediaId, data);
+  })().finally(() => {
+    inFlightMetadata.delete(cacheKey);
+  });
+
+  inFlightMetadata.set(cacheKey, promise);
+  return promise;
+}
+
 export async function getMediaDataUrl(
   mediaId,
   campaignId = DEFAULT_CAMPAIGN_ID
@@ -208,6 +289,8 @@ export async function getMediaDataUrl(
     if (!snapshot.exists()) {
       return null;
     }
-    return snapshot.data()?.dataUrl || null;
+    const data = snapshot.data() || {};
+    storeCachedMetadata(targetCampaignId, mediaId, data);
+    return data.dataUrl || null;
   });
 }

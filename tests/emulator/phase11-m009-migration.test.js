@@ -219,11 +219,14 @@ describe("Migração M009-turn-state + auditoria turn-state-v2", () => {
 
       const docsAfter = await readAllFirestoreDocuments(connection.firestore);
       const databaseAfter = (await connection.database.ref("/").once("value")).val() || {};
-      const auditAfter = evaluateAuditData({
-        source: "emulator-m1-to-m9",
-        documents: docsAfter,
-        database: databaseAfter
-      });
+      const auditAfter = evaluateAuditData(
+        {
+          source: "emulator-m1-to-m9",
+          documents: docsAfter,
+          database: databaseAfter
+        },
+        AUDIT_VALIDATORS.filter((v) => v.id !== "scene-v2")
+      );
       expect(auditAfter.report.samples).toEqual([]);
       expect(auditAfter.report.violations).toBe(0);
 

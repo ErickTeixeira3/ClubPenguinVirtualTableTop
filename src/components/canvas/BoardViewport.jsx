@@ -7,8 +7,10 @@ import {
   DRAWING_TYPES,
   LAYER_NAMES,
   MIN_FOG_AREA_PX,
+  MIN_GRID_CELL_SIZE_PX,
   TOKEN_KINDS
 } from "../../domain/constants.js";
+import { DEFAULT_GRID_CONFIG } from "../../domain/defaults.js";
 import { toControlledByMap } from "../../domain/permissions.js";
 import {
   computeRulerStats,
@@ -20,7 +22,6 @@ import {
 import { useDrawings } from "../../hooks/useDrawings.js";
 import { useMediaUrl } from "../../hooks/useMediaUrl";
 import { usePings } from "../../hooks/usePings.js";
-import { DEFAULT_GRID_CONFIG } from "../../hooks/useScenes";
 import ConfirmDialog from "../ui/ConfirmDialog.jsx";
 import CPButton from "../ui/CPButton.jsx";
 import BoardAoeTemplateLayer from "./BoardAoeTemplateLayer.jsx";
@@ -90,9 +91,8 @@ export default function BoardViewport({
   const boardSurfaceRef = useRef(null);
 
   const sceneId = activeScene?.id || null;
-  const mediaId = activeScene?.mapImage?.mediaId || null;
-  const externalUrl =
-    activeScene?.mapImage?.url ?? activeScene?.mapImage?.externalUrl ?? null;
+  const mediaId = activeScene?.mapImage?.image?.mediaId ?? null;
+  const externalUrl = activeScene?.mapImage?.image?.url ?? null;
   const { url: mapUrl, loading: mapLoading } = useMediaUrl(
     mediaId,
     externalUrl,
@@ -154,7 +154,10 @@ export default function BoardViewport({
     }),
     [activeScene?.grid]
   );
-  const cellSizePx = Math.max(16, Number(grid.cellSizePx) || DEFAULT_CELL_SIZE_PX);
+  const cellSizePx = Math.max(
+    MIN_GRID_CELL_SIZE_PX,
+    Number(grid.cellSizePx) || DEFAULT_CELL_SIZE_PX
+  );
 
   const tools = useBoardTools({ isGM });
   const camera = useBoardCamera({

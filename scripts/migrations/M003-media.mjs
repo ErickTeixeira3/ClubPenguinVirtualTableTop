@@ -175,6 +175,7 @@ export default {
             ? [gmUid]
             : [];
         addAudience(s.mapImage?.mediaId, sceneAud);
+        addAudience(s.mapImage?.image?.mediaId, sceneAud);
       }
 
       // 4. Compendium (caso algum card referencie mídia)

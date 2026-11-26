@@ -11,6 +11,7 @@ import {
   readSnapshot
 } from "../../scripts/lib/snapshot.mjs";
 import { evaluateAuditData } from "../../scripts/migrations/audit-v2.mjs";
+import { AUDIT_VALIDATORS } from "../../scripts/migrations/lib/auditValidators.mjs";
 import { runMigrations } from "../../scripts/migrations/lib/runner.mjs";
 import M001Identity from "../../scripts/migrations/M001-identity.mjs";
 import M002Audience from "../../scripts/migrations/M002-audience.mjs";
@@ -284,11 +285,14 @@ describe("Migração M008-messages-v2 + auditoria messages-v2", () => {
 
     const documents = await readAllFirestoreDocuments(connection.firestore);
     const database = (await connection.database.ref("/").once("value")).val();
-    const audit = evaluateAuditData({
-      source: "emulator-snapshot-m8",
-      documents,
-      database
-    });
+    const audit = evaluateAuditData(
+      {
+        source: "emulator-snapshot-m8",
+        documents,
+        database
+      },
+      AUDIT_VALIDATORS.filter((v) => v.id !== "scene-v2")
+    );
     expect(audit.report.samples).toEqual([]);
     expect(audit.report.violations).toBe(0);
 

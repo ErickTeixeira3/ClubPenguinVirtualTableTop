@@ -1,4 +1,5 @@
 import {
+  get as rtdbGet,
   onValue,
   ref,
   serverTimestamp as rtdbServerTimestamp,
@@ -148,4 +149,19 @@ export async function resetFogCoverAll({
     enabled: true,
     updatedAt: rtdbServerTimestamp()
   });
+}
+
+export async function readSceneFog({
+  campaignId,
+  sceneId,
+  realtimeDb = rtdb
+}) {
+  if (!campaignId || !sceneId) {
+    return { ...DEFAULT_EMPTY_FOG, areas: {} };
+  }
+  const snap = await rtdbGet(ref(realtimeDb, sceneFogPath(campaignId, sceneId)));
+  if (!snap.exists()) {
+    return { ...DEFAULT_EMPTY_FOG, areas: {} };
+  }
+  return fogMapper.fromRtdb(snap.val()) || normalizeFog({});
 }

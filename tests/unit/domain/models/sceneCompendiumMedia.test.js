@@ -17,6 +17,9 @@ import {
   validateMediaAudienceExpansion
 } from "../../../../src/domain/models/media.js";
 import {
+  LEGACY_SCENE_KEYS,
+  LEGACY_SCENE_MAP_IMAGE_KEYS,
+  buildSceneMapImage,
   fromSceneDoc,
   normalizeScene,
   toSceneDoc,
@@ -179,6 +182,136 @@ describe("domain/models/scene", () => {
       isDeleted: false
     });
     expect(invalidGridFields.ok).toBe(false);
+
+    expect(LEGACY_SCENE_KEYS).toEqual(["visibleToPlayers", "fogOfWar"]);
+    expect(LEGACY_SCENE_MAP_IMAGE_KEYS).toContain("byteLength");
+
+    const emptyImageWithMime = validateScene({
+      ...normalizeScene({
+        campaignId: "c1",
+        name: "S",
+        visibleTo: ["ALL"],
+        mapImage: {
+          image: { mediaId: null, url: null },
+          mimeType: "image/webp"
+        }
+      })
+    });
+    expect(emptyImageWithMime.ok).toBe(false);
+
+    const legacyByteLength = validateScene({
+      ...normalizeScene({ campaignId: "c1", name: "S", visibleTo: ["ALL"] }),
+      mapImage: {
+        image: { mediaId: "med_1", url: null },
+        mimeType: "image/webp",
+        widthPx: 1920,
+        heightPx: 1080,
+        byteLength: 500
+      }
+    });
+    expect(legacyByteLength.ok).toBe(false);
+  });
+
+  it("buildSceneMapImage covers upload, clearImage, externalUrl clear/preserve, explicit mapImage and fallback", () => {
+    const existingMedia = {
+      image: { mediaId: "med_old", url: null },
+      mimeType: "image/webp",
+      widthPx: 1200,
+      heightPx: 800
+    };
+    const existingUrl = {
+      image: { mediaId: null, url: "https://cdn.site/old.png" },
+      mimeType: null,
+      widthPx: 1600,
+      heightPx: 900
+    };
+
+    expect(
+      buildSceneMapImage({
+        uploaded: { mediaId: "med_new", mimeType: "image/png", widthPx: 2000, heightPx: 1000 },
+        existingMapImage: existingMedia
+      })
+    ).toEqual({
+      image: { mediaId: "med_new", url: null },
+      mimeType: "image/png",
+      widthPx: 2000,
+      heightPx: 1000
+    });
+
+    expect(
+      buildSceneMapImage({
+        clearImage: true,
+        existingMapImage: existingMedia
+      })
+    ).toEqual({
+      image: { mediaId: null, url: null },
+      mimeType: null,
+      widthPx: 1200,
+      heightPx: 800
+    });
+
+    expect(
+      buildSceneMapImage({
+        externalUrl: " https://cdn.site/new.jpg ",
+        existingMapImage: existingMedia
+      })
+    ).toEqual({
+      image: { mediaId: null, url: "https://cdn.site/new.jpg" },
+      mimeType: null,
+      widthPx: 1200,
+      heightPx: 800
+    });
+
+    // Empty externalUrl clears an existing external URL, but preserves an existing uploaded mediaId
+    expect(
+      buildSceneMapImage({
+        externalUrl: "",
+        existingMapImage: existingUrl
+      })
+    ).toEqual({
+      image: { mediaId: null, url: null },
+      mimeType: null,
+      widthPx: 1600,
+      heightPx: 900
+    });
+
+    expect(
+      buildSceneMapImage({
+        externalUrl: "",
+        existingMapImage: existingMedia
+      })
+    ).toEqual(existingMedia);
+
+    expect(
+      buildSceneMapImage({
+        mapImage: { image: { mediaId: "med_x", url: null } },
+        existingMapImage: existingMedia
+      })
+    ).toEqual({
+      image: { mediaId: "med_x", url: null },
+      mimeType: "image/webp",
+      widthPx: 1200,
+      heightPx: 800
+    });
+
+    expect(
+      buildSceneMapImage({
+        mapImage: { image: { mediaId: null, url: "https://cdn.site/x.png" }, mimeType: "image/png" }
+      })
+    ).toEqual({
+      image: { mediaId: null, url: "https://cdn.site/x.png" },
+      mimeType: null,
+      widthPx: 1920,
+      heightPx: 1080
+    });
+
+    expect(buildSceneMapImage({ existingMapImage: existingUrl })).toEqual(existingUrl);
+    expect(buildSceneMapImage()).toEqual({
+      image: { mediaId: null, url: null },
+      mimeType: null,
+      widthPx: 1920,
+      heightPx: 1080
+    });
   });
 });
 

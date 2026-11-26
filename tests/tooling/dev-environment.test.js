@@ -119,8 +119,10 @@ describe("scripts/check-layers.mjs", () => {
     const has = (rule, file, detail) =>
       report.violations.some((v) => v.rule === rule && v.file === file && v.detail.includes(detail));
     expect(report.counts.pureza).toBe(0);
-    expect(has("sdk-fora-de-services-infra", "src/hooks/useScenes.js", "firebase/firestore")).toBe(true);
-    expect(has("sdk-fora-de-services-infra", "src/hooks/useScenes.js", "../infra/firebase.js")).toBe(true);
+    expect(has("sdk-fora-de-services-infra", "src/hooks/useScenes.js", "firebase/firestore")).toBe(false);
+    expect(has("sdk-fora-de-services-infra", "src/hooks/useScenes.js", "../infra/firebase.js")).toBe(false);
+    expect(has("sdk-fora-de-services-infra", "src/hooks/useMediaUrl.js", "../infra/firebase.js")).toBe(false);
+    expect(has("sdk-fora-de-services-infra", "src/components/scenes/ScenesManagerModal.jsx", "imageCompression.js")).toBe(false);
     expect(has("camadas", "src/components/chat/RollMessageCard.jsx", "components → services")).toBe(false);
     expect(has("fora-da-arquitetura", "src/utils/stringUtils.js", "utils/")).toBe(true);
     expect(report.violations.some((v) => v.file === "src/services/rollService.js" && v.rule !== "camadas")).toBe(false);

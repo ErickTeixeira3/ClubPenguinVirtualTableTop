@@ -21,6 +21,10 @@ import { usePresence } from "../contexts/PresenceContext";
 import { useTargetSelection } from "../contexts/TargetSelectionContext.js";
 import TargetSelectionProvider from "../contexts/TargetSelectionProvider.jsx";
 import TurnPolicyProvider from "../contexts/TurnPolicyProvider.jsx";
+import {
+  DEFAULT_CELL_SIZE_PX,
+  MIN_GRID_CELL_SIZE_PX
+} from "../domain/constants.js";
 import { resolveSpeakerIdentity } from "../domain/speakerIdentity.js";
 import { useAllyCostsProcessor } from "../hooks/useAllyCostsProcessor.js";
 import { useBoardReconciliation } from "../hooks/useBoardReconciliation.js";
@@ -40,14 +44,14 @@ import { useTurnState } from "../hooks/useTurnState.js";
 
 export default function MainApp() {
   const { campaignId, isRealGM, isGM, viewAsPlayer } = useCampaign();
-  const scenesApi = useScenes();
   const charactersApi = useCharacters();
+  const scenesApi = useScenes({ characters: charactersApi.allCharacters });
   const turnApi = useTurnState();
 
   const activeSceneId = scenesApi.activeScene?.id || null;
   const cellSizePx = Math.max(
-    16,
-    Number(scenesApi.activeScene?.grid?.cellSizePx) || 64
+    MIN_GRID_CELL_SIZE_PX,
+    Number(scenesApi.activeScene?.grid?.cellSizePx) || DEFAULT_CELL_SIZE_PX
   );
 
   const fogApi = useFog(activeSceneId);

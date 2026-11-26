@@ -323,6 +323,38 @@ export function subscribeSceneTokenSecrets({
   };
 }
 
+export async function readSceneTokensSnapshot({
+  campaignId,
+  sceneId,
+  isGM = false,
+  realtimeDb = rtdb
+}) {
+  if (!campaignId || !sceneId) {
+    return { publicTokens: [], hiddenTokens: [] };
+  }
+
+  const [pubSnap, hidSnap] = await Promise.all([
+    rtdbGet(ref(realtimeDb, sceneTokensPath(campaignId, sceneId))),
+    isGM
+      ? rtdbGet(ref(realtimeDb, sceneHiddenTokensPath(campaignId, sceneId)))
+      : Promise.resolve(null)
+  ]);
+
+  const publicTokens = pubSnap?.exists()
+    ? Object.entries(pubSnap.val() || {})
+        .map(([id, raw]) => tokenMapper.fromRtdb(raw, { id }))
+        .filter(Boolean)
+    : [];
+
+  const hiddenTokens = hidSnap?.exists()
+    ? Object.entries(hidSnap.val() || {})
+        .map(([id, raw]) => tokenMapper.fromRtdb(raw, { id }))
+        .filter(Boolean)
+    : [];
+
+  return { publicTokens, hiddenTokens };
+}
+
 export async function spawnCharacterToken({
   campaignId,
   campaign,

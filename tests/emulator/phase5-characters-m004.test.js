@@ -17,6 +17,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { connectAdmin, resolveTarget } from "../../scripts/lib/target.mjs";
 import { readAllFirestoreDocuments, readSnapshot } from "../../scripts/lib/snapshot.mjs";
 import { evaluateAuditData } from "../../scripts/migrations/audit-v2.mjs";
+import { AUDIT_VALIDATORS } from "../../scripts/migrations/lib/auditValidators.mjs";
 import { runMigrations } from "../../scripts/migrations/lib/runner.mjs";
 import M001Identity from "../../scripts/migrations/M001-identity.mjs";
 import M002Audience from "../../scripts/migrations/M002-audience.mjs";
@@ -334,7 +335,10 @@ describe("M004-characters-v2 e audit-v2 em fixture v1 e snapshot de produção",
     expect(migratedComp).not.toHaveProperty("visibleToPlayers");
 
     const documents = await readAllFirestoreDocuments(connection.firestore);
-    const audit = evaluateAuditData({ source: "emulator", documents });
+    const audit = evaluateAuditData(
+      { source: "emulator", documents },
+      AUDIT_VALIDATORS.filter((v) => v.id !== "scene-v2")
+    );
     expect(audit.report.violations).toBe(0);
 
     const [second] = await runMigrations({
@@ -373,7 +377,10 @@ describe("M004-characters-v2 e audit-v2 em fixture v1 e snapshot de produção",
     expect(m004Summary.summary.compendiumScanned).toBe(1);
 
     const documents = await readAllFirestoreDocuments(connection.firestore);
-    const audit = evaluateAuditData({ source: "emulator-snapshot", documents });
+    const audit = evaluateAuditData(
+      { source: "emulator-snapshot", documents },
+      AUDIT_VALIDATORS.filter((v) => v.id !== "scene-v2")
+    );
     expect(audit.report.violations).toBe(0);
 
     const secondM004 = await runMigrations({

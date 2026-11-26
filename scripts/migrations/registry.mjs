@@ -7,6 +7,7 @@ import M006NotesV2 from "./M006-notes-v2.mjs";
 import M007RtdbV2 from "./M007-rtdb-v2.mjs";
 import M008MessagesV2 from "./M008-messages-v2.mjs";
 import M009TurnState from "./M009-turn-state.mjs";
+import M010ScenesV2 from "./M010-scenes-v2.mjs";
 
 export const MIGRATIONS = [
   M001Identity,
@@ -17,5 +18,6 @@ export const MIGRATIONS = [
   M006NotesV2,
   M007RtdbV2,
   M008MessagesV2,
-  M009TurnState
+  M009TurnState,
+  M010ScenesV2
 ];
