@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { Z_LAYERS } from "../../constants/zLayers";
+import { Z_LAYERS } from "../ui/zLayers.js";
 import { resolveHotbarSlot } from "../../engines/rolls";
 import { renderCpFlashIcon } from "./CpFlashIcons";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import WindowModal from "../ui/WindowModal";
+import CPButton from "../ui/CPButton.jsx";
 
 /**
  * Modal de vínculo de uma rolagem com um dos 9 slots da Hotbar (Bola de Neve).
@@ -32,14 +33,14 @@ export default function HotbarSlotModal({
         <span className="cp-title" style={{ fontSize: "14px" }}>
           Hotbar (Bola de Neve)
         </span>
-        <button
+        <CPButton
           type="button"
-          className="cp-btn cp-btn-orange"
+          variant="orange"
           style={{ padding: "2px 6px", fontSize: "11px" }}
           onClick={onClose}
         >
           ✕
-        </button>
+        </CPButton>
       </div>
 
       <div
@@ -89,10 +90,10 @@ export default function HotbarSlotModal({
             Boolean(rawSlot?.rollId) && rawSlot.rollId === hotbarModalRoll.id;
 
           return (
-            <button
+            <CPButton
               key={slotKey}
               type="button"
-              className={`cp-btn ${isThisRoll ? "cp-btn-green" : currentSlot ? "cp-btn-gold" : ""}`}
+              variant={isThisRoll ? "green" : currentSlot ? "gold" : "default"}
               style={{
                 height: "56px",
                 padding: "2px",
@@ -130,7 +131,7 @@ export default function HotbarSlotModal({
               >
                 {isThisRoll ? "Remover" : currentSlot ? currentSlot.name : "Vazio"}
               </span>
-            </button>
+            </CPButton>
           );
         })}
       </div>

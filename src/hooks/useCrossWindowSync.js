@@ -4,8 +4,6 @@ import {
   openCampaignCrossWindowChannel
 } from "../services/crossWindowService.js";
 
-const legacyKeysCleanedForCampaigns = new Set();
-
 function isValidCampaignScope(campaignId) {
   return (
     typeof campaignId === "string" &&
@@ -52,24 +50,6 @@ export function useCrossWindowSync({
       onTransportError
     };
   });
-
-  // Limpeza de chaves legadas de alvo/AoE do localStorage (pré-Fase 3; removida na Fase 13).
-  useEffect(() => {
-    if (!isValidCampaignScope(campaignId)) return;
-    if (legacyKeysCleanedForCampaigns.has(campaignId)) return;
-    legacyKeysCleanedForCampaigns.add(campaignId);
-    const rawStorage = typeof window !== "undefined" ? window.localStorage : null;
-    if (!rawStorage) return;
-    try {
-      for (const suffix of [campaignId, "default"]) {
-        rawStorage.removeItem(`cp_vtt_targeted_tokens_${suffix}`);
-        rawStorage.removeItem(`cp_vtt_targeted_token_${suffix}`);
-        rawStorage.removeItem(`cp_vtt_aoe_demarcate_${suffix}`);
-      }
-    } catch (err) {
-      callbacksRef.current.onTransportError?.(err, { action: "cleanupLegacyKeys", campaignId });
-    }
-  }, [campaignId]);
 
   const postPacket = useCallback(
     (type, payload = null) => {

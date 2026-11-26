@@ -6,6 +6,8 @@ import {
   resolveDynamicRollEntry
 } from "../../engines/rolls";
 import { useMediaUrl } from "../../hooks/useMediaUrl";
+import { useNotifications } from "../../hooks/useNotifications.js";
+import WindowModal from "../ui/WindowModal";
 import HotbarSlotModal from "./HotbarSlotModal";
 import PlayerCardLeftPanel from "./PlayerCardLeftPanel";
 import RollIconModal from "./RollIconModal";
@@ -27,6 +29,7 @@ import SheetNotesTab from "./tabs/SheetNotesTab";
 import SheetRollsTab from "./tabs/SheetRollsTab";
 import SheetSkillsTab from "./tabs/SheetSkillsTab";
 import SheetSkillsToolbar from "./tabs/SheetSkillsToolbar";
+import CPButton from "../ui/CPButton.jsx";
 
 export default function CharacterSheetModal({
   character,
@@ -57,6 +60,7 @@ export default function CharacterSheetModal({
   isStandaloneWindow = false,
   onStartAoeDemarcate = null
 }) {
+  const { notifyError } = useNotifications();
   const [activeTab, setActiveTab] = useState("inventory");
   const [tabMenuOpen, setTabMenuOpen] = useState(false);
   const [showPermissions, setShowPermissions] = useState(false);
@@ -112,29 +116,27 @@ export default function CharacterSheetModal({
     return () => document.removeEventListener("fullscreenchange", handleFsChange);
   }, []);
 
-  const toggleFullscreen = () => {
-    if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen?.().catch(() => {});
-    } else {
-      document.exitFullscreen?.().catch(() => {});
+  const toggleFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen?.();
+      } else {
+        await document.exitFullscreen?.();
+      }
+    } catch (err) {
+      notifyError(err, "Não foi possível alternar o modo tela cheia.");
     }
   };
 
   const { url: avatarUrl } = useMediaUrl(
-    character?.avatar?.mediaId ?? character?.avatarMediaId,
-    character?.avatar?.url ?? character?.avatarExternalUrl,
+    character?.avatar?.mediaId,
+    character?.avatar?.url,
     campaignId
   );
 
   const { url: tokenUrl } = useMediaUrl(
-    character?.token?.image?.mediaId ??
-      character?.avatar?.mediaId ??
-      character?.defaultToken?.mediaId ??
-      character?.avatarMediaId,
-    character?.token?.image?.url ??
-      character?.avatar?.url ??
-      character?.defaultToken?.externalUrl ??
-      character?.avatarExternalUrl,
+    character?.token?.image?.mediaId ?? character?.avatar?.mediaId,
+    character?.token?.image?.url ?? character?.avatar?.url,
     campaignId
   );
 
@@ -466,11 +468,9 @@ export default function CharacterSheetModal({
         >
           <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
             {onChangeRollVisibility && (
-              <button
+              <CPButton
                 type="button"
-                className={`cp-btn cp-btn-epf ${
-                  rollVisibility === "gm_only" ? "active" : ""
-                }`}
+                variant="epf" className={rollVisibility === "gm_only" ? "active" : ""}
                 style={{ padding: "3px 8px", fontSize: "11px", height: "26px" }}
                 onClick={() =>
                   onChangeRollVisibility(
@@ -481,29 +481,29 @@ export default function CharacterSheetModal({
                 {rollVisibility === "gm_only"
                   ? "Modo: Secreto"
                   : "Modo: Público"}
-              </button>
+              </CPButton>
             )}
 
             {isGM && (
-              <button
+              <CPButton
                 type="button"
-                className="cp-btn cp-btn-epf"
+                variant="epf"
                 style={{ padding: "3px 8px", fontSize: "11px", height: "26px" }}
                 onClick={() => setShowPermissions((p) => !p)}
               >
                 Permissões
-              </button>
+              </CPButton>
             )}
 
             {isStandaloneWindow && (
-              <button
+              <CPButton
                 type="button"
-                className="cp-btn cp-btn-gold"
+                variant="gold"
                 style={{ padding: "3px 8px", fontSize: "11px", height: "26px" }}
                 onClick={toggleFullscreen}
               >
                 {isFullscreen ? "⛶ Sair da Tela Cheia" : "⛶ Tela Cheia"}
-              </button>
+              </CPButton>
             )}
           </div>
 
@@ -709,10 +709,10 @@ export default function CharacterSheetModal({
   }
 
   return (
-    <div className="cp-modal-overlay" onClick={onClose}>
+    <WindowModal variant="bare" onClose={onClose}>
       {sheetBody}
       {hotbarModalNode}
       {rollIconPickerModalNode}
-    </div>
+    </WindowModal>
   );
 }

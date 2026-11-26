@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useAuth } from "../../contexts/AuthContext.jsx";
+import { useAuth } from "../../contexts/AuthContext.js";
 import CPButton from "../ui/CPButton.jsx";
 import AuthErrorBanner from "./AuthErrorBanner.jsx";
 

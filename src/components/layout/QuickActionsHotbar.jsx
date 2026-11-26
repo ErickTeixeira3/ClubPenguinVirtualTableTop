@@ -8,6 +8,7 @@ import {
 import { renderCpFlashIcon } from "../sheets/CpFlashIcons";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import DockPopupArrow from "./DockPopupArrow";
+import CPButton from "../ui/CPButton.jsx";
 
 export default function QuickActionsHotbar({
   character,
@@ -185,14 +186,14 @@ export default function QuickActionsHotbar({
             <span style={{ fontSize: "12px", fontWeight: 800, color: "#001b3a" }}>
               Slot {pickingSlotIndex + 1}
             </span>
-            <button
+            <CPButton
               type="button"
-              className="cp-btn cp-btn-orange"
+              variant="orange"
               style={{ padding: "1px 6px", fontSize: "10px" }}
               onClick={() => setPickingSlotIndex(null)}
             >
               ✕
-            </button>
+            </CPButton>
           </div>
 
           <div
@@ -208,9 +209,9 @@ export default function QuickActionsHotbar({
             {allRolls.length === 0 ? (
               <div style={{ padding: "8px", textAlign: "center", fontSize: "11px", color: "#64748b" }}>
                 Sem rolagens na ficha
-                <button
+                <CPButton
                   type="button"
-                  className="cp-btn cp-btn-green"
+                  variant="green"
                   style={{ width: "100%", marginTop: "6px", fontSize: "11px" }}
                   onClick={() => {
                     onOpenSheet(character.id);
@@ -218,7 +219,7 @@ export default function QuickActionsHotbar({
                   }}
                 >
                   Abrir Ficha
-                </button>
+                </CPButton>
               </div>
             ) : (
               allRolls.map((r) => (

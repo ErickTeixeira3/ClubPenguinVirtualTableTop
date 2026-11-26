@@ -65,19 +65,14 @@ export function isAttackRollMessage(messageOrData = null) {
   const roll =
     messageOrData.roll && typeof messageOrData.roll === "object"
       ? messageOrData.roll
-      : messageOrData.rollData && typeof messageOrData.rollData === "object"
-        ? messageOrData.rollData
-        : messageOrData;
+      : messageOrData;
 
   const explicitKind = roll.kind ?? roll.rollKind ?? null;
   if (explicitKind && VALID_ROLL_KINDS.has(explicitKind)) {
     return explicitKind === ROLL_KINDS.ATTACK;
   }
 
-  if (
-    Boolean(roll.parentMessageId && !roll.savingThrowOutcome) ||
-    Boolean(roll.respondsTo)
-  ) {
+  if (roll.respondsTo) {
     return false;
   }
 
@@ -87,9 +82,7 @@ export function isAttackRollMessage(messageOrData = null) {
       roll.hitEvaluation &&
         roll.hitEvaluation.status &&
         roll.hitEvaluation.status !== "none"
-    ) ||
-    Boolean(roll.damageConfig) ||
-    Boolean(roll.targetInfo?.isAttackRoll)
+    )
   ) {
     return true;
   }

@@ -16,8 +16,8 @@ vi.mock("../../src/services/mediaService.js", () => ({
   grantMediaAudience: async () => null
 }));
 vi.mock("../../src/hooks/useMediaUrl.js", () => ({ useMediaUrl: (_id, externalUrl) => ({ url: externalUrl || null, loading: false }) }));
-vi.mock("../../src/contexts/AuthContext.jsx", () => ({ useAuth: () => ({ user: session.user }) }));
-vi.mock("../../src/contexts/CampaignContext.jsx", () => ({ useCampaign: () => session.campaign }));
+vi.mock("../../src/contexts/AuthContext.js", () => ({ useAuth: () => ({ user: session.user }) }));
+vi.mock("../../src/contexts/CampaignContext.js", () => ({ useCampaign: () => session.campaign }));
 
 const { useScenes } = await import("../../src/hooks/useScenes.js");
 const CharactersSidebarList = (await import("../../src/components/sheets/CharactersSidebarList.jsx")).default;

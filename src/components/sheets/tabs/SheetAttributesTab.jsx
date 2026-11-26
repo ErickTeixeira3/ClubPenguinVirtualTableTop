@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { Z_LAYERS } from "../../../constants/zLayers";
+import { Z_LAYERS } from "../../ui/zLayers.js";
 import { RESERVED_FORMULA_KEYS, ROLL_KINDS } from "../../../domain/constants.js";
 import { normalizeFormulaKey } from "../../../engines/formula";
 import ConfirmDialog from "../../ui/ConfirmDialog";
 import DebouncedField from "../../ui/DebouncedField";
+import CPButton from "../../ui/CPButton.jsx";
 
 const RESERVED_FORMULA_KEY_SET = new Set(RESERVED_FORMULA_KEYS);
 
@@ -45,8 +46,7 @@ export default function SheetAttributesTab({
   const mpPercent =
     mp.max > 0 ? Math.min(100, Math.max(0, (mp.current / mp.max) * 100)) : 0;
 
-  const tokenShowName =
-    (character.token?.showName ?? character.defaultToken?.showName) !== false;
+  const tokenShowName = character.token?.showName !== false;
 
   const handleUpdateResource = (resKey, field, val) => {
     if (!canEdit) return Promise.resolve();
@@ -470,9 +470,9 @@ export default function SheetAttributesTab({
             )}
 
             {onSpawnTokenOnMap && canEdit && (
-              <button
+              <CPButton
                 type="button"
-                className="cp-btn cp-btn-green"
+                variant="green"
                 style={{ padding: "3px 8px", fontSize: "10px" }}
                 onClick={() =>
                   onSpawnTokenOnMap(character, {
@@ -481,7 +481,7 @@ export default function SheetAttributesTab({
                 }
               >
                 + No Mapa
-              </button>
+              </CPButton>
             )}
           </div>
         </div>
@@ -561,9 +561,9 @@ export default function SheetAttributesTab({
               />
 
               <div style={{ display: "flex", gap: "3px", width: "100%" }}>
-                <button
+                <CPButton
                   type="button"
-                  className="cp-btn cp-btn-gold"
+                  variant="gold"
                   style={{
                     flex: 1,
                     padding: "3px 4px",
@@ -581,11 +581,10 @@ export default function SheetAttributesTab({
                   }
                 >
                   🎲 Rolar
-                </button>
+                </CPButton>
                 {canEdit && (
-                  <button
+                  <CPButton
                     type="button"
-                    className="cp-btn"
                     style={{ padding: "3px 6px", fontSize: "10px", height: "24px" }}
                     onClick={() =>
                       pinToRollGroup({
@@ -600,7 +599,7 @@ export default function SheetAttributesTab({
                     title="Fixar na Aba Rolagens"
                   >
                     ★
-                  </button>
+                  </CPButton>
                 )}
               </div>
             </div>
@@ -624,13 +623,12 @@ export default function SheetAttributesTab({
                   setNewAttrLabel(e.target.value);
                 }}
               />
-              <button
+              <CPButton
                 type="submit"
-                className="cp-btn"
                 style={{ padding: "3px 8px", fontSize: "11px", height: "26px" }}
               >
                 + Atributo
-              </button>
+              </CPButton>
             </div>
             {attrError && (
               <div role="alert" style={{ fontSize: "11px", fontWeight: 700, color: "#b91c1c" }}>

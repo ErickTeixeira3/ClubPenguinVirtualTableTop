@@ -12,6 +12,9 @@ describe("geometry/hitTest: getDrawingBounds", () => {
     expect(getDrawingBounds({ type: "unknown" })).toBeNull();
     expect(getDrawingBounds({ type: "stroke" })).toBeNull();
     expect(getDrawingBounds({ type: "stroke", points: [null, { x: Number.NaN, y: 1 }] })).toBeNull();
+    // MOD-14: desenhos sem type explícito não são inferidos por typeof text ou Array.isArray(points)
+    expect(getDrawingBounds({ text: "Sem tipo", x: 0, y: 0 })).toBeNull();
+    expect(getDrawingBounds({ points: [{ x: 0, y: 0 }, { x: 10, y: 10 }] })).toBeNull();
   });
 
   it("computes bounds for text, rect, circle/ellipse, and stroke including rotation", () => {
@@ -37,7 +40,7 @@ describe("geometry/hitTest: getDrawingBounds", () => {
     expect(rect45.h).toBeCloseTo(expectedDiag);
     expect(rect45.x).toBeCloseTo(10 - expectedDiag / 2);
 
-    const rectDefault = getDrawingBounds({ shapeType: "rect", x: 5, y: 5, w: Number.NaN, h: 0 });
+    const rectDefault = getDrawingBounds({ type: "rect", x: 5, y: 5, w: Number.NaN, h: 0 });
     expect(rectDefault).toEqual({ x: 5, y: 5, w: 20, h: 0 });
 
     const trueCircle = getDrawingBounds({ type: "circle", x: 0, y: 0, w: 40, h: 40, rotation: 37 });
@@ -47,7 +50,7 @@ describe("geometry/hitTest: getDrawingBounds", () => {
     expect(trueCircle.h).toBeCloseTo(40);
 
     const ellipse90 = getDrawingBounds({
-      shapeType: "circle",
+      type: "circle",
       x: 0,
       y: 0,
       w: 100,
@@ -60,6 +63,7 @@ describe("geometry/hitTest: getDrawingBounds", () => {
     expect(ellipse90.y).toBeCloseTo(-30);
 
     const strokeBounds = getDrawingBounds({
+      type: "stroke",
       points: [
         { x: 50, y: 30 },
         { x: 10, y: 80 },
@@ -91,7 +95,7 @@ describe("geometry/hitTest: doesDrawingIntersectRect", () => {
   it("handles negative drag selection rects and legacy default shape dimensions", () => {
     const negRect = { x: 50, y: 50, w: -50, h: -50 };
     expect(doesDrawingIntersectRect({ type: "circle", x: -15, y: -15 }, negRect)).toBe(true);
-    expect(doesDrawingIntersectRect({ shapeType: "circle", x: 60, y: 60, w: 10, h: 10 }, negRect)).toBe(
+    expect(doesDrawingIntersectRect({ type: "circle", x: 60, y: 60, w: 10, h: 10 }, negRect)).toBe(
       false
     );
   });
@@ -129,35 +133,35 @@ describe("geometry/hitTest: doesDrawingIntersectRect", () => {
 
   it("tests stroke polylines with single points and crossing segments (Liang-Barsky)", () => {
     const rect = { x: 20, y: 20, w: 20, h: 20 };
-    expect(doesDrawingIntersectRect({ points: [{ x: 30, y: 30 }] }, rect)).toBe(true);
-    expect(doesDrawingIntersectRect({ points: [{ x: 10, y: 10 }] }, rect)).toBe(false);
+    expect(doesDrawingIntersectRect({ type: "stroke", points: [{ x: 30, y: 30 }] }, rect)).toBe(true);
+    expect(doesDrawingIntersectRect({ type: "stroke", points: [{ x: 10, y: 10 }] }, rect)).toBe(false);
 
     // Segment crosses straight through rect with neither endpoint inside
     expect(
-      doesDrawingIntersectRect({ points: [{ x: 0, y: 30 }, { x: 60, y: 30 }] }, rect)
+      doesDrawingIntersectRect({ type: "stroke", points: [{ x: 0, y: 30 }, { x: 60, y: 30 }] }, rect)
     ).toBe(true);
     // Diagonal crossing through rect
     expect(
-      doesDrawingIntersectRect({ points: [{ x: 0, y: 10 }, { x: 50, y: 60 }] }, rect)
+      doesDrawingIntersectRect({ type: "stroke", points: [{ x: 0, y: 10 }, { x: 50, y: 60 }] }, rect)
     ).toBe(true);
     // Horizontal/vertical parallel outside rect
     expect(
-      doesDrawingIntersectRect({ points: [{ x: 0, y: 10 }, { x: 60, y: 10 }] }, rect)
+      doesDrawingIntersectRect({ type: "stroke", points: [{ x: 0, y: 10 }, { x: 60, y: 10 }] }, rect)
     ).toBe(false);
     // Diagonal missing rect completely
     expect(
-      doesDrawingIntersectRect({ points: [{ x: 0, y: 0 }, { x: 10, y: 10 }] }, rect)
+      doesDrawingIntersectRect({ type: "stroke", points: [{ x: 0, y: 0 }, { x: 10, y: 10 }] }, rect)
     ).toBe(false);
     expect(
-      doesDrawingIntersectRect({ points: [{ x: 50, y: 0 }, { x: 60, y: 10 }] }, rect)
+      doesDrawingIntersectRect({ type: "stroke", points: [{ x: 50, y: 0 }, { x: 60, y: 10 }] }, rect)
     ).toBe(false);
     // Diagonal clipped on t0/t1 and missing (passes below-left of [20,40]x[20,40])
     expect(
-      doesDrawingIntersectRect({ points: [{ x: 0, y: 35 }, { x: 35, y: 0 }] }, rect)
+      doesDrawingIntersectRect({ type: "stroke", points: [{ x: 0, y: 35 }, { x: 35, y: 0 }] }, rect)
     ).toBe(false);
     // Diagonal passing above-right of [20,40]x[20,40]
     expect(
-      doesDrawingIntersectRect({ points: [{ x: 25, y: 60 }, { x: 60, y: 25 }] }, rect)
+      doesDrawingIntersectRect({ type: "stroke", points: [{ x: 25, y: 60 }, { x: 60, y: 25 }] }, rect)
     ).toBe(false);
   });
 });

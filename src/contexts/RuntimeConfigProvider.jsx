@@ -7,7 +7,7 @@ import {
   registerUnsavedGuard,
   subscribeRuntimeConfig
 } from "../services/runtimeConfigService.js";
-import { useAuth } from "./AuthContext.jsx";
+import { useAuth } from "./AuthContext.js";
 import { RuntimeConfigContext } from "./RuntimeConfigContext.js";
 
 const DEFAULT_RUNTIME_STATE = {

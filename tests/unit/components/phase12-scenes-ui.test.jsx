@@ -5,7 +5,7 @@ import {
   createInitialSceneEditorState,
   sceneEditorReducer
 } from "../../../src/components/scenes/sceneEditorReducer.js";
-import { getAssetUrl } from "../../../src/utils/stringUtils.js";
+import { getAssetUrl } from "../../../src/components/ui/assetUrl.js";
 
 const mockCompressFile = vi.fn(async () => ({
   dataUrl: "data:image/webp;base64,MOCK",

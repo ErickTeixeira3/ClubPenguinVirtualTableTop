@@ -113,19 +113,18 @@ describe("configuração dos emuladores", () => {
 });
 
 describe("scripts/check-layers.mjs", () => {
-  it("relata as violações conhecidas do código v1 sem falhar no modo relatório", () => {
+  it("passa em modo estrito com 0 violações de camadas, SDK, pureza e diretórios", () => {
     const script = path.resolve(import.meta.dirname, "..", "..", "scripts", "check-layers.mjs");
-    const report = JSON.parse(execFileSync(process.execPath, [script, "--json"], { encoding: "utf8" }));
-    const has = (rule, file, detail) =>
-      report.violations.some((v) => v.rule === rule && v.file === file && v.detail.includes(detail));
-    expect(report.counts.pureza).toBe(0);
-    expect(has("sdk-fora-de-services-infra", "src/hooks/useScenes.js", "firebase/firestore")).toBe(false);
-    expect(has("sdk-fora-de-services-infra", "src/hooks/useScenes.js", "../infra/firebase.js")).toBe(false);
-    expect(has("sdk-fora-de-services-infra", "src/hooks/useMediaUrl.js", "../infra/firebase.js")).toBe(false);
-    expect(has("sdk-fora-de-services-infra", "src/components/scenes/ScenesManagerModal.jsx", "imageCompression.js")).toBe(false);
-    expect(has("camadas", "src/components/chat/RollMessageCard.jsx", "components → services")).toBe(false);
-    expect(has("fora-da-arquitetura", "src/utils/stringUtils.js", "utils/")).toBe(true);
-    expect(report.violations.some((v) => v.file === "src/services/rollService.js" && v.rule !== "camadas")).toBe(false);
-    expect(report.total).toBe(report.violations.length);
+    const report = JSON.parse(
+      execFileSync(process.execPath, [script, "--strict", "--json"], { encoding: "utf8" })
+    );
+    expect(report.total).toBe(0);
+    expect(report.counts).toEqual({
+      camadas: 0,
+      "sdk-fora-de-services-infra": 0,
+      pureza: 0,
+      "fora-da-arquitetura": 0
+    });
+    expect(report.violations).toEqual([]);
   }, 15000);
 });

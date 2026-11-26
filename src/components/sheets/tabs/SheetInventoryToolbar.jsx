@@ -1,3 +1,4 @@
+import CPButton from "../../ui/CPButton.jsx";
 /**
  * Ações contextuais da aba Inventário (barra superior da gaveta da Ficha).
  */
@@ -36,14 +37,14 @@ export default function SheetInventoryToolbar({
         </select>
       )}
 
-      <button
+      <CPButton
         type="button"
-        className="cp-btn cp-btn-green"
+        variant="green"
         style={{ padding: "3px 10px", fontSize: "11px", height: "26px" }}
         onClick={onToggleNewItem}
       >
         + Novo Item
-      </button>
+      </CPButton>
     </div>
   );
 }

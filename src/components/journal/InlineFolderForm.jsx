@@ -1,3 +1,4 @@
+import CPButton from "../ui/CPButton.jsx";
 export default function InlineFolderForm({
   value,
   onChange,
@@ -40,9 +41,9 @@ export default function InlineFolderForm({
           minWidth: 0
         }}
       />
-      <button
+      <CPButton
         type="submit"
-        className="cp-btn cp-btn-green"
+        variant="green"
         style={{
           padding: "2px 6px",
           fontSize: "10px",
@@ -50,10 +51,10 @@ export default function InlineFolderForm({
         }}
       >
         OK
-      </button>
-      <button
+      </CPButton>
+      <CPButton
         type="button"
-        className="cp-btn cp-btn-orange"
+        variant="orange"
         onClick={onCancel}
         style={{
           padding: "2px 6px",
@@ -62,7 +63,7 @@ export default function InlineFolderForm({
         }}
       >
         ✕
-      </button>
+      </CPButton>
     </form>
   );
 }

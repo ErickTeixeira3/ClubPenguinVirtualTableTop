@@ -1,4 +1,4 @@
-import { getAssetUrl } from "../../utils/stringUtils";
+import { getAssetUrl } from "../ui/assetUrl.js";
 
 const SNOWBALL_CURSOR_STYLE = {
   "--cp-snowball-cursor": `url("${getAssetUrl("icones/iconeMiraBolaDeNeve.png")}") 32 32, crosshair`

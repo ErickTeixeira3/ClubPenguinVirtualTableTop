@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useCampaign } from "../contexts/CampaignContext.jsx";
+import { useCampaign } from "../contexts/CampaignContext.js";
 import { normalizeCombatState } from "../engines/turn/index.js";
 import { notifyError } from "../services/notificationService.js";
 import {

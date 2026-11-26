@@ -9,7 +9,7 @@ const firestoreSpies = vi.hoisted(() => ({
 
 vi.mock("firebase/firestore", () => firestoreSpies);
 vi.mock("../../../src/infra/firebase.js", () => ({ db: {} }));
-vi.mock("../../../src/contexts/AuthContext.jsx", () => ({
+vi.mock("../../../src/contexts/AuthContext.js", () => ({
   useAuth: () => ({ user: { uid: "u1", emailVerified: true } })
 }));
 

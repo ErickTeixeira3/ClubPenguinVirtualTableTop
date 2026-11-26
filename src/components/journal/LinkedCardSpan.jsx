@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getNoteTypeMeta } from "./noteTypesUi";
+import CPButton from "../ui/CPButton.jsx";
 
 export default function LinkedCardSpan({
   tokenText,
@@ -141,9 +142,9 @@ export default function LinkedCardSpan({
               {matchedNote?.title}
             </span>
 
-            <button
+            <CPButton
               type="button"
-              className="cp-btn cp-btn-epf"
+              variant="epf"
               style={{
                 padding: "2px 7px",
                 fontSize: "10px",
@@ -157,7 +158,7 @@ export default function LinkedCardSpan({
               }}
             >
               Abrir Card ↗
-            </button>
+            </CPButton>
 
             {onNegateLink && (
               <button

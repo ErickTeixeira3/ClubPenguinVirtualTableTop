@@ -1,6 +1,7 @@
 import { useState } from "react";
 import ConfirmDialog from "../ui/ConfirmDialog";
-import { Z_LAYERS } from "../../constants/zLayers";
+import { Z_LAYERS } from "../ui/zLayers.js";
+import CPButton from "../ui/CPButton.jsx";
 
 /**
  * Painel de permissões da ficha (Mestre): visibilidade, edição e transferência de posse.
@@ -109,9 +110,8 @@ export default function SheetPermissionsPanel({
               Editar
             </label>
             {onTransferCharacter && character.ownerId !== p.uid && (
-              <button
+              <CPButton
                 type="button"
-                className="cp-btn"
                 style={{ padding: "1px 6px", fontSize: "10px" }}
                 onClick={() =>
                   setConfirmTransfer({
@@ -121,7 +121,7 @@ export default function SheetPermissionsPanel({
                 }
               >
                 Transferir
-              </button>
+              </CPButton>
             )}
           </div>
         </div>

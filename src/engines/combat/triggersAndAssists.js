@@ -86,7 +86,7 @@ export function normalizeCombatEntry(entry, sourceType, options = {}) {
       : Math.max(0, Number(entry.costHp) || 0)
     : 0;
 
-  const rawQty = Number(entry.qty ?? entry.quantity ?? 1);
+  const rawQty = Number(entry.qty ?? 1);
   const qty = Number.isFinite(rawQty) ? Math.max(0, rawQty) : 0;
 
   return {

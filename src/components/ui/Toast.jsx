@@ -1,4 +1,4 @@
-import { Z_LAYERS } from "../../constants/zLayers";
+import { Z_LAYERS } from "./zLayers.js";
 import { useNotifications } from "../../hooks/useNotifications.js";
 
 const TYPE_STYLES = {

@@ -1,6 +1,6 @@
 import { useEffect } from "react";
-import { Z_LAYERS } from "../../constants/zLayers";
-import { getAssetUrl } from "../../utils/stringUtils";
+import { Z_LAYERS } from "../ui/zLayers.js";
+import { getAssetUrl } from "../ui/assetUrl.js";
 import CPButton from "../ui/CPButton.jsx";
 import WindowModal from "../ui/WindowModal.jsx";
 

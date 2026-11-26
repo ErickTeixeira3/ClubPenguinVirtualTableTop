@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useReducer, useRef } from "react";
-import { Z_LAYERS } from "../../constants/zLayers";
+import { Z_LAYERS } from "../ui/zLayers.js";
 import { RESERVED_FORMULA_KEYS } from "../../domain/constants.js";
 import { isReleasedToPlayers } from "../../domain/permissions.js";
 import {
@@ -19,6 +19,7 @@ import {
   compendiumReducer,
   createInitialCompendiumState
 } from "./compendiumReducer";
+import CPButton from "../ui/CPButton.jsx";
 
 const ELEMENT_COLORS = [
   { color: "#e53935", label: "Fogo" },
@@ -244,14 +245,14 @@ export default function CompendiumModal({
         <h2 className="cp-title" style={{ fontSize: "22px" }}>
           LIVRO DO MESTRE & COMPÊNDIO CARD-JITSU
         </h2>
-        <button
+        <CPButton
           type="button"
-          className="cp-btn cp-btn-orange"
+          variant="orange"
           style={{ padding: "4px 12px", fontSize: "13px" }}
           onClick={onClose}
         >
           X
-        </button>
+        </CPButton>
       </div>
 
       <div
@@ -285,14 +286,13 @@ export default function CompendiumModal({
                 {form.editingId ? "Editar Card" : "Novo Card do Sistema"}
               </strong>
               {form.editingId && (
-                <button
+                <CPButton
                   type="button"
-                  className="cp-btn"
                   style={{ padding: "2px 8px", fontSize: "11px" }}
                   onClick={() => dispatch({ type: "RESET_FORM" })}
                 >
                   Novo
-                </button>
+                </CPButton>
               )}
             </div>
 
@@ -562,13 +562,13 @@ export default function CompendiumModal({
               </div>
             )}
 
-            <button
+            <CPButton
               type="submit"
-              className="cp-btn cp-btn-green"
+              variant="green"
               style={{ width: "100%" }}
             >
               {form.editingId ? "Salvar Card" : "Adicionar ao Compêndio"}
-            </button>
+            </CPButton>
           </form>
         )}
 
@@ -583,15 +583,15 @@ export default function CompendiumModal({
         >
           <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
             {["ALL", "ability", "spell", "skill", "item"].map((cat) => (
-              <button
+              <CPButton
                 key={cat}
                 type="button"
-                className={`cp-btn ${filterType === cat ? "cp-btn-gold" : ""}`}
+                variant={filterType === cat ? "gold" : "default"}
                 style={{ padding: "4px 10px", fontSize: "12px" }}
                 onClick={() => dispatch({ type: "SET_FILTER_TYPE", value: cat })}
               >
                 {cat === "ALL" ? "Todos" : TYPE_LABELS[cat] || "CARD"}
-              </button>
+              </CPButton>
             ))}
 
             <input
@@ -757,15 +757,15 @@ export default function CompendiumModal({
                   }}
                 >
                   {userCharacters.length > 0 && (
-                    <button
+                    <CPButton
                       type="button"
-                      className={`cp-btn ${addedFeedback[item.id] ? "cp-btn-green" : "cp-btn-gold"}`}
+                      variant={addedFeedback[item.id] ? "green" : "gold"}
                       style={{ padding: "3px 8px", fontSize: "10px" }}
                       onClick={() => handleAddToCharacter(item)}
                       title="Adicionar habilidade à sua ficha"
                     >
                       {addedFeedback[item.id] ? "✓ Adicionado!" : "+ Na Ficha"}
-                    </button>
+                    </CPButton>
                   )}
 
                   {isGM && (
@@ -776,9 +776,9 @@ export default function CompendiumModal({
                         marginLeft: "auto"
                       }}
                     >
-                      <button
+                      <CPButton
                         type="button"
-                        className="cp-btn cp-btn-epf"
+                        variant="epf"
                         style={{ padding: "3px 8px", fontSize: "10px" }}
                         onClick={async () => {
                           try {
@@ -791,18 +791,17 @@ export default function CompendiumModal({
                         }}
                       >
                         {isReleasedToPlayers(item) ? "Visível" : "Oculto"}
-                      </button>
-                      <button
+                      </CPButton>
+                      <CPButton
                         type="button"
-                        className="cp-btn"
                         style={{ padding: "3px 8px", fontSize: "10px" }}
                         onClick={() => dispatch({ type: "START_EDIT", entry: item })}
                       >
                         Editar
-                      </button>
-                      <button
+                      </CPButton>
+                      <CPButton
                         type="button"
-                        className="cp-btn cp-btn-orange"
+                        variant="orange"
                         style={{ padding: "3px 8px", fontSize: "10px" }}
                         onClick={() =>
                           dispatch({
@@ -812,7 +811,7 @@ export default function CompendiumModal({
                         }
                       >
                         X
-                      </button>
+                      </CPButton>
                     </div>
                   )}
                 </div>

@@ -56,7 +56,7 @@ describe("engines/combat/triggersAndAssists", () => {
           id: "it_1",
           name: "Bomba",
           rollFormula: "2d6",
-          quantity: 4,
+          qty: 4,
           consumeOnUse: true,
           savingThrow: { enabled: true, dcFormula: "14" }
         },

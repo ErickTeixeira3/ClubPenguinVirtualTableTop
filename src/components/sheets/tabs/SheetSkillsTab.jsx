@@ -1,9 +1,10 @@
-import { Z_LAYERS } from "../../../constants/zLayers";
+import { Z_LAYERS } from "../../ui/zLayers.js";
 import { inferAbilityRollKind } from "../../../engines/rolls";
 import ConfirmDialog from "../../ui/ConfirmDialog";
 import AbilityCard from "./AbilityCard";
 import AbilityForm from "./AbilityForm";
 import SkillList from "./SkillList";
+import CPButton from "../../ui/CPButton.jsx";
 
 /**
  * Aba "Skills" da Ficha (Habilidades & Magias com Alcance/AoE/CD e Perícias).
@@ -224,14 +225,14 @@ export default function SheetSkillsTab({
           </strong>
 
           {canEdit && (
-            <button
+            <CPButton
               type="button"
-              className="cp-btn cp-btn-green"
+              variant="green"
               style={{ padding: "2px 8px", fontSize: "10px", height: "24px" }}
               onClick={() => dispatchSkills({ type: "TOGGLE_NEW_ABILITY" })}
             >
               + Habilidade
-            </button>
+            </CPButton>
           )}
         </div>
 

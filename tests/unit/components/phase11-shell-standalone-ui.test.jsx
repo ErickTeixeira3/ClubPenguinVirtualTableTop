@@ -40,11 +40,11 @@ vi.mock("../../../src/infra/mediaStorage.js", () => ({
   getMediaDownloadUrl: vi.fn()
 }));
 
-vi.mock("../../../src/contexts/AuthContext.jsx", () => ({
+vi.mock("../../../src/contexts/AuthContext.js", () => ({
   useAuth: () => ({ user: state.user })
 }));
 
-vi.mock("../../../src/contexts/CampaignContext.jsx", () => ({
+vi.mock("../../../src/contexts/CampaignContext.js", () => ({
   useCampaign: () => ({
     campaignId: state.campaignId,
     campaign: state.campaign,
@@ -266,12 +266,12 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("Fase 11 UI — StandaloneSheetApp (PERF-03 / FUN-25)", () => {
-  it("monta apenas ficha + SavingThrowModal (nunca DamageRollModal nem hooks globais do tabuleiro)", () => {
+  it("monta apenas ficha + SavingThrowModal (nunca DamageRollModal nem hooks globais do tabuleiro)", async () => {
     render(<StandaloneSheetApp sheetId="char_42" />);
 
     expect(screen.getByTestId("standalone-sheet-modal")).toBeTruthy();
     expect(screen.getByText("Agente 42")).toBeTruthy();
-    expect(screen.getByTestId("saving-throw-modal")).toBeTruthy();
+    expect(await screen.findByTestId("saving-throw-modal")).toBeTruthy();
     expect(screen.getByText("Reflexos CD 15")).toBeTruthy();
     expect(screen.queryByTestId("combat-modals")).toBeNull();
 

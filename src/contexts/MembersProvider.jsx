@@ -3,8 +3,8 @@ import { getCachedMediaSync, getMediaDataUrl } from "../services/mediaService.js
 import * as memberService from "../services/memberService.js";
 import { notifyError } from "../services/notificationService.js";
 import * as profileService from "../services/profileService.js";
-import { useAuth } from "./AuthContext.jsx";
-import { useCampaign } from "./CampaignContext.jsx";
+import { useAuth } from "./AuthContext.js";
+import { useCampaign } from "./CampaignContext.js";
 import { MembersContext } from "./MembersContext.js";
 
 export default function MembersProvider({ children }) {

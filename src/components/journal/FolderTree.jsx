@@ -12,7 +12,7 @@ export function SidebarCardRow({
   onDragStart,
   onDragEnd
 }) {
-  const mediaId = note?.image?.mediaId ?? note?.imageMediaId ?? null;
+  const mediaId = note?.image?.mediaId ?? null;
   const externalUrl = note?.image?.url ?? null;
   const { url: imageUrl } = useMediaUrl(mediaId, externalUrl, campaignId);
   const [imageError, setImageError] = useState(false);

@@ -149,13 +149,13 @@ describe("engines/rolls/rollClassifier", () => {
       expect(isAttackRollMessage("attack")).toBe(false);
     });
 
-    it("inspects structural kind across v2 roll, v1 rollData, and direct objects", () => {
+    it("inspects structural kind across v2 roll and direct objects (ignoring legacy rollData)", () => {
       expect(isAttackRollMessage({ roll: { kind: ROLL_KINDS.ATTACK } })).toBe(
         true
       );
       expect(
         isAttackRollMessage({ rollData: { rollKind: ROLL_KINDS.ATTACK } })
-      ).toBe(true);
+      ).toBe(false);
       expect(isAttackRollMessage({ kind: ROLL_KINDS.ATTACK })).toBe(true);
 
       for (const nonAttackKind of Object.values(ROLL_KINDS).filter(
@@ -165,7 +165,6 @@ describe("engines/rolls/rollClassifier", () => {
           isAttackRollMessage({
             roll: {
               kind: nonAttackKind,
-              damageConfig: { base: "1d6" },
               secondary: { deferred: true }
             }
           })
@@ -173,26 +172,12 @@ describe("engines/rolls/rollClassifier", () => {
       }
     });
 
-    it("detects secondary.deferred, hitEvaluation, damageConfig, targetInfo, and excludes follow-ups", () => {
+    it("detects secondary.deferred, hitEvaluation, and excludes respondsTo follow-ups", () => {
       expect(
         isAttackRollMessage({
-          roll: { parentMessageId: "msg_1", damageConfig: {} }
+          roll: { respondsTo: { messageId: "msg_1", saveId: "sv_1" }, secondary: { deferred: true } }
         })
       ).toBe(false);
-      expect(
-        isAttackRollMessage({
-          roll: { respondsTo: "msg_1", secondary: { deferred: true } }
-        })
-      ).toBe(false);
-      expect(
-        isAttackRollMessage({
-          roll: {
-            parentMessageId: "msg_1",
-            savingThrowOutcome: { passed: false },
-            targetInfo: { isAttackRoll: true }
-          }
-        })
-      ).toBe(true);
       expect(
         isAttackRollMessage({ roll: { secondary: { deferred: true } } })
       ).toBe(true);
@@ -207,7 +192,7 @@ describe("engines/rolls/rollClassifier", () => {
         })
       ).toBe(false);
       expect(isAttackRollMessage({ rollData: { damageConfig: {} } })).toBe(
-        true
+        false
       );
     });
 
@@ -215,7 +200,7 @@ describe("engines/rolls/rollClassifier", () => {
       expect(
         isAttackRollMessage({
           targetedToken: { id: "tok_1" },
-          rollData: {
+          roll: {
             title: "Ataque Surpresa",
             primaryRoll: { label: "Acerto", formulaOriginal: "1d20 + 5" }
           }

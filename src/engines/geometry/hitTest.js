@@ -7,22 +7,16 @@ import {
 import { getTextBounds } from "./textBounds.js";
 
 function resolveDrawingType(drawing) {
-  if (drawing.type === DRAWING_TYPES.TEXT || typeof drawing.text === "string") {
+  if (drawing.type === DRAWING_TYPES.TEXT) {
     return DRAWING_TYPES.TEXT;
   }
-  if (
-    drawing.type === DRAWING_TYPES.CIRCLE ||
-    drawing.shapeType === DRAWING_TYPES.CIRCLE
-  ) {
+  if (drawing.type === DRAWING_TYPES.CIRCLE) {
     return DRAWING_TYPES.CIRCLE;
   }
-  if (
-    drawing.type === DRAWING_TYPES.RECT ||
-    drawing.shapeType === DRAWING_TYPES.RECT
-  ) {
+  if (drawing.type === DRAWING_TYPES.RECT) {
     return DRAWING_TYPES.RECT;
   }
-  if (drawing.type === DRAWING_TYPES.STROKE || Array.isArray(drawing.points)) {
+  if (drawing.type === DRAWING_TYPES.STROKE) {
     return DRAWING_TYPES.STROKE;
   }
   return null;

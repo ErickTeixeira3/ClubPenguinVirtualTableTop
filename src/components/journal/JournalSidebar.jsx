@@ -3,6 +3,7 @@ import InlineFolderForm from "./InlineFolderForm";
 import ScopeTabs from "./ScopeTabs";
 import { buildCategoryTree, matchesJournalScopeFilter } from "./journalHelpers";
 import { JOURNAL_NOTE_TYPES } from "./noteTypesUi";
+import CPButton from "../ui/CPButton.jsx";
 
 export default function JournalSidebar({
   leftPanelCollapsed,
@@ -114,9 +115,9 @@ export default function JournalSidebar({
             />
           </div>
 
-          <button
+          <CPButton
             type="button"
-            className="cp-btn cp-btn-gold"
+            variant="gold"
             style={{
               padding: "4px 8px",
               fontSize: "11px",
@@ -128,11 +129,10 @@ export default function JournalSidebar({
             onClick={onStartNewCard}
           >
             + Card
-          </button>
+          </CPButton>
 
-          <button
+          <CPButton
             type="button"
-            className="cp-btn"
             style={{
               padding: "4px 7px",
               fontSize: "11px",
@@ -144,7 +144,7 @@ export default function JournalSidebar({
             onClick={onCollapsePanel}
           >
             ◀
-          </button>
+          </CPButton>
         </div>
 
         <ScopeTabs

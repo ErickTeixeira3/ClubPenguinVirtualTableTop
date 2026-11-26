@@ -1,4 +1,5 @@
 import { getActiveCombatant } from "../../engines/turn/index.js";
+import CPButton from "../ui/CPButton.jsx";
 
 export default function TurnTracker({
   turnState,
@@ -47,33 +48,32 @@ export default function TurnTracker({
       )}
       {isGM && (
         <>
-          <button
+          <CPButton
             type="button"
-            className="cp-btn"
             style={{ padding: "2px 6px", fontSize: "10px", height: "22px" }}
             onClick={onRegressTurn}
             title="Turno Anterior"
           >
             ◀
-          </button>
-          <button
+          </CPButton>
+          <CPButton
             type="button"
-            className="cp-btn cp-btn-gold"
+            variant="gold"
             style={{ padding: "2px 6px", fontSize: "10px", height: "22px" }}
             onClick={onAdvanceTurn}
             title="Próximo Turno"
           >
             ▶
-          </button>
-          <button
+          </CPButton>
+          <CPButton
             type="button"
-            className="cp-btn cp-btn-orange"
+            variant="orange"
             style={{ padding: "2px 6px", fontSize: "10px", height: "22px" }}
             onClick={onStopTurnCombat}
             title="Encerrar Turnos"
           >
             ■
-          </button>
+          </CPButton>
         </>
       )}
     </div>

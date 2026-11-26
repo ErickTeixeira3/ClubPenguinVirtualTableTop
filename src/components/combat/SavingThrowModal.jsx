@@ -6,15 +6,16 @@ import {
 } from "../../engines/combat/index.js";
 import { normalizeFormulaKey } from "../../engines/formula/index.js";
 import WindowModal from "../ui/WindowModal";
-import { Z_LAYERS } from "../../constants/zLayers";
+import { Z_LAYERS } from "../ui/zLayers.js";
 import {
   CombatEntrySelector,
   CombatModalHeader,
   CombatResolutionErrorModal
 } from "./CombatModalShared.jsx";
+import CPButton from "../ui/CPButton.jsx";
 
 function resolveInitialAttrKey(savingThrowRequest) {
-  const rawAttr = savingThrowRequest?.attributeKey || savingThrowRequest?.attribute;
+  const rawAttr = savingThrowRequest?.attributeKey;
   if (!rawAttr) return "vigor";
   return normalizeFormulaKey(rawAttr) || "vigor";
 }
@@ -48,7 +49,7 @@ export default function SavingThrowModal({
       skills.forEach((sk) => {
         if (!sk?.name) return;
         const key = sk.key || normalizeFormulaKey(sk.name);
-        const attrKey = sk.attributeKey || sk.attribute || sk.attr || "";
+        const attrKey = sk.attributeKey || "";
         if (!map.has(key)) {
           map.set(key, {
             id: key,
@@ -66,11 +67,11 @@ export default function SavingThrowModal({
     return (
       attributeOptions.find((o) => o.id === selectedAttrKey) || {
         id: selectedAttrKey,
-        label: savingThrowRequest?.attributeKey || savingThrowRequest?.attribute || "Resistência",
+        label: savingThrowRequest?.attributeKey || "Resistência",
         formula: `@${selectedAttrKey}`,
       }
     );
-  }, [attributeOptions, selectedAttrKey, savingThrowRequest?.attributeKey, savingThrowRequest?.attribute]);
+  }, [attributeOptions, selectedAttrKey, savingThrowRequest?.attributeKey]);
 
   // Normalização única do engine (sem descartar assistências com d20 por regex — FUN-07)
   const availableAssists = useMemo(() => {
@@ -213,30 +214,30 @@ export default function SavingThrowModal({
 
         {/* Desvantagem / Normal / Vantagem */}
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "6px" }}>
-          <button
+          <CPButton
             type="button"
-            className={`cp-btn ${rollMode === "disadvantage" ? "cp-btn-orange" : ""}`}
+            variant={rollMode === "disadvantage" ? "orange" : "default"}
             style={{ padding: "6px", fontSize: "11px" }}
             onClick={() => setRollMode("disadvantage")}
           >
             Desvantagem
-          </button>
-          <button
+          </CPButton>
+          <CPButton
             type="button"
-            className={`cp-btn ${rollMode === "normal" ? "cp-btn-gold" : ""}`}
+            variant={rollMode === "normal" ? "gold" : "default"}
             style={{ padding: "6px", fontSize: "11px" }}
             onClick={() => setRollMode("normal")}
           >
             Normal
-          </button>
-          <button
+          </CPButton>
+          <CPButton
             type="button"
-            className={`cp-btn ${rollMode === "advantage" ? "cp-btn-green" : ""}`}
+            variant={rollMode === "advantage" ? "green" : "default"}
             style={{ padding: "6px", fontSize: "11px" }}
             onClick={() => setRollMode("advantage")}
           >
             Vantagem
-          </button>
+          </CPButton>
         </div>
 
         {/* Dado / Bônus Extra */}
@@ -281,11 +282,11 @@ export default function SavingThrowModal({
         )}
 
         {/* Botão Rolar */}
-        <button
+        <CPButton
           type="button"
           disabled={submitting}
           onClick={handleRoll}
-          className="cp-btn cp-btn-gold"
+          variant="gold"
           style={{
             width: "100%",
             padding: "10px",
@@ -294,7 +295,7 @@ export default function SavingThrowModal({
           }}
         >
           🎲 Rolar {currentAttrOption.label} ({previewFormula})
-        </button>
+        </CPButton>
       </div>
     </WindowModal>
   );

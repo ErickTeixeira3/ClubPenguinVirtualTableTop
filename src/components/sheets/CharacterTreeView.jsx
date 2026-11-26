@@ -1,5 +1,6 @@
 import CharacterRow from "./CharacterRow";
 import FolderNode from "./FolderNode";
+import CPButton from "../ui/CPButton.jsx";
 
 export default function CharacterTreeView({
   section,
@@ -106,9 +107,8 @@ export default function CharacterTreeView({
 
           {section.allowCreate && (
             <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
-              <button
+              <CPButton
                 type="button"
-                className="cp-btn"
                 style={{ padding: "1px 6px", fontSize: "10px" }}
                 onClick={() => onOpenCreateCharacter?.(null, section.ownerId)}
                 title={
@@ -118,10 +118,9 @@ export default function CharacterTreeView({
                 }
               >
                 +👤
-              </button>
-              <button
+              </CPButton>
+              <CPButton
                 type="button"
-                className="cp-btn"
                 style={{ padding: "1px 6px", fontSize: "10px" }}
                 onClick={() => onOpenCreateFolder?.(null, section.ownerId)}
                 title={
@@ -131,7 +130,7 @@ export default function CharacterTreeView({
                 }
               >
                 +📁
-              </button>
+              </CPButton>
             </div>
           )}
         </div>

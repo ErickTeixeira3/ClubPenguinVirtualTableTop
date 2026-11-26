@@ -1,5 +1,5 @@
 import React from "react";
-import { getAssetUrl } from "../../utils/stringUtils";
+import { getAssetUrl } from "../ui/assetUrl.js";
 
 /**
  * Catálogo declarativo dos ícones do Club Penguin e RPG.

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
-import { Z_LAYERS } from "../../constants/zLayers.js";
-import { useCampaign } from "../../contexts/CampaignContext.jsx";
+import { Z_LAYERS } from "../ui/zLayers.js";
+import { useCampaign } from "../../contexts/CampaignContext.js";
 import { useMembers } from "../../contexts/MembersContext.js";
 import { usePresence } from "../../contexts/PresenceContext.js";
 import CPButton from "../ui/CPButton.jsx";

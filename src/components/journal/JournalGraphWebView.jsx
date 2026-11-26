@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { canEditResource } from "../../domain/permissions.js";
 import { buildGraphForReader, extractNoteText } from "../../engines/journal/index.js";
 import { JOURNAL_NOTE_TYPES, getNoteTypeMeta } from "./noteTypesUi";
+import CPButton from "../ui/CPButton.jsx";
 
 export default function JournalGraphWebView({
   notes = [],
@@ -255,22 +256,20 @@ export default function JournalGraphWebView({
 
         <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
           {selectedNodeId && (
-            <button
+            <CPButton
               type="button"
-              className={`cp-btn cp-btn-epf ${
-                isolateNeighborhood ? "active" : ""
-              }`}
+              variant="epf" className={isolateNeighborhood ? "active" : ""}
               style={{ padding: "4px 10px", fontSize: "11px" }}
               onClick={() => setIsolateNeighborhood((prev) => !prev)}
             >
               {isolateNeighborhood ? "Mostrar Todos" : "Isolar Conexões"}
-            </button>
+            </CPButton>
           )}
 
           {selectedNodeId && (
-            <button
+            <CPButton
               type="button"
-              className="cp-btn cp-btn-epf"
+              variant="epf"
               style={{ padding: "4px 10px", fontSize: "11px" }}
               onClick={() => {
                 setSelectedNodeId(null);
@@ -278,17 +277,17 @@ export default function JournalGraphWebView({
               }}
             >
               Limpar Foco
-            </button>
+            </CPButton>
           )}
 
-          <button
+          <CPButton
             type="button"
-            className="cp-btn cp-btn-epf"
+            variant="epf"
             style={{ padding: "4px 10px", fontSize: "11px" }}
             onClick={() => setCamera({ x: 0, y: 0, scale: 1 })}
           >
             Centralizar ({Math.round(camera.scale * 100)}%)
-          </button>
+          </CPButton>
         </div>
       </div>
 
@@ -521,26 +520,26 @@ export default function JournalGraphWebView({
               </span>
               <div style={{ display: "flex", gap: "4px" }}>
                 {selectedLinkedCharacterId && onOpenCharacterSheet && (
-                  <button
+                  <CPButton
                     type="button"
-                    className="cp-btn cp-btn-gold"
+                    variant="gold"
                     style={{ padding: "3px 8px", fontSize: "11px" }}
                     onClick={() =>
                       onOpenCharacterSheet(selectedLinkedCharacterId)
                     }
                   >
                     Abrir Ficha
-                  </button>
+                  </CPButton>
                 )}
                 {onSelectNoteToEdit && (
-                  <button
+                  <CPButton
                     type="button"
-                    className="cp-btn cp-btn-epf"
+                    variant="epf"
                     style={{ padding: "3px 8px", fontSize: "11px" }}
                     onClick={() => onSelectNoteToEdit(selectedNode.rawNote)}
                   >
                     Editar Card
-                  </button>
+                  </CPButton>
                 )}
               </div>
             </div>

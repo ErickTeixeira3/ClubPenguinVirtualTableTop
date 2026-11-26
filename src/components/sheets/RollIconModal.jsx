@@ -1,6 +1,7 @@
-import { Z_LAYERS } from "../../constants/zLayers";
+import { Z_LAYERS } from "../ui/zLayers.js";
 import CpIconPicker from "./CpIconPicker";
 import WindowModal from "../ui/WindowModal";
+import CPButton from "../ui/CPButton.jsx";
 
 /**
  * Modal de seleção de ícone de uma rolagem personalizada/vinculada.
@@ -23,14 +24,14 @@ export default function RollIconModal({
         <span className="cp-title" style={{ fontSize: "14px" }}>
           Alterar Ícone
         </span>
-        <button
+        <CPButton
           type="button"
-          className="cp-btn cp-btn-orange"
+          variant="orange"
           style={{ padding: "2px 6px", fontSize: "11px" }}
           onClick={onClose}
         >
           ✕
-        </button>
+        </CPButton>
       </div>
 
       <div style={{ fontSize: "12px", fontWeight: 800, color: "#001b3a" }}>

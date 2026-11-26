@@ -228,7 +228,7 @@ describe("combatService & rollService — grantMediaAudience antes de publicar",
         name: "Pinguim",
         ownerId: "p1",
         type: "npc",
-        defaultToken: { mediaId: "med_tok_pub", visibleToPlayers: true }
+        token: { image: { mediaId: "med_tok_pub", url: null } }
       },
       user: { uid: "gm1" },
       isGM: true,
@@ -252,8 +252,8 @@ describe("combatService & rollService — grantMediaAudience antes de publicar",
         name: "Chefe Oculto",
         ownerId: "p2",
         type: "npc",
-        defaultToken: {
-          mediaId: "med_tok_priv"
+        token: {
+          image: { mediaId: "med_tok_priv", url: null }
         }
       },
       spawnOptions: { hidden: true },

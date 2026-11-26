@@ -1,15 +1,8 @@
 import { AppError, ERROR_CODES } from "../domain/errors.js";
 
 /**
- * Fase 6.1 / 6.7: caminhos do Realtime Database para desenhos, pings e espelho do Mestre.
- * Fase 2 (Refatoração 2): centraliza TODOS os caminhos do RTDB em `src/infra/rtdbPaths.js`.
- * O bloco legado (`RTDB_LAYOUT` / `legacy*Path`) permanece apenas até a Fase 13.
+ * Caminhos canônicos do Realtime Database (schema v2).
  */
-// TRANSITION(T-INFRA-5): remover na Fase 13 (RTDB_LAYOUT / IS_SPLIT_RTDB_LAYOUT e caminhos legados)
-export const RTDB_LAYOUT = "split";
-
-export const IS_SPLIT_RTDB_LAYOUT = RTDB_LAYOUT === "split";
-
 const INVALID_RTDB_CHARS = /[/.#$[\]]/;
 
 function assertRtdbSegment(value, label) {
@@ -123,19 +116,8 @@ export function fogAreaPath(campaignId, sceneId, areaId) {
   return `${sceneFogAreasPath(campaignId, sceneId)}/${assertRtdbSegment(areaId, "areaId")}`;
 }
 
-export function legacyDrawingsPath(campaignId, sceneId) {
-  return `${sceneFogPath(campaignId, sceneId)}/drawings`;
-}
-
-export function legacyPingsPath(campaignId, sceneId) {
-  return `${sceneFogPath(campaignId, sceneId)}/pings`;
-}
-
 export function drawingsPath(campaignId, sceneId) {
-  const safeSceneId = assertRtdbSegment(sceneId, "sceneId");
-  return IS_SPLIT_RTDB_LAYOUT
-    ? `${campaignRtdbRootPath(campaignId)}/drawings/${safeSceneId}`
-    : legacyDrawingsPath(campaignId, safeSceneId);
+  return `${campaignRtdbRootPath(campaignId)}/drawings/${assertRtdbSegment(sceneId, "sceneId")}`;
 }
 
 export function drawingItemPath(campaignId, sceneId, drawingId) {
@@ -143,10 +125,7 @@ export function drawingItemPath(campaignId, sceneId, drawingId) {
 }
 
 export function pingsPath(campaignId, sceneId) {
-  const safeSceneId = assertRtdbSegment(sceneId, "sceneId");
-  return IS_SPLIT_RTDB_LAYOUT
-    ? `${campaignRtdbRootPath(campaignId)}/pings/${safeSceneId}`
-    : legacyPingsPath(campaignId, safeSceneId);
+  return `${campaignRtdbRootPath(campaignId)}/pings/${assertRtdbSegment(sceneId, "sceneId")}`;
 }
 
 export function pingItemPath(campaignId, sceneId, pingId) {

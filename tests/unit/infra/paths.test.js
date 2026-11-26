@@ -58,9 +58,11 @@ describe("firestorePaths", () => {
 });
 
 describe("rtdbPaths", () => {
-  it("constrói todos os caminhos do RTDB v2 e nós especiais", () => {
-    expect(rtdbPaths.RTDB_LAYOUT).toBe("split");
-    expect(rtdbPaths.IS_SPLIT_RTDB_LAYOUT).toBe(true);
+  it("constrói todos os caminhos do RTDB v2 e nós especiais sem exportações legadas", () => {
+    expect("RTDB_LAYOUT" in rtdbPaths).toBe(false);
+    expect("IS_SPLIT_RTDB_LAYOUT" in rtdbPaths).toBe(false);
+    expect("legacyDrawingsPath" in rtdbPaths).toBe(false);
+    expect("legacyPingsPath" in rtdbPaths).toBe(false);
     expect(rtdbPaths.platformAdminsRtdbRootPath()).toBe("platformAdmins");
     expect(rtdbPaths.platformAdminRtdbPath("u1")).toBe("platformAdmins/u1");
     expect(rtdbPaths.campaignRtdbRootPath("c1")).toBe("vtt_realtime/c1");
@@ -88,10 +90,8 @@ describe("rtdbPaths", () => {
     expect(rtdbPaths.fogAreaPath("c1", "s1", "a1")).toBe("vtt_realtime/c1/fog/s1/areas/a1");
     expect(rtdbPaths.drawingsPath("c1", "s1")).toBe("vtt_realtime/c1/drawings/s1");
     expect(rtdbPaths.drawingItemPath("c1", "s1", "d1")).toBe("vtt_realtime/c1/drawings/s1/d1");
-    expect(rtdbPaths.legacyDrawingsPath("c1", "s1")).toBe("vtt_realtime/c1/fog/s1/drawings");
     expect(rtdbPaths.pingsPath("c1", "s1")).toBe("vtt_realtime/c1/pings/s1");
     expect(rtdbPaths.pingItemPath("c1", "s1", "p1")).toBe("vtt_realtime/c1/pings/s1/p1");
-    expect(rtdbPaths.legacyPingsPath("c1", "s1")).toBe("vtt_realtime/c1/fog/s1/pings");
     expect(rtdbPaths.rtdbConnectedInfoPath()).toBe(".info/connected");
     expect(rtdbPaths.rtdbServerTimeOffsetPath()).toBe(".info/serverTimeOffset");
   });

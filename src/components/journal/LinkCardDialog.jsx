@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import { normalizeAliasText } from "../../engines/journal/index.js";
+import WindowModal from "../ui/WindowModal";
 import { getNoteTypeIcon, getNoteTypeMeta } from "./noteTypesUi";
+import CPButton from "../ui/CPButton.jsx";
 
 export default function LinkCardDialog({
   termToLink,
@@ -66,31 +68,19 @@ export default function LinkCardDialog({
   };
 
   return (
-    <div
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "rgba(0, 15, 35, 0.6)",
+    <WindowModal
+      variant="cp"
+      onClose={onClose}
+      zIndex={modalZIndex}
+      maxWidth="420px"
+      overlayStyle={{ background: "rgba(0, 15, 35, 0.6)" }}
+      panelStyle={{
+        padding: "12px",
         display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        zIndex: modalZIndex,
-        padding: "16px"
+        flexDirection: "column",
+        gap: "10px"
       }}
-      onClick={onClose}
     >
-      <div
-        className="cp-window"
-        style={{
-          width: "100%",
-          maxWidth: "420px",
-          padding: "12px",
-          display: "flex",
-          flexDirection: "column",
-          gap: "10px"
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
         <div
           style={{
             display: "flex",
@@ -101,9 +91,9 @@ export default function LinkCardDialog({
           <span className="cp-title" style={{ fontSize: "16px" }}>
             Vincular ao Card
           </span>
-          <button
+          <CPButton
             type="button"
-            className="cp-btn cp-btn-orange"
+            variant="orange"
             style={{
               padding: "2px 8px",
               fontSize: "11px",
@@ -114,7 +104,7 @@ export default function LinkCardDialog({
             onClick={onClose}
           >
             ✕
-          </button>
+          </CPButton>
         </div>
 
         <div
@@ -226,7 +216,6 @@ export default function LinkCardDialog({
             );
           })}
         </div>
-      </div>
-    </div>
+    </WindowModal>
   );
 }

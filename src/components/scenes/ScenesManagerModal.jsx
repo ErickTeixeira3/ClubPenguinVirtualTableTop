@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useState } from "react";
-import { Z_LAYERS } from "../../constants/zLayers";
+import { Z_LAYERS } from "../ui/zLayers.js";
 import { isReleasedToPlayers } from "../../domain/permissions.js";
 import CPButton from "../ui/CPButton.jsx";
 import ConfirmDialog from "../ui/ConfirmDialog.jsx";

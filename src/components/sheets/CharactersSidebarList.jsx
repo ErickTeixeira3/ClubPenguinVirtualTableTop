@@ -13,6 +13,7 @@ import CreateEntryModal from "./CreateEntryModal";
 import MoveCharacterModal from "./MoveCharacterModal";
 import SpawnTokenModal from "./SpawnTokenModal";
 import { useCharacterTree } from "./useCharacterTree";
+import CPButton from "../ui/CPButton.jsx";
 
 function resolveOwnerName(ownerId, gmId, membersByUid = {}, currentUserId = null) {
   if (!ownerId) return "Sem Dono";
@@ -333,9 +334,8 @@ export default function CharactersSidebarList({
           flexShrink: 0
         }}
       >
-        <button
+        <CPButton
           type="button"
-          className="cp-btn"
           style={{
             flex: 1,
             padding: "6px 10px",
@@ -348,11 +348,10 @@ export default function CharactersSidebarList({
           onClick={() => handleOpenCreateCharacter()}
         >
           + Personagem
-        </button>
+        </CPButton>
 
-        <button
+        <CPButton
           type="button"
-          className="cp-btn"
           style={{
             flex: 1,
             padding: "6px 10px",
@@ -365,7 +364,7 @@ export default function CharactersSidebarList({
           onClick={() => handleOpenCreateFolder()}
         >
           + Pasta
-        </button>
+        </CPButton>
       </div>
 
       <div

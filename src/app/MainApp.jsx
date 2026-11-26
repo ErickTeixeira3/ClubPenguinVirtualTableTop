@@ -1,19 +1,30 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import BoardViewport from "../components/canvas/BoardViewport";
 import SavingThrowCoordinator from "../components/combat/SavingThrowCoordinator";
-import CompendiumModal from "../components/compendium/CompendiumModal";
-import GMPanelModal from "../components/gm/GMPanelModal";
-import JournalWorkspace from "../components/journal/JournalWorkspace";
 import AppShell from "../components/layout/AppShell";
 import Dock from "../components/layout/Dock";
-import PlayerProfileModal from "../components/layout/PlayerProfileModal";
 import Sidebar from "../components/layout/Sidebar";
 import TopBar from "../components/layout/TopBar";
 import TurnTracker from "../components/layout/TurnTracker";
-import ScenesManagerModal from "../components/scenes/ScenesManagerModal";
-import CharacterSheetModal from "../components/sheets/CharacterSheetModal";
 import { useAuth } from "../contexts/AuthContext";
 import { useCampaign } from "../contexts/CampaignContext";
+
+const CompendiumModal = lazy(() =>
+  import("../components/compendium/CompendiumModal")
+);
+const GMPanelModal = lazy(() => import("../components/gm/GMPanelModal"));
+const JournalWorkspace = lazy(() =>
+  import("../components/journal/JournalWorkspace")
+);
+const PlayerProfileModal = lazy(() =>
+  import("../components/layout/PlayerProfileModal")
+);
+const ScenesManagerModal = lazy(() =>
+  import("../components/scenes/ScenesManagerModal")
+);
+const CharacterSheetModal = lazy(() =>
+  import("../components/sheets/CharacterSheetModal")
+);
 import { useCombatActions } from "../contexts/CombatActionsContext.js";
 import CombatActionsProvider from "../contexts/CombatActionsProvider.jsx";
 import { useMembers } from "../contexts/MembersContext";
@@ -492,33 +503,35 @@ function MainAppInner({
       )}
 
       {activeDockModule === "journal" && (
-        <JournalWorkspace
-          campaignId={campaignId}
-          currentUserId={user?.uid}
-          isGM={isGM}
-          members={members}
-          characters={charactersApi.characters}
-          accessibleNotes={journalApi.accessibleNotes}
-          accessibleFolders={journalApi.accessibleFolders}
-          onCreateNote={journalApi.createNote}
-          onUpdateNote={journalApi.updateNote}
-          onSaveNoteDraft={journalApi.saveNoteDraft}
-          onUpdateNodePosition={journalApi.updateNodePosition}
-          onCloneNoteToTarget={journalApi.cloneNoteToTarget}
-          onShareNoteWithTarget={journalApi.shareNoteWithTarget}
-          onRevokeNoteAccess={journalApi.revokeNoteAccess}
-          onDeleteNote={journalApi.deleteNote}
-          onCreateFolder={journalApi.createFolder}
-          onRenameFolder={journalApi.renameFolder}
-          onMoveFolder={journalApi.moveFolder}
-          onMoveNoteToFolder={journalApi.moveNoteToFolder}
-          onDeleteFolder={journalApi.deleteFolder}
-          canEditNote={journalApi.canEditNote}
-          canDeleteNote={journalApi.canDeleteNote}
-          canEditFolder={journalApi.canEditFolder}
-          canDeleteFolder={journalApi.canDeleteFolder}
-          onOpenCharacterSheet={(charId) => setOpenCharacterId(charId)}
-        />
+        <Suspense fallback={null}>
+          <JournalWorkspace
+            campaignId={campaignId}
+            currentUserId={user?.uid}
+            isGM={isGM}
+            members={members}
+            characters={charactersApi.characters}
+            accessibleNotes={journalApi.accessibleNotes}
+            accessibleFolders={journalApi.accessibleFolders}
+            onCreateNote={journalApi.createNote}
+            onUpdateNote={journalApi.updateNote}
+            onSaveNoteDraft={journalApi.saveNoteDraft}
+            onUpdateNodePosition={journalApi.updateNodePosition}
+            onCloneNoteToTarget={journalApi.cloneNoteToTarget}
+            onShareNoteWithTarget={journalApi.shareNoteWithTarget}
+            onRevokeNoteAccess={journalApi.revokeNoteAccess}
+            onDeleteNote={journalApi.deleteNote}
+            onCreateFolder={journalApi.createFolder}
+            onRenameFolder={journalApi.renameFolder}
+            onMoveFolder={journalApi.moveFolder}
+            onMoveNoteToFolder={journalApi.moveNoteToFolder}
+            onDeleteFolder={journalApi.deleteFolder}
+            canEditNote={journalApi.canEditNote}
+            canDeleteNote={journalApi.canDeleteNote}
+            canEditFolder={journalApi.canEditFolder}
+            canDeleteFolder={journalApi.canDeleteFolder}
+            onOpenCharacterSheet={(charId) => setOpenCharacterId(charId)}
+          />
+        </Suspense>
       )}
     </>
   );
@@ -639,74 +652,86 @@ function MainAppInner({
   const modals = (
     <>
       {profileModalOpen && (
-        <PlayerProfileModal onClose={() => setProfileModalOpen(false)} />
+        <Suspense fallback={null}>
+          <PlayerProfileModal onClose={() => setProfileModalOpen(false)} />
+        </Suspense>
       )}
 
-      {gmModalOpen && <GMPanelModal onClose={() => setGmModalOpen(false)} />}
+      {gmModalOpen && (
+        <Suspense fallback={null}>
+          <GMPanelModal onClose={() => setGmModalOpen(false)} />
+        </Suspense>
+      )}
 
       {scenesModalOpen && (
-        <ScenesManagerModal
-          scenes={scenesApi.scenes}
-          activeSceneId={campaign?.activeSceneId || null}
-          campaignId={campaignId}
-          isGM={isGM}
-          initialTab={scenesModalInitialTab}
-          onCreateScene={scenesApi.createScene}
-          onUpdateScene={scenesApi.updateScene}
-          onDeleteScene={scenesApi.deleteScene}
-          onActivateScene={scenesApi.activateSceneForTable}
-          onClose={() => setScenesModalOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <ScenesManagerModal
+            scenes={scenesApi.scenes}
+            activeSceneId={campaign?.activeSceneId || null}
+            campaignId={campaignId}
+            isGM={isGM}
+            initialTab={scenesModalInitialTab}
+            onCreateScene={scenesApi.createScene}
+            onUpdateScene={scenesApi.updateScene}
+            onDeleteScene={scenesApi.deleteScene}
+            onActivateScene={scenesApi.activateSceneForTable}
+            onClose={() => setScenesModalOpen(false)}
+          />
+        </Suspense>
       )}
 
       {compendiumModalOpen && (
-        <CompendiumModal
-          entries={compendiumApi.entries}
-          isGM={isGM}
-          characters={charactersApi.characters}
-          activeCharacter={activeCharacter}
-          canEditCharacter={charactersApi.canEditCharacter}
-          onUpdateCharacter={charactersApi.updateCharacter}
-          onAddCharacterEntry={charactersApi.addCharacterEntry}
-          onPullCompendiumEntry={charactersApi.pullCompendiumEntry}
-          onCreateEntry={compendiumApi.createEntry}
-          onUpdateEntry={compendiumApi.updateEntry}
-          onDeleteEntry={compendiumApi.deleteEntry}
-          onClose={() => setCompendiumModalOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <CompendiumModal
+            entries={compendiumApi.entries}
+            isGM={isGM}
+            characters={charactersApi.characters}
+            activeCharacter={activeCharacter}
+            canEditCharacter={charactersApi.canEditCharacter}
+            onUpdateCharacter={charactersApi.updateCharacter}
+            onAddCharacterEntry={charactersApi.addCharacterEntry}
+            onPullCompendiumEntry={charactersApi.pullCompendiumEntry}
+            onCreateEntry={compendiumApi.createEntry}
+            onUpdateEntry={compendiumApi.updateEntry}
+            onDeleteEntry={compendiumApi.deleteEntry}
+            onClose={() => setCompendiumModalOpen(false)}
+          />
+        </Suspense>
       )}
 
       {openedSheetCharacter && (
-        <CharacterSheetModal
-          character={openedSheetCharacter}
-          campaignId={campaignId}
-          members={members}
-          compendiumEntries={compendiumApi.entries}
-          canEdit={charactersApi.canEditCharacter(openedSheetCharacter)}
-          isGM={isGM}
-          rollVisibility={rollVisibility}
-          onChangeRollVisibility={setRollVisibility}
-          onUpdateCharacter={charactersApi.updateCharacter}
-          onRenameCharacter={charactersApi.renameCharacter}
-          onUpdateCharacterResource={charactersApi.updateCharacterResource}
-          onAddCharacterEntry={charactersApi.addCharacterEntry}
-          onUpdateCharacterEntry={charactersApi.updateCharacterEntry}
-          onRemoveCharacterEntry={charactersApi.removeCharacterEntry}
-          onReorderCharacterEntries={charactersApi.reorderCharacterEntries}
-          onSetHotbarSlot={charactersApi.setCharacterHotbarSlot}
-          onShareCharacter={charactersApi.shareCharacter}
-          onTransferCharacter={charactersApi.transferCharacter}
-          onConsumeCharacterItem={charactersApi.consumeCharacterItem}
-          onPullCompendiumEntry={charactersApi.pullCompendiumEntry}
-          onUploadCharacterImage={charactersApi.uploadCharacterImage}
-          onExecuteRoll={handleExecuteSheetRoll}
-          onPingSkill={handlePingSkill}
-          onSpawnTokenOnMap={
-            scenesApi.activeScene ? handleSpawnCharacterToken : null
-          }
-          onStartAoeDemarcate={handleStartAoeDemarcate}
-          onClose={() => setOpenCharacterId(null)}
-        />
+        <Suspense fallback={null}>
+          <CharacterSheetModal
+            character={openedSheetCharacter}
+            campaignId={campaignId}
+            members={members}
+            compendiumEntries={compendiumApi.entries}
+            canEdit={charactersApi.canEditCharacter(openedSheetCharacter)}
+            isGM={isGM}
+            rollVisibility={rollVisibility}
+            onChangeRollVisibility={setRollVisibility}
+            onUpdateCharacter={charactersApi.updateCharacter}
+            onRenameCharacter={charactersApi.renameCharacter}
+            onUpdateCharacterResource={charactersApi.updateCharacterResource}
+            onAddCharacterEntry={charactersApi.addCharacterEntry}
+            onUpdateCharacterEntry={charactersApi.updateCharacterEntry}
+            onRemoveCharacterEntry={charactersApi.removeCharacterEntry}
+            onReorderCharacterEntries={charactersApi.reorderCharacterEntries}
+            onSetHotbarSlot={charactersApi.setCharacterHotbarSlot}
+            onShareCharacter={charactersApi.shareCharacter}
+            onTransferCharacter={charactersApi.transferCharacter}
+            onConsumeCharacterItem={charactersApi.consumeCharacterItem}
+            onPullCompendiumEntry={charactersApi.pullCompendiumEntry}
+            onUploadCharacterImage={charactersApi.uploadCharacterImage}
+            onExecuteRoll={handleExecuteSheetRoll}
+            onPingSkill={handlePingSkill}
+            onSpawnTokenOnMap={
+              scenesApi.activeScene ? handleSpawnCharacterToken : null
+            }
+            onStartAoeDemarcate={handleStartAoeDemarcate}
+            onClose={() => setOpenCharacterId(null)}
+          />
+        </Suspense>
       )}
 
       <SavingThrowCoordinator

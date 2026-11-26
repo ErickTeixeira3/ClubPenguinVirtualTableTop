@@ -1,4 +1,4 @@
-import { Z_LAYERS } from "../../../constants/zLayers";
+import { Z_LAYERS } from "../../ui/zLayers.js";
 import { ROLL_KINDS } from "../../../domain/constants.js";
 import { DEFAULT_COLORS } from "../../../domain/defaults.js";
 import { EFFECT_TYPE_OPTIONS as EFFECT_TYPES } from "../sheetConstants";
@@ -12,6 +12,7 @@ import ConfirmDialog from "../../ui/ConfirmDialog";
 import { renderCpFlashIcon } from "../CpFlashIcons";
 import CpIconPicker from "../CpIconPicker";
 import { toSortedEntries } from "../sheetConstants";
+import CPButton from "../../ui/CPButton.jsx";
 
 function findHotbarSlotIndexForRoll(hotbar, rollId) {
   if (!hotbar || !rollId) return -1;
@@ -271,18 +272,17 @@ export default function SheetRollsTab({
               value={form.newGroupName}
               onChange={(e) => setField("newGroupName", e.target.value)}
             />
-            <button
+            <CPButton
               type="submit"
-              className="cp-btn"
               style={{ padding: "3px 8px", fontSize: "11px", height: "26px" }}
             >
               + Grupo
-            </button>
+            </CPButton>
           </form>
 
-          <button
+          <CPButton
             type="button"
-            className="cp-btn cp-btn-green"
+            variant="green"
             style={{ padding: "3px 8px", fontSize: "11px", height: "26px" }}
             onClick={() => {
               if (dispatchRolls) {
@@ -294,11 +294,11 @@ export default function SheetRollsTab({
             }}
           >
             + Nova Rolagem
-          </button>
+          </CPButton>
 
-          <button
+          <CPButton
             type="button"
-            className="cp-btn cp-btn-gold"
+            variant="gold"
             style={{ padding: "3px 8px", fontSize: "11px", height: "26px" }}
             onClick={() => {
               if (dispatchRolls) {
@@ -311,7 +311,7 @@ export default function SheetRollsTab({
             title="Criar rolagem a partir de uma perícia ou habilidade da ficha"
           >
             + Da Ficha (Perícias/Magias)
-          </button>
+          </CPButton>
         </div>
       )}
 
@@ -347,14 +347,14 @@ export default function SheetRollsTab({
               </select>
             </div>
 
-            <button
+            <CPButton
               type="button"
-              className="cp-btn cp-btn-orange"
+              variant="orange"
               style={{ padding: "1px 6px", fontSize: "10px" }}
               onClick={() => setField("importFromSheetOpen", false)}
             >
               ✕
-            </button>
+            </CPButton>
           </div>
 
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
@@ -388,9 +388,9 @@ export default function SheetRollsTab({
                           </div>
                           <div style={{ fontSize: "9px", color: "#64748b" }}>{formula}</div>
                         </div>
-                        <button
+                        <CPButton
                           type="button"
-                          className="cp-btn cp-btn-green"
+                          variant="green"
                           style={{ padding: "2px 6px", fontSize: "9px" }}
                           onClick={() =>
                             pinToRollGroup(
@@ -411,7 +411,7 @@ export default function SheetRollsTab({
                           }
                         >
                           + Rolagem
-                        </button>
+                        </CPButton>
                       </div>
                     );
                   })
@@ -448,9 +448,9 @@ export default function SheetRollsTab({
                           {ab.hitFormula || "1d20"} {ab.effectFormula ? `| ${ab.effectFormula}` : ""}
                         </div>
                       </div>
-                      <button
+                      <CPButton
                         type="button"
-                        className="cp-btn cp-btn-green"
+                        variant="green"
                         style={{ padding: "2px 6px", fontSize: "9px" }}
                         onClick={() => {
                           const effType = ab.effectType || "damage";
@@ -482,7 +482,7 @@ export default function SheetRollsTab({
                         }}
                       >
                         + Rolagem
-                      </button>
+                      </CPButton>
                     </div>
                   ))
                 )}
@@ -516,15 +516,14 @@ export default function SheetRollsTab({
               style={{ fontSize: "11px", padding: "3px 6px", flex: 1 }}
             />
             <div style={{ position: "relative" }}>
-              <button
+              <CPButton
                 type="button"
-                className="cp-btn"
                 style={{ padding: "2px", width: "26px", height: "26px", display: "flex", alignItems: "center", justifyContent: "center" }}
                 onClick={() => setField("showRollIconPicker", !form.showRollIconPicker)}
                 title="Escolher Ícone da Rolagem"
               >
                 {renderCpFlashIcon(form.crIcon, 18)}
-              </button>
+              </CPButton>
               {form.showRollIconPicker && (
                 <div
                   style={{
@@ -637,13 +636,13 @@ export default function SheetRollsTab({
             </select>
           </div>
 
-          <button
+          <CPButton
             type="submit"
-            className="cp-btn cp-btn-green"
+            variant="green"
             style={{ padding: "3px", fontSize: "11px" }}
           >
             Salvar no Grupo
-          </button>
+          </CPButton>
         </form>
       )}
 
@@ -671,9 +670,9 @@ export default function SheetRollsTab({
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <strong style={{ fontSize: "13px", color: "#003264" }}>{grp.name}</strong>
               {canEdit && (
-                <button
+                <CPButton
                   type="button"
-                  className="cp-btn cp-btn-orange"
+                  variant="orange"
                   style={{ padding: "1px 6px", fontSize: "10px" }}
                   onClick={() =>
                     dispatchRolls?.({
@@ -683,7 +682,7 @@ export default function SheetRollsTab({
                   }
                 >
                   Excluir Grupo
-                </button>
+                </CPButton>
               )}
             </div>
 
@@ -719,9 +718,8 @@ export default function SheetRollsTab({
                     }}
                   >
                     <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                      <button
+                      <CPButton
                         type="button"
-                        className="cp-btn"
                         style={{
                           width: "26px",
                           height: "26px",
@@ -750,7 +748,7 @@ export default function SheetRollsTab({
                         }
                       >
                         {renderCpFlashIcon(resolvedRoll.icon || "sword", 20)}
-                      </button>
+                      </CPButton>
                       <div style={{ minWidth: 0, flex: 1 }}>
                         <strong
                           style={{
@@ -785,20 +783,19 @@ export default function SheetRollsTab({
                     </div>
 
                     <div style={{ display: "flex", gap: "2px", alignItems: "center" }}>
-                      <button
+                      <CPButton
                         type="button"
-                        className="cp-btn cp-btn-gold"
+                        variant="gold"
                         style={{ flex: 1, padding: "3px", fontSize: "10px", height: "24px" }}
                         onClick={() =>
                           triggerRoll(buildShortcutRollParams(resolvedRoll, character) || {})
                         }
                       >
                         🎲 Rolar
-                      </button>
+                      </CPButton>
                       {hasAoe && (
-                        <button
+                        <CPButton
                           type="button"
-                          className="cp-btn"
                           style={{ padding: "3px 5px", fontSize: "10px", height: "24px" }}
                           onClick={() =>
                             handleDemarcateArea({
@@ -809,13 +806,13 @@ export default function SheetRollsTab({
                           title="Demarcar Área no Mapa"
                         >
                           🎯
-                        </button>
+                        </CPButton>
                       )}
                       {canEdit && (
                         <>
-                          <button
+                          <CPButton
                             type="button"
-                            className={`cp-btn ${slotIdx !== -1 ? "cp-btn-green" : ""}`}
+                            variant={slotIdx !== -1 ? "green" : "default"}
                             style={{ padding: "3px 5px", fontSize: "10px", height: "24px" }}
                             onClick={() => setField("hotbarModalRoll", resolvedWithGroup)}
                             title={
@@ -825,30 +822,28 @@ export default function SheetRollsTab({
                             }
                           >
                             ❄️{slotIdx !== -1 ? `${slotIdx + 1}` : ""}
-                          </button>
-                          <button
+                          </CPButton>
+                          <CPButton
                             type="button"
-                            className="cp-btn"
                             style={{ padding: "2px 4px", fontSize: "9px" }}
                             disabled={idx === 0}
                             onClick={() => handleMoveRollOrder(grp.id, idx, -1)}
                             title="Mover para cima"
                           >
                             ↑
-                          </button>
-                          <button
+                          </CPButton>
+                          <CPButton
                             type="button"
-                            className="cp-btn"
                             style={{ padding: "2px 4px", fontSize: "9px" }}
                             disabled={idx === groupRolls.length - 1}
                             onClick={() => handleMoveRollOrder(grp.id, idx, 1)}
                             title="Mover para baixo"
                           >
                             ↓
-                          </button>
-                          <button
+                          </CPButton>
+                          <CPButton
                             type="button"
-                            className="cp-btn cp-btn-orange"
+                            variant="orange"
                             style={{ padding: "2px 4px", fontSize: "9px" }}
                             onClick={() =>
                               dispatchRolls?.({
@@ -863,7 +858,7 @@ export default function SheetRollsTab({
                             }
                           >
                             ×
-                          </button>
+                          </CPButton>
                         </>
                       )}
                     </div>

@@ -1,21 +1,17 @@
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useRef,
   useState
 } from "react";
 import * as campaignService from "../services/campaignService.js";
+import * as memberService from "../services/memberService.js";
+import { notifyError } from "../services/notificationService.js";
+import { useAuth } from "./AuthContext.js";
+import { CampaignContext } from "./CampaignContext.js";
 
 const DEFAULT_CAMPAIGN_ID = campaignService.DEFAULT_CAMPAIGN_ID;
-import * as memberService from "../services/memberService.js";
-import { runCampaignMigrations } from "../services/migrationService.js";
-import { notifyError } from "../services/notificationService.js";
-import { useAuth } from "./AuthContext.jsx";
-
-const CampaignContext = createContext(null);
 
 export function CampaignProvider({
   campaignId: controlledCampaignId = null,
@@ -145,11 +141,6 @@ export function CampaignProvider({
                     );
                   });
               }
-
-              runCampaignMigrations({
-                campaignId,
-                gmUid: data.gmId
-              });
             } else {
               reconciledSessionsRef.current.delete(reconcileKey);
               setViewAsPlayer(false);
@@ -337,10 +328,4 @@ export function CampaignProvider({
   );
 }
 
-export function useCampaign() {
-  const context = useContext(CampaignContext);
-  if (!context) {
-    throw new Error("useCampaign deve ser utilizado dentro de um CampaignProvider");
-  }
-  return context;
-}
+export default CampaignProvider;

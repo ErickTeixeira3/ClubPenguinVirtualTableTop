@@ -322,7 +322,7 @@ describe("Fase 9 UI — Chat, RollMessageCard, SkillPingCard e CombatModals", ()
     );
   });
 
-  it("CombatModals exibe erro explícito sem fallback para activeCharacter e chama onDismissSavingThrow", () => {
+  it("CombatModals exibe erro explícito sem fallback para activeCharacter e chama onDismissSavingThrow", async () => {
     const onDismissSavingThrow = vi.fn();
     const setActiveSavingThrowReq = vi.fn();
     render(
@@ -337,7 +337,7 @@ describe("Fase 9 UI — Chat, RollMessageCard, SkillPingCard e CombatModals", ()
         handleExecuteSavingThrow={() => {}}
       />
     );
-    const alerts = screen.getAllByRole("alert");
+    const alerts = await screen.findAllByRole("alert");
     expect(alerts).toHaveLength(2);
     expect(alerts[0].textContent).toContain("ficha que originou");
     expect(alerts[1].textContent).toContain("ficha responsável");
@@ -399,23 +399,19 @@ describe("Fase 9 UI — Chat, RollMessageCard, SkillPingCard e CombatModals", ()
     );
   });
 
-  it("DamageRollModal preserva critFormula explícita em damageConfig ou secondary e só dobra baseFormula quando ausente/vazia (FUN-07)", async () => {
+  it("DamageRollModal preserva critFormula explícita em roll.secondary e só dobra baseFormula quando ausente/vazia (FUN-07)", async () => {
     const attacker = { id: "char_p1", name: "Rookie", type: "pc", abilities: {}, inventory: {} };
     const onExecuteDamageRoll = vi.fn(async () => {});
 
-    // 1. damageConfig.critFormula explícita tem precedência sobre doubleDiceInFormula e sobre secondary.critFormula
-    const msgWithDamageConfigCrit = {
+    // 1. secondary.critFormula explícita tem precedência sobre doubleDiceInFormula
+    const msgWithExplicitCrit = {
       ...baseAttackMsg,
-      rollData: {
+      roll: {
         ...baseAttackMsg.roll,
-        damageConfig: {
-          formula: "1d8 + 4",
-          critFormula: "3d8 + 4"
-        },
         secondary: {
           ...baseAttackMsg.roll.secondary,
           formula: "1d8 + 4",
-          critFormula: "4d8 + 4"
+          critFormula: "3d8 + 4"
         }
       }
     };
@@ -424,7 +420,7 @@ describe("Fase 9 UI — Chat, RollMessageCard, SkillPingCard e CombatModals", ()
       <DamageRollModal
         open={true}
         onClose={() => {}}
-        attackMessage={msgWithDamageConfigCrit}
+        attackMessage={msgWithExplicitCrit}
         character={attacker}
         allCharacters={[attacker]}
         onExecuteDamageRoll={onExecuteDamageRoll}
@@ -446,19 +442,15 @@ describe("Fase 9 UI — Chat, RollMessageCard, SkillPingCard e CombatModals", ()
       })
     );
 
-    // 2. secondary.critFormula explícita preservada quando damageConfig.critFormula é só espaços,
-    // e damageConfig.formula só espaços não sombreia secondary.formula
-    const msgWithSecondaryCrit = {
+    // 2. secondary.formulaOriginal é usada quando secondary.formula está vazia/espaços
+    const msgWithFormulaOriginal = {
       ...baseAttackMsg,
-      rollData: {
+      roll: {
         ...baseAttackMsg.roll,
-        damageConfig: {
-          formula: "   ",
-          critFormula: "   "
-        },
         secondary: {
           ...baseAttackMsg.roll.secondary,
-          formula: "2d6 + 3",
+          formula: "   ",
+          formulaOriginal: "2d6 + 3",
           critFormula: "3d6 + 6"
         }
       }
@@ -468,7 +460,7 @@ describe("Fase 9 UI — Chat, RollMessageCard, SkillPingCard e CombatModals", ()
       <DamageRollModal
         open={true}
         onClose={() => {}}
-        attackMessage={msgWithSecondaryCrit}
+        attackMessage={msgWithFormulaOriginal}
         character={attacker}
         allCharacters={[attacker]}
         onExecuteDamageRoll={onExecuteDamageRoll}
@@ -489,15 +481,11 @@ describe("Fase 9 UI — Chat, RollMessageCard, SkillPingCard e CombatModals", ()
       })
     );
 
-    // 3. fallback para doubleDiceInFormula(baseFormula) quando ambas são vazias/espaços ou não-string (ex.: false)
+    // 3. fallback para doubleDiceInFormula(baseFormula) quando critFormula é só espaços ou ausente
     const msgWithWhitespaceCrit = {
       ...baseAttackMsg,
-      rollData: {
+      roll: {
         ...baseAttackMsg.roll,
-        damageConfig: {
-          formula: "1d10 + 2",
-          critFormula: false
-        },
         secondary: {
           ...baseAttackMsg.roll.secondary,
           formula: "1d10 + 2",
@@ -530,7 +518,7 @@ describe("Fase 9 UI — Chat, RollMessageCard, SkillPingCard e CombatModals", ()
       })
     );
 
-    // 4. mensagem v2 direta preserva secondary.critFormula sem adaptador T5
+    // 4. mensagem v2 direta preserva secondary.critFormula e compõe dano extra
     const v2WithCrit = {
       ...baseAttackMsg,
       roll: {
@@ -560,20 +548,16 @@ describe("Fase 9 UI — Chat, RollMessageCard, SkillPingCard e CombatModals", ()
     expect(screen.getByText("1d8 + 2 + 1d4")).toBeTruthy();
     expect(screen.getByText("3d8 + 2 + 2d4")).toBeTruthy();
 
-    // 5. rollData sem secondary mas attackMessage.roll.secondary preenchido (fallback simétrico)
-    const splitPayloadMsg = {
+    // 5. critFormula não-string (ex.: false) cai para doubleDiceInFormula(baseFormula)
+    const nonStringCritMsg = {
       ...baseAttackMsg,
       roll: {
         ...baseAttackMsg.roll,
         secondary: {
           ...baseAttackMsg.roll.secondary,
           formula: "1d12 + 1",
-          critFormula: "3d12 + 1"
+          critFormula: false
         }
-      },
-      rollData: {
-        title: "Machado",
-        damageConfig: {}
       }
     };
 
@@ -581,7 +565,7 @@ describe("Fase 9 UI — Chat, RollMessageCard, SkillPingCard e CombatModals", ()
       <DamageRollModal
         open={true}
         onClose={() => {}}
-        attackMessage={splitPayloadMsg}
+        attackMessage={nonStringCritMsg}
         character={attacker}
         allCharacters={[attacker]}
         onExecuteDamageRoll={onExecuteDamageRoll}
@@ -592,7 +576,7 @@ describe("Fase 9 UI — Chat, RollMessageCard, SkillPingCard e CombatModals", ()
       target: { value: "" }
     });
     expect(screen.getByText("1d12 + 1")).toBeTruthy();
-    expect(screen.getByText("3d12 + 1")).toBeTruthy();
+    expect(screen.getByText("2d12 + 1")).toBeTruthy();
   });
 
   it("SavingThrowModal usa engine único e preserva assistência com d20 (FUN-07)", async () => {

@@ -7,6 +7,7 @@ import { inferAbilityRollKind } from "../../../engines/rolls";
 import SavingThrowFields from "../../ui/SavingThrowFields";
 import { renderCpFlashIcon } from "../CpFlashIcons";
 import CpIconPicker from "../CpIconPicker";
+import CPButton from "../../ui/CPButton.jsx";
 
 /**
  * Formulário inline de novo item do Inventário da Ficha (schema v2).
@@ -236,21 +237,21 @@ export default function SheetInventoryItemForm({
       )}
 
       <div style={{ display: "flex", gap: "6px", justifyContent: "flex-end" }}>
-        <button
+        <CPButton
           type="button"
-          className="cp-btn cp-btn-orange"
+          variant="orange"
           style={{ padding: "3px 8px", fontSize: "11px" }}
           onClick={() => dispatchInventory({ type: "SET_FIELD", field: "newItemOpen", value: false })}
         >
           Cancelar
-        </button>
-        <button
+        </CPButton>
+        <CPButton
           type="submit"
-          className="cp-btn cp-btn-green"
+          variant="green"
           style={{ padding: "3px 10px", fontSize: "11px" }}
         >
           Adicionar Item
-        </button>
+        </CPButton>
       </div>
     </form>
   );

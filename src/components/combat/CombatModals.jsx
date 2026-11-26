@@ -1,9 +1,11 @@
-import DamageRollModal from "./DamageRollModal";
-import SavingThrowModal from "./SavingThrowModal";
+import { Suspense, lazy } from "react";
+
+const DamageRollModal = lazy(() => import("./DamageRollModal"));
+const SavingThrowModal = lazy(() => import("./SavingThrowModal"));
 
 /**
- * Modais de combate (Rolagem de Dano e Teste de Resistência).
- * Sem fallback para activeCharacter e sem mutação de ref por prop (Fase 9).
+ * Modais de combate (Rolagem de Dano e Teste de Resistência) carregados sob demanda.
+ * Sem fallback para activeCharacter e sem mutação de ref por prop.
  */
 export default function CombatModals({
   damageModalMsg,
@@ -15,8 +17,7 @@ export default function CombatModals({
   handleExecuteDamageRoll,
   handleExecuteSavingThrow
 }) {
-  const damageCharacterId =
-    damageModalMsg?.sender?.characterId || damageModalMsg?.characterId || null;
+  const damageCharacterId = damageModalMsg?.sender?.characterId || null;
   const damageCharacter = damageCharacterId
     ? allCharacters.find((character) => character.id === damageCharacterId) || null
     : null;
@@ -34,35 +35,43 @@ export default function CombatModals({
 
   return (
     <>
-      <DamageRollModal
-        key={damageModalMsg?.id || "damage-closed"}
-        open={Boolean(damageModalMsg)}
-        onClose={() => setDamageModalMsg(null)}
-        attackMessage={damageModalMsg}
-        character={damageCharacter}
-        allCharacters={allCharacters}
-        characterResolutionError={
-          damageModalMsg && !damageCharacter
-            ? "A ficha que originou esta rolagem não está disponível."
-            : null
-        }
-        onExecuteDamageRoll={handleExecuteDamageRoll}
-      />
+      {damageModalMsg && (
+        <Suspense fallback={null}>
+          <DamageRollModal
+            key={damageModalMsg.id || "damage-open"}
+            open={true}
+            onClose={() => setDamageModalMsg(null)}
+            attackMessage={damageModalMsg}
+            character={damageCharacter}
+            allCharacters={allCharacters}
+            characterResolutionError={
+              !damageCharacter
+                ? "A ficha que originou esta rolagem não está disponível."
+                : null
+            }
+            onExecuteDamageRoll={handleExecuteDamageRoll}
+          />
+        </Suspense>
+      )}
 
-      <SavingThrowModal
-        key={activeSavingThrowReq?.id || "save-closed"}
-        open={Boolean(activeSavingThrowReq)}
-        onClose={() => {
-          if (activeSavingThrowReq?.id) {
-            onDismissSavingThrow?.(activeSavingThrowReq.id);
-          }
-          setActiveSavingThrowReq(null);
-        }}
-        savingThrowRequest={activeSavingThrowReq}
-        defenderCharacter={defenderCharacter}
-        characterResolutionError={savingThrowResolutionError}
-        onExecuteSavingThrow={handleExecuteSavingThrow}
-      />
+      {activeSavingThrowReq && (
+        <Suspense fallback={null}>
+          <SavingThrowModal
+            key={activeSavingThrowReq.id || "save-open"}
+            open={true}
+            onClose={() => {
+              if (activeSavingThrowReq.id) {
+                onDismissSavingThrow?.(activeSavingThrowReq.id);
+              }
+              setActiveSavingThrowReq(null);
+            }}
+            savingThrowRequest={activeSavingThrowReq}
+            defenderCharacter={defenderCharacter}
+            characterResolutionError={savingThrowResolutionError}
+            onExecuteSavingThrow={handleExecuteSavingThrow}
+          />
+        </Suspense>
+      )}
     </>
   );
 }

@@ -7,6 +7,7 @@ import {
 import SavingThrowFields from "../../ui/SavingThrowFields";
 import { renderCpFlashIcon } from "../CpFlashIcons";
 import CpIconPicker from "../CpIconPicker";
+import CPButton from "../../ui/CPButton.jsx";
 
 /**
  * Formulário de criação/edição de habilidade na aba Skills.
@@ -330,22 +331,22 @@ export default function AbilityForm({
 
       <div style={{ gridColumn: "1 / -1", display: "flex", gap: "6px" }}>
         {editingAbilityId && (
-          <button
+          <CPButton
             type="button"
-            className="cp-btn cp-btn-orange"
+            variant="orange"
             style={{ padding: "3px 10px", fontSize: "11px" }}
             onClick={() => dispatchSkills({ type: "RESET_ABILITY_FORM" })}
           >
             Cancelar
-          </button>
+          </CPButton>
         )}
-        <button
+        <CPButton
           type="submit"
-          className="cp-btn cp-btn-green"
+          variant="green"
           style={{ flex: 1, padding: "3px", fontSize: "11px" }}
         >
           {editingAbilityId ? "Atualizar Habilidade" : "Salvar Habilidade"}
-        </button>
+        </CPButton>
       </div>
     </form>
   );

@@ -1,3 +1,4 @@
+import CPButton from "../ui/CPButton.jsx";
 export default function TopBar({
   campaignName,
   isGM,
@@ -27,14 +28,14 @@ export default function TopBar({
         </span>
 
         {isRealGM && (
-          <button
+          <CPButton
             type="button"
-            className={`cp-btn cp-btn-epf ${viewAsPlayer ? "active" : ""}`}
+            variant="epf" className={viewAsPlayer ? "active" : ""}
             style={{ padding: "5px 12px", fontSize: "12px" }}
             onClick={onToggleViewAsPlayer}
           >
             {viewAsPlayer ? "Visão: Player" : "Visão: Mestre"}
-          </button>
+          </CPButton>
         )}
       </div>
 
@@ -62,9 +63,9 @@ export default function TopBar({
       </div>
 
       <div className="vtt-topbar-right">
-        <button
+        <CPButton
           type="button"
-          className="cp-btn cp-btn-gold"
+          variant="gold"
           style={{
             padding: "5px 12px",
             fontSize: "12px",
@@ -91,40 +92,40 @@ export default function TopBar({
             <span style={{ fontSize: "14px" }}>🐧</span>
           )}
           <span>{currentDisplayName}</span>
-        </button>
+        </CPButton>
 
         {isGM && !turnActive && (
-          <button
+          <CPButton
             type="button"
-            className="cp-btn cp-btn-epf"
+            variant="epf"
             style={{ padding: "6px 12px", fontSize: "13px" }}
             onClick={onStartTurnCombat}
             title="Iniciar Modo de Turnos"
           >
             ⚔️ Turnos
-          </button>
+          </CPButton>
         )}
 
         {isGM && (
-          <button
+          <CPButton
             type="button"
-            className="cp-btn cp-btn-epf"
+            variant="epf"
             style={{ padding: "6px 12px", fontSize: "13px" }}
             onClick={onOpenGmModal}
             title="Painel de Agentes (Mestre)"
           >
             Agentes
-          </button>
+          </CPButton>
         )}
 
-        <button
+        <CPButton
           type="button"
-          className="cp-btn cp-btn-orange"
+          variant="orange"
           style={{ padding: "6px 12px", fontSize: "13px" }}
           onClick={onLogout}
         >
           Sair
-        </button>
+        </CPButton>
       </div>
     </header>
   );

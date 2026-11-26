@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { Z_LAYERS } from "../../constants/zLayers";
+import { Z_LAYERS } from "./zLayers.js";
 
 /**
  * Janela modal padrão (overlay + painel), extraída dos estilos inline aprovados.
@@ -50,7 +50,7 @@ export default function WindowModal({
   variant = "light",
   onClose,
   closeOnOverlayClick = true,
-  zIndex = Z_LAYERS.modalBase,
+  zIndex,
   maxWidth,
   overlayStyle,
   panelStyle,
@@ -59,31 +59,44 @@ export default function WindowModal({
 }) {
   const isCp = variant === "cp";
   const isEpf = variant === "epf";
-  const isThemedOverlay = isCp || isEpf;
+  const isBare = variant === "bare";
+  const isThemedOverlay = isCp || isEpf || isBare;
+  const resolvedZIndex = zIndex ?? Z_LAYERS.modalBase;
   const widthStyle = maxWidth ? { maxWidth } : {};
   const panelClass = isCp ? "cp-window" : isEpf ? "epf-visor" : undefined;
+
+  const bareOverlayStyle =
+    zIndex !== undefined || overlayStyle
+      ? { ...(zIndex !== undefined ? { zIndex } : {}), ...overlayStyle }
+      : undefined;
 
   const overlay = (
     <div
       className={isThemedOverlay ? "cp-modal-overlay" : undefined}
       style={
-        isThemedOverlay
-          ? { zIndex, ...overlayStyle }
-          : buildLightOverlayStyle(zIndex, overlayStyle)
+        isBare
+          ? bareOverlayStyle
+          : isThemedOverlay
+            ? { zIndex: resolvedZIndex, ...overlayStyle }
+            : buildLightOverlayStyle(resolvedZIndex, overlayStyle)
       }
       onClick={closeOnOverlayClick ? onClose : undefined}
     >
-      <div
-        className={panelClass}
-        style={
-          isThemedOverlay
-            ? { width: "100%", ...widthStyle, ...panelStyle }
-            : buildLightPanelStyle(maxWidth, panelStyle)
-        }
-        onClick={(e) => e.stopPropagation()}
-      >
-        {children}
-      </div>
+      {isBare ? (
+        children
+      ) : (
+        <div
+          className={panelClass}
+          style={
+            isThemedOverlay
+              ? { width: "100%", ...widthStyle, ...panelStyle }
+              : buildLightPanelStyle(maxWidth, panelStyle)
+          }
+          onClick={(e) => e.stopPropagation()}
+        >
+          {children}
+        </div>
+      )}
     </div>
   );
 

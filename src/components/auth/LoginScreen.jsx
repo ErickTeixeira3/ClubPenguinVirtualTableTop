@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { useAuth } from "../../contexts/AuthContext.jsx";
+import { useAuth } from "../../contexts/AuthContext.js";
 import { useAvatarCompression } from "../../hooks/useAvatarCompression.js";
 import ForgotPasswordForm from "./ForgotPasswordForm.jsx";
 import LoginForm from "./LoginForm.jsx";

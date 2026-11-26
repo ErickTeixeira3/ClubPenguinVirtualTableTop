@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "../App.css";
-import LoginScreen from "../components/auth/LoginScreen.jsx";
-import VerifyEmailScreen from "../components/auth/VerifyEmailScreen.jsx";
 import CPButton from "../components/ui/CPButton.jsx";
 import ConfirmDialog from "../components/ui/ConfirmDialog.jsx";
 import Toast from "../components/ui/Toast.jsx";
 import WindowModal from "../components/ui/WindowModal.jsx";
-import { Z_LAYERS } from "../constants/zLayers.js";
-import { AuthProvider, useAuth } from "../contexts/AuthContext.jsx";
-import { CampaignProvider, useCampaign } from "../contexts/CampaignContext.jsx";
+import { Z_LAYERS } from "../components/ui/zLayers.js";
+import { useAuth } from "../contexts/AuthContext.js";
+import AuthProvider from "../contexts/AuthProvider.jsx";
+import { useCampaign } from "../contexts/CampaignContext.js";
+import CampaignProvider from "../contexts/CampaignProvider.jsx";
 import MembersProvider from "../contexts/MembersProvider.jsx";
 import PresenceProvider from "../contexts/PresenceProvider.jsx";
 import { useRuntimeConfig } from "../contexts/RuntimeConfigContext.js";
@@ -19,8 +19,13 @@ import {
   saveActiveCampaignId
 } from "../services/campaignService.js";
 import { notifyError } from "../services/notificationService.js";
-import MainApp from "./MainApp.jsx";
-import StandaloneSheetApp from "./StandaloneSheetApp.jsx";
+
+const LoginScreen = lazy(() => import("../components/auth/LoginScreen.jsx"));
+const VerifyEmailScreen = lazy(() =>
+  import("../components/auth/VerifyEmailScreen.jsx")
+);
+const MainApp = lazy(() => import("./MainApp.jsx"));
+const StandaloneSheetApp = lazy(() => import("./StandaloneSheetApp.jsx"));
 
 function resolveStandaloneSheetId() {
   if (typeof window === "undefined") return null;
@@ -375,10 +380,18 @@ function CampaignSessionGate({ standaloneSheetId = null }) {
   }
 
   if (standaloneSheetId) {
-    return <StandaloneSheetApp sheetId={standaloneSheetId} />;
+    return (
+      <Suspense fallback={<FullscreenLoading />}>
+        <StandaloneSheetApp sheetId={standaloneSheetId} />
+      </Suspense>
+    );
   }
 
-  return <MainApp />;
+  return (
+    <Suspense fallback={<FullscreenLoading />}>
+      <MainApp />
+    </Suspense>
+  );
 }
 
 export function AppContent({
@@ -396,13 +409,19 @@ export function AppContent({
   }
 
   if (!user) {
-    return <LoginScreen />;
+    return (
+      <Suspense fallback={<FullscreenLoading />}>
+        <LoginScreen />
+      </Suspense>
+    );
   }
 
   if (!user.emailVerified) {
     return (
       <>
-        <VerifyEmailScreen />
+        <Suspense fallback={<FullscreenLoading />}>
+          <VerifyEmailScreen />
+        </Suspense>
         <RuntimeReloadGate />
       </>
     );

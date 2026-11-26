@@ -1487,7 +1487,7 @@ export function subscribeCharacters({
       const list = [];
       for (const d of snapshot.docs) {
         const raw = d.data() || {};
-        if (raw.isDeleted || raw.isFolder || raw.migratedToFoldersCollection) continue;
+        if (raw.isDeleted) continue;
         list.push(
           fromCharacterDoc(raw, d.id, {
             campaignId,
@@ -1522,7 +1522,7 @@ export function subscribeCharacterById({
         return;
       }
       const raw = snapshot.data() || {};
-      if (raw.isDeleted || raw.isFolder || raw.migratedToFoldersCollection) {
+      if (raw.isDeleted) {
         onData?.(null);
         return;
       }

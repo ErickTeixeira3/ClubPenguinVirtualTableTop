@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { PRESENCE_KINDS } from "../domain/constants.js";
 import { notifyError } from "../services/notificationService.js";
 import * as presenceService from "../services/presenceService.js";
-import { useAuth } from "./AuthContext.jsx";
-import { useCampaign } from "./CampaignContext.jsx";
+import { useAuth } from "./AuthContext.js";
+import { useCampaign } from "./CampaignContext.js";
 import { PresenceContext } from "./PresenceContext.js";
 
 function resolveWindowPresenceTarget() {

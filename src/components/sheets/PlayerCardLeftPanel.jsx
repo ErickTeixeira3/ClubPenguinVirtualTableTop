@@ -6,6 +6,7 @@ import {
 } from "./reducers/sheetFormReducers";
 import { CARD_COLORS } from "./sheetConstants";
 import DebouncedField from "../ui/DebouncedField";
+import CPButton from "../ui/CPButton.jsx";
 
 function StatInlineEditor({
   icon,
@@ -157,9 +158,9 @@ export default function PlayerCardLeftPanel({
 
         <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
           {!isStandaloneWindow && (
-            <button
+            <CPButton
               type="button"
-              className="cp-btn cp-btn-gold"
+              variant="gold"
               style={{
                 width: "26px",
                 height: "26px",
@@ -171,7 +172,7 @@ export default function PlayerCardLeftPanel({
               title="Abrir em Nova Janela"
             >
               ↗
-            </button>
+            </CPButton>
           )}
 
           {!isStandaloneWindow && onClose && (

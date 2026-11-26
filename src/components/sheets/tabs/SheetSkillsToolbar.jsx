@@ -1,3 +1,4 @@
+import CPButton from "../../ui/CPButton.jsx";
 /**
  * Ações contextuais da aba Skills (barra superior da gaveta da Ficha).
  * FUN-08: inclui magias (`type === "spell"`) junto de perícias e habilidades.
@@ -39,14 +40,14 @@ export default function SheetSkillsToolbar({
         </select>
       )}
 
-      <button
+      <CPButton
         type="button"
-        className="cp-btn cp-btn-green"
+        variant="green"
         style={{ padding: "3px 10px", fontSize: "11px", height: "26px" }}
         onClick={onToggleNewAbility}
       >
         + Habilidade
-      </button>
+      </CPButton>
     </div>
   );
 }

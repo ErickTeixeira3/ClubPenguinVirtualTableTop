@@ -37,7 +37,7 @@ function resolveCampaignId(campaignId) {
 }
 
 function buildMetadataRecord(mediaId, raw = {}) {
-  const byteLength = Number(raw.byteLength ?? raw.sizeBytes ?? 0) || 0;
+  const byteLength = Number(raw.byteLength ?? 0) || 0;
   const formatter =
     typeof formatBytes === "function" ? formatBytes : (bytes) => `${bytes} B`;
   return {

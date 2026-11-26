@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { canDeleteResource, canEditResource } from "../../domain/permissions.js";
 import { useMediaUrl } from "../../hooks/useMediaUrl";
+import CPButton from "../ui/CPButton.jsx";
 
 export default function CharacterRow({
   character,
@@ -32,14 +33,8 @@ export default function CharacterRow({
 
   const resolvedCampaignId = campaignId || character?.campaignId || "";
   const { url: avatarUrl } = useMediaUrl(
-    character.avatar?.mediaId ??
-      character.token?.image?.mediaId ??
-      character.avatarMediaId ??
-      character.defaultToken?.mediaId,
-    character.avatar?.url ??
-      character.token?.image?.url ??
-      character.avatarExternalUrl ??
-      character.defaultToken?.externalUrl,
+    character.avatar?.mediaId ?? character.token?.image?.mediaId,
+    character.avatar?.url ?? character.token?.image?.url,
     resolvedCampaignId || undefined
   );
 
@@ -137,51 +132,50 @@ export default function CharacterRow({
         {isHovered && (
           <>
             {onOpenSpawnModal && (isGM || canEdit) && (
-              <button
+              <CPButton
                 type="button"
-                className="cp-btn cp-btn-green"
+                variant="green"
                 style={{ padding: "2px 6px", fontSize: "10px" }}
                 onClick={() => onOpenSpawnModal(character)}
                 title="Colocar Token no Mapa"
               >
                 +Mapa
-              </button>
+              </CPButton>
             )}
 
             {resolvedCampaignId && (
-              <button
+              <CPButton
                 type="button"
-                className="cp-btn cp-btn-gold"
+                variant="gold"
                 style={{ padding: "2px 6px", fontSize: "10px" }}
                 onClick={handleOpenNewWindow}
                 title="Abrir em Nova Janela"
               >
                 ↗
-              </button>
+              </CPButton>
             )}
 
             {onOpenMoveModal && canManage && (
-              <button
+              <CPButton
                 type="button"
-                className="cp-btn"
                 style={{ padding: "2px 6px", fontSize: "10px" }}
                 onClick={() => onOpenMoveModal(character)}
                 title="Mover para pasta..."
               >
                 📁
-              </button>
+              </CPButton>
             )}
 
             {(canManage || canDelete) && (
-              <button
+              <CPButton
                 type="button"
-                className="cp-btn cp-btn-orange"
+                variant="orange"
                 style={{ padding: "2px 5px", fontSize: "10px" }}
                 onClick={() => onDeleteCharacter(character.id)}
                 title="Excluir Personagem"
               >
                 ✕
-              </button>
+              </CPButton>
             )}
           </>
         )}

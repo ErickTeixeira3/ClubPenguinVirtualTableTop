@@ -137,18 +137,21 @@ describe("engines/geometry: rotação e seleção por retângulo", () => {
     expect(rotatePoint(3, 4, 0, 0, 0)).toEqual({ x: 3, y: 4 });
   });
 
-  it("formas (rect/circle, inclusive por shapeType) usam a caixa x,y,w,h", () => {
+  it("formas (rect/circle com type explícito) usam a caixa x,y,w,h", () => {
     const rect = { x: 0, y: 0, w: 50, h: 50 };
     expect(doesDrawingIntersectRect({ type: "rect", x: 40, y: 40, w: 30, h: 30 }, rect)).toBe(true);
-    expect(doesDrawingIntersectRect({ shapeType: "circle", x: 60, y: 60, w: 10, h: 10 }, rect)).toBe(false);
+    expect(doesDrawingIntersectRect({ type: "circle", x: 60, y: 60, w: 10, h: 10 }, rect)).toBe(false);
     expect(doesDrawingIntersectRect({ type: "circle", x: -15, y: -15 }, rect)).toBe(true);
   });
 
-  it("traços livres: algum ponto dentro do retângulo; sem pontos ou sem retângulo, não", () => {
+  it("traços livres: exigem type='stroke'; algum ponto dentro do retângulo; sem pontos ou sem retângulo, não", () => {
     const rect = { x: 0, y: 0, w: 50, h: 50 };
-    expect(doesDrawingIntersectRect({ points: [{ x: 100, y: 100 }, { x: 25, y: 25 }] }, rect)).toBe(true);
-    expect(doesDrawingIntersectRect({ points: [{ x: 100, y: 100 }] }, rect)).toBe(false);
+    expect(
+      doesDrawingIntersectRect({ type: "stroke", points: [{ x: 100, y: 100 }, { x: 25, y: 25 }] }, rect)
+    ).toBe(true);
+    expect(doesDrawingIntersectRect({ type: "stroke", points: [{ x: 100, y: 100 }] }, rect)).toBe(false);
     expect(doesDrawingIntersectRect({ type: "stroke" }, rect)).toBe(false);
-    expect(doesDrawingIntersectRect({ points: [{ x: 1, y: 1 }] }, null)).toBe(false);
+    expect(doesDrawingIntersectRect({ type: "stroke", points: [{ x: 1, y: 1 }] }, null)).toBe(false);
+    expect(doesDrawingIntersectRect({ points: [{ x: 25, y: 25 }] }, rect)).toBe(false);
   });
 });

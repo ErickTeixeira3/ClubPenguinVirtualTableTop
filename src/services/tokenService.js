@@ -393,7 +393,7 @@ export async function spawnCharacterToken({
   const showName =
     spawnOptions?.showName !== undefined
       ? Boolean(spawnOptions.showName)
-      : (char.token?.showName ?? char.defaultToken?.showName) !== false;
+      : char.token?.showName !== false;
 
   const requestedHidden =
     spawnOptions?.hidden !== undefined ? Boolean(spawnOptions.hidden) : false;
@@ -407,14 +407,8 @@ export async function spawnCharacterToken({
   ]);
 
   const charImage = resolveCharacterTokenImage({
-    tokenImage: char.token?.image || {
-      mediaId: char.defaultToken?.mediaId ?? null,
-      url: char.defaultToken?.externalUrl ?? null
-    },
-    avatar: char.avatar || {
-      mediaId: char.avatarMediaId ?? null,
-      url: char.avatarExternalUrl ?? null
-    }
+    tokenImage: char.token?.image || null,
+    avatar: char.avatar || null
   });
 
   const hpMax = Number(char.resources?.hp?.max ?? DEFAULT_CHARACTER_HP.max);
@@ -459,8 +453,7 @@ export async function spawnCharacterToken({
       image: charImage,
       x: startX,
       y: startY,
-      sizeInCells:
-        Number(char.token?.sizeInCells ?? char.defaultToken?.sizeInCells) || 1,
+      sizeInCells: Number(char.token?.sizeInCells) || 1,
       rotation: 0,
       ringColor: char.cardColor || DEFAULT_COLORS.tokenRing,
       showName,

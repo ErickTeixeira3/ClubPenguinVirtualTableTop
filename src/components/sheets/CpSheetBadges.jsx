@@ -1,4 +1,4 @@
-import { getAssetUrl } from "../../utils/stringUtils";
+import { getAssetUrl } from "../ui/assetUrl.js";
 
 /**
  * Fase 5: ícones/insígnias do Player Card extraídos de CharacterSheetModal.jsx (conteúdo inalterado).

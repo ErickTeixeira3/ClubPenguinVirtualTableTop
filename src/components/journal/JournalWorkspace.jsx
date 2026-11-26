@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Z_LAYERS } from "../../constants/zLayers";
+import { Z_LAYERS } from "../ui/zLayers.js";
 import { FOLDER_DOMAINS, NOTE_SCOPES } from "../../domain/constants.js";
 import { canDeleteResource, canEditResource } from "../../domain/permissions.js";
 import { validateFolderName } from "../../engines/folders/index.js";
@@ -14,6 +14,7 @@ import {
   resolveActiveJournalTarget
 } from "./journalHelpers";
 import { useJournalDragDrop } from "./useJournalDragDrop";
+import CPButton from "../ui/CPButton.jsx";
 
 export default function JournalWorkspace({
   campaignId,
@@ -395,9 +396,9 @@ export default function JournalWorkspace({
       />
 
       {leftPanelCollapsed && (
-        <button
+        <CPButton
           type="button"
-          className="cp-btn cp-btn-gold"
+          variant="gold"
           onClick={() => setLeftPanelCollapsed(false)}
           style={{
             position: "absolute",
@@ -410,7 +411,7 @@ export default function JournalWorkspace({
           title="Abrir menu de cards"
         >
           ▶ Cards ({scopedNotes.length})
-        </button>
+        </CPButton>
       )}
 
       <div

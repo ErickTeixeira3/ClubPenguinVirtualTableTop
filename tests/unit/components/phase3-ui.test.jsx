@@ -56,10 +56,10 @@ const spies = vi.hoisted(() => ({
   compressAvatar: vi.fn(async () => ({ dataUrl: "data:image/webp;base64,AAA" }))
 }));
 
-vi.mock("../../../src/contexts/AuthContext.jsx", () => ({
+vi.mock("../../../src/contexts/AuthContext.js", () => ({
   useAuth: () => spies.auth
 }));
-vi.mock("../../../src/contexts/CampaignContext.jsx", () => ({
+vi.mock("../../../src/contexts/CampaignContext.js", () => ({
   useCampaign: () => spies.campaign
 }));
 vi.mock("../../../src/contexts/MembersContext.js", () => ({

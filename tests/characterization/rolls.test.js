@@ -70,19 +70,17 @@ describe("classificação de rolagens", () => {
     expect(classifyRollKind({ primaryFormula: "1d20 + 3" })).toBe(ROLL_KINDS.CHECK);
   });
 
-  it("isAttackRollMessage: decide pelos metadados estruturais", () => {
-    expect(isAttackRollMessage({ rollData: null })).toBe(false);
-    expect(isAttackRollMessage({ rollData: { rollKind: ROLL_KINDS.ATTACK } })).toBe(true);
-    expect(isAttackRollMessage({ rollData: { damageConfig: { formula: "1d6" } } })).toBe(true);
-    expect(isAttackRollMessage({ rollData: { targetInfo: { isAttackRoll: true } } })).toBe(true);
+  it("isAttackRollMessage: decide pelos metadados estruturais v2", () => {
+    expect(isAttackRollMessage({ roll: null })).toBe(false);
+    expect(isAttackRollMessage({ roll: { kind: ROLL_KINDS.ATTACK } })).toBe(true);
+    expect(isAttackRollMessage({ roll: { secondary: { deferred: true, formula: "1d6" } } })).toBe(true);
+    expect(isAttackRollMessage({ roll: { hitEvaluation: { status: "done" } } })).toBe(true);
     for (const kind of [ROLL_KINDS.DAMAGE, ROLL_KINDS.HEAL, ROLL_KINDS.MP_DAMAGE, ROLL_KINDS.MP_HEAL, ROLL_KINDS.SAVING_THROW]) {
-      expect(isAttackRollMessage({ rollData: { rollKind: kind, damageConfig: {} } })).toBe(false);
+      expect(isAttackRollMessage({ roll: { kind, secondary: { deferred: true } } })).toBe(false);
     }
-    expect(isAttackRollMessage({ rollData: { rollKind: ROLL_KINDS.CHECK } })).toBe(false);
-    expect(isAttackRollMessage({ rollData: { parentMessageId: "m0", damageConfig: {} } })).toBe(false);
-    expect(
-      isAttackRollMessage({ rollData: { parentMessageId: "m0", savingThrowOutcome: { passed: true }, rollKind: ROLL_KINDS.ATTACK } })
-    ).toBe(true);
+    expect(isAttackRollMessage({ roll: { kind: ROLL_KINDS.CHECK } })).toBe(false);
+    expect(isAttackRollMessage({ roll: { respondsTo: { messageId: "m0", saveId: "sv_1" }, secondary: { deferred: true } } })).toBe(false);
+    expect(isAttackRollMessage({ rollData: { rollKind: ROLL_KINDS.ATTACK } })).toBe(false);
   });
 
   it("abas da ficha usam inferAbilityRollKind do engine rollClassifier em vez de cópias inline", () => {

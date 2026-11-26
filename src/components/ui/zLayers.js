@@ -14,5 +14,5 @@ export const Z_LAYERS = Object.freeze({
   modalNested: "var(--z-modal-nested)",
   modalCombat: "var(--z-modal-combat)",
   modalNoteEditor: "var(--z-modal-note-editor)",
-  portalTooltip: "var(--z-portal-tooltip)",
+  portalTooltip: "var(--z-portal-tooltip)"
 });

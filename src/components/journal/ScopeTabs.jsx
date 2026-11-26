@@ -1,4 +1,5 @@
 import { NOTE_SCOPES } from "../../domain/constants.js";
+import CPButton from "../ui/CPButton.jsx";
 
 export default function ScopeTabs({
   isGM,
@@ -19,42 +20,42 @@ export default function ScopeTabs({
         }}
       >
         {isGM && (
-          <button
+          <CPButton
             type="button"
-            className={`cp-btn ${activeScopeTab === NOTE_SCOPES.GM ? "cp-btn-gold" : ""}`}
+            variant={activeScopeTab === NOTE_SCOPES.GM ? "gold" : "default"}
             style={{ padding: "3px 6px", fontSize: "10px" }}
             onClick={() => onChangeScopeTab(NOTE_SCOPES.GM)}
           >
             Mestre
-          </button>
+          </CPButton>
         )}
 
-        <button
+        <CPButton
           type="button"
-          className={`cp-btn ${activeScopeTab === NOTE_SCOPES.PLAYER ? "cp-btn-gold" : ""}`}
+          variant={activeScopeTab === NOTE_SCOPES.PLAYER ? "gold" : "default"}
           style={{ padding: "3px 6px", fontSize: "10px" }}
           onClick={() => onChangeScopeTab(NOTE_SCOPES.PLAYER)}
         >
           {isGM ? "Player" : "Meu Diário"}
-        </button>
+        </CPButton>
 
-        <button
+        <CPButton
           type="button"
-          className={`cp-btn ${activeScopeTab === NOTE_SCOPES.PARTY ? "cp-btn-gold" : ""}`}
+          variant={activeScopeTab === NOTE_SCOPES.PARTY ? "gold" : "default"}
           style={{ padding: "3px 6px", fontSize: "10px" }}
           onClick={() => onChangeScopeTab(NOTE_SCOPES.PARTY)}
         >
           Grupo
-        </button>
+        </CPButton>
 
-        <button
+        <CPButton
           type="button"
-          className={`cp-btn ${activeScopeTab === "unified" ? "cp-btn-gold" : ""}`}
+          variant={activeScopeTab === "unified" ? "gold" : "default"}
           style={{ padding: "3px 6px", fontSize: "10px" }}
           onClick={() => onChangeScopeTab("unified")}
         >
           Todos ({totalNotesCount})
-        </button>
+        </CPButton>
       </div>
 
       {isGM && activeScopeTab === NOTE_SCOPES.PLAYER && (

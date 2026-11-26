@@ -2,7 +2,7 @@ import React, { useMemo, useState } from "react";
 import { collectCombatTriggers, evaluateDcFormula } from "../../engines/combat/index.js";
 import { composeDamageFormula, doubleDiceInFormula } from "../../engines/rolls/index.js";
 import WindowModal from "../ui/WindowModal";
-import { Z_LAYERS } from "../../constants/zLayers";
+import { Z_LAYERS } from "../ui/zLayers.js";
 import {
   CombatEntrySelector,
   CombatModalHeader,
@@ -31,29 +31,17 @@ export default function DamageRollModal({
   const [submitting, setSubmitting] = useState(false);
   const [hoveredMode, setHoveredMode] = useState(null); // "normal" | "crit" | null
 
-  const rollData = attackMessage?.rollData || attackMessage?.roll || {};
-  const damageConfig = rollData.damageConfig || {};
+  const roll = attackMessage?.roll || {};
   const baseFormula =
-    asTrimmedFormula(damageConfig.formula) ||
-    asTrimmedFormula(rollData.secondary?.formula) ||
-    asTrimmedFormula(attackMessage?.roll?.secondary?.formula) ||
-    asTrimmedFormula(rollData.secondary?.formulaOriginal) ||
-    asTrimmedFormula(attackMessage?.roll?.secondary?.formulaOriginal) ||
-    asTrimmedFormula(rollData.rolls?.[1]?.formulaOriginal);
-  const explicitCritFormula =
-    asTrimmedFormula(damageConfig.critFormula) ||
-    asTrimmedFormula(rollData.secondary?.critFormula) ||
-    asTrimmedFormula(attackMessage?.roll?.secondary?.critFormula);
+    asTrimmedFormula(roll.secondary?.formula) ||
+    asTrimmedFormula(roll.secondary?.formulaOriginal);
+  const explicitCritFormula = asTrimmedFormula(roll.secondary?.critFormula);
   const critFormula = useMemo(
     () => explicitCritFormula || doubleDiceInFormula(baseFormula),
     [explicitCritFormula, baseFormula]
   );
 
-  const isCritSuggested = Boolean(
-    rollData.primary?.isCrit ||
-      rollData.rolls?.[0]?.isCrit ||
-      damageConfig.isCritSuggested
-  );
+  const isCritSuggested = Boolean(roll.primary?.isCrit);
 
   // Coleta habilidades e itens elegíveis como gatilho de acerto
   const availableTriggers = useMemo(() => {
@@ -177,12 +165,11 @@ export default function DamageRollModal({
   };
 
   const targetName =
-    rollData.targetInfo?.name ||
-    (Array.isArray(rollData.targets) && rollData.targets.length > 0
-      ? rollData.targets.length === 1
-        ? rollData.targets[0].label
-        : `${rollData.targets.length} alvos`
-      : null);
+    Array.isArray(roll.targets) && roll.targets.length > 0
+      ? roll.targets.length === 1
+        ? roll.targets[0].label
+        : `${roll.targets.length} alvos`
+      : null;
 
   return (
     <WindowModal
@@ -192,8 +179,8 @@ export default function DamageRollModal({
       maxWidth="440px"
     >
       <CombatModalHeader
-        icon={rollData.icon || attackMessage.icon || rollData.rollIcon || "sword"}
-        title={rollData.title || rollData.rollName || "ROLAR DANO"}
+        icon={roll.icon || "sword"}
+        title={roll.title || "ROLAR DANO"}
         subtitle={targetName ? `🎯 ${targetName}` : null}
         subtitleColor="#fecdd3"
         onClose={onClose}

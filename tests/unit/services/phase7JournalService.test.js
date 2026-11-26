@@ -86,12 +86,6 @@ describe("Phase 7 — journalService v2", () => {
         ownerId: "u_1",
         isDeleted: true,
         title: "Apagada"
-      },
-      {
-        id: "n_fld",
-        campaignId: "camp_1",
-        isFolder: true,
-        title: "Pasta legada"
       }
     ]);
 
@@ -126,7 +120,7 @@ describe("Phase 7 — journalService v2", () => {
       aliases: ["Ancião"],
       content: "Texto convertido em seção",
       image: { mediaId: "med_card", url: null },
-      linkedCharacterSheetId: "char_legacy_prop"
+      linkedCharacterId: "char_v2_prop"
     });
 
     expect(created.ok).toBe(true);
@@ -140,7 +134,7 @@ describe("Phase 7 — journalService v2", () => {
     const createWrite = fakeDb.writes.find((w) => w.op === "set");
     expectNoLegacyFields(createWrite.payload);
     expect(createWrite.payload.image).toEqual({ mediaId: "med_card", url: null });
-    expect(createWrite.payload.linkedCharacterId).toBe("char_legacy_prop");
+    expect(createWrite.payload.linkedCharacterId).toBe("char_v2_prop");
     expect(createWrite.payload.graphPosition).toEqual({ x: null, y: null, pinned: false });
     expect(createWrite.payload.rev).toBe(0);
     expect(createWrite.payload.sections.sec_1.content).toBe("Texto convertido em seção");

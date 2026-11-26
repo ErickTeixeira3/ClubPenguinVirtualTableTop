@@ -2,6 +2,7 @@ import { useState } from "react";
 import { canDeleteResource, canEditResource } from "../../domain/permissions.js";
 import { validateFolderName } from "../../engines/folders/index.js";
 import CharacterRow from "./CharacterRow";
+import CPButton from "../ui/CPButton.jsx";
 
 export default function FolderNode({
   node,
@@ -175,30 +176,27 @@ export default function FolderNode({
           >
             {canManageFolder && (
               <>
-                <button
+                <CPButton
                   type="button"
-                  className="cp-btn"
                   style={{ padding: "1px 5px", fontSize: "10px" }}
                   onClick={() => onStartCreateInFolder(folder, "character")}
                   title="Novo Personagem nesta Pasta"
                 >
                   +👤
-                </button>
-                <button
+                </CPButton>
+                <CPButton
                   type="button"
-                  className="cp-btn"
                   style={{ padding: "1px 5px", fontSize: "10px" }}
                   onClick={() => onStartCreateInFolder(folder, "folder")}
                   title="Nova Subpasta nesta Pasta"
                 >
                   +📁
-                </button>
+                </CPButton>
               </>
             )}
             {(isGM || canEdit) && (
-              <button
+              <CPButton
                 type="button"
-                className="cp-btn"
                 style={{ padding: "1px 5px", fontSize: "10px" }}
                 onClick={() => {
                   setTempName(folder.name || "");
@@ -207,18 +205,18 @@ export default function FolderNode({
                 title="Renomear Pasta"
               >
                 ✏️
-              </button>
+              </CPButton>
             )}
             {(canManageFolder || canDelete) && (
-              <button
+              <CPButton
                 type="button"
-                className="cp-btn cp-btn-orange"
+                variant="orange"
                 style={{ padding: "1px 5px", fontSize: "10px" }}
                 onClick={() => onDeleteFolder(folder.id)}
                 title="Excluir Pasta"
               >
                 ✕
-              </button>
+              </CPButton>
             )}
           </div>
         )}

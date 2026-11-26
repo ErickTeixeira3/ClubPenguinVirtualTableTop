@@ -1,10 +1,11 @@
 import { useRef } from "react";
-import { Z_LAYERS } from "../../../constants/zLayers";
+import { Z_LAYERS } from "../../ui/zLayers.js";
 import { inferAbilityRollKind } from "../../../engines/rolls";
 import ConfirmDialog from "../../ui/ConfirmDialog";
 import { renderCpFlashIcon } from "../CpFlashIcons";
 import CpIconPicker from "../CpIconPicker";
 import { resolveItemIcon } from "../sheetConstants";
+import CPButton from "../../ui/CPButton.jsx";
 
 /**
  * Aba "Inventário" da Ficha (grade estilo Club Penguin, inspetor por ID e confirmação U6).
@@ -307,31 +308,29 @@ export default function SheetInventoryTab({
             <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
               {canEdit && (
                 <div style={{ display: "flex", alignItems: "center", gap: "2px" }}>
-                  <button
+                  <CPButton
                     type="button"
-                    className="cp-btn"
                     style={{ padding: "1px 6px", fontSize: "11px" }}
                     onClick={() => handleAdjustItemQty(inspectedItem.id, -1)}
                   >
                     -
-                  </button>
+                  </CPButton>
                   <span style={{ fontWeight: 800, fontSize: "12px", padding: "0 4px" }}>
                     x{inspectedItem.qty}
                   </span>
-                  <button
+                  <CPButton
                     type="button"
-                    className="cp-btn"
                     style={{ padding: "1px 6px", fontSize: "11px" }}
                     onClick={() => handleAdjustItemQty(inspectedItem.id, 1)}
                   >
                     +
-                  </button>
+                  </CPButton>
                 </div>
               )}
 
-              <button
+              <CPButton
                 type="button"
-                className="cp-btn cp-btn-gold"
+                variant="gold"
                 style={{ padding: "4px 10px", fontSize: "11px" }}
                 onClick={async () => {
                   if (usingItemRef.current) return;
@@ -368,13 +367,12 @@ export default function SheetInventoryTab({
                 }}
               >
                 🎲 Usar
-              </button>
+              </CPButton>
 
               {canEdit && (
                 <>
-                  <button
+                  <CPButton
                     type="button"
-                    className="cp-btn"
                     style={{ padding: "4px 8px", fontSize: "11px" }}
                     title="Fixar na aba Rolagens"
                     onClick={() => {
@@ -401,10 +399,10 @@ export default function SheetInventoryTab({
                     }}
                   >
                     ★
-                  </button>
-                  <button
+                  </CPButton>
+                  <CPButton
                     type="button"
-                    className="cp-btn cp-btn-orange"
+                    variant="orange"
                     style={{ padding: "4px 8px", fontSize: "11px" }}
                     title="Excluir Item"
                     onClick={() =>
@@ -415,7 +413,7 @@ export default function SheetInventoryTab({
                     }
                   >
                     ✕
-                  </button>
+                  </CPButton>
                 </>
               )}
             </div>

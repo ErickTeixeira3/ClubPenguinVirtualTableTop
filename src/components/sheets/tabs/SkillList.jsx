@@ -2,6 +2,7 @@ import { useState } from "react";
 import { RESERVED_FORMULA_KEYS, ROLL_KINDS } from "../../../domain/constants.js";
 import { normalizeSkillKey } from "../../../engines/compendium";
 import { buildSkillFormula } from "../../../engines/rolls";
+import CPButton from "../../ui/CPButton.jsx";
 
 const RESERVED_FORMULA_KEY_SET = new Set(RESERVED_FORMULA_KEYS);
 
@@ -115,9 +116,9 @@ export default function SkillList({
               </div>
 
               <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
-                <button
+                <CPButton
                   type="button"
-                  className="cp-btn cp-btn-epf"
+                  variant="epf"
                   style={{ padding: "3px 6px", fontSize: "10px", height: "24px" }}
                   onClick={() =>
                     onPing({
@@ -131,10 +132,10 @@ export default function SkillList({
                   title="Pingar no Chat"
                 >
                   💬 Pingar
-                </button>
-                <button
+                </CPButton>
+                <CPButton
                   type="button"
-                  className="cp-btn cp-btn-gold"
+                  variant="gold"
                   style={{ padding: "3px 8px", fontSize: "10px", height: "24px" }}
                   onClick={() =>
                     onTriggerRoll({
@@ -148,12 +149,11 @@ export default function SkillList({
                   }
                 >
                   🎲 Rolar
-                </button>
+                </CPButton>
                 {canEdit && (
                   <>
-                    <button
+                    <CPButton
                       type="button"
-                      className="cp-btn"
                       style={{ padding: "3px 6px", fontSize: "10px", height: "24px" }}
                       onClick={() =>
                         onPinToRollGroup({
@@ -170,7 +170,7 @@ export default function SkillList({
                       title="Fixar na Aba Rolagens"
                     >
                       ★
-                    </button>
+                    </CPButton>
                     <button
                       type="button"
                       onClick={() =>
@@ -258,13 +258,12 @@ export default function SkillList({
                 })
               }
             />
-            <button
+            <CPButton
               type="submit"
-              className="cp-btn"
               style={{ padding: "3px 8px", fontSize: "11px", height: "26px" }}
             >
               + Perícia
-            </button>
+            </CPButton>
           </div>
           {skillError && (
             <div role="alert" style={{ fontSize: "11px", fontWeight: 700, color: "#b91c1c" }}>

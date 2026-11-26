@@ -1,5 +1,6 @@
 import { TRIGGER_TYPE_OPTIONS as TRIGGER_TYPES } from "../sheetConstants";
 import { inferAbilityRollKind } from "../../../engines/rolls";
+import CPButton from "../../ui/CPButton.jsx";
 
 /**
  * Cartão individual de habilidade na aba Skills.
@@ -313,28 +314,28 @@ export default function AbilityCard({
 
       <div style={{ display: "flex", gap: "4px", marginTop: "4px", alignItems: "center", flexWrap: "wrap" }}>
         {ab.aoe?.type && ab.aoe.type !== "single" && (
-          <button
+          <CPButton
             type="button"
-            className="cp-btn cp-btn-green"
+            variant="green"
             style={{ padding: "3px 8px", fontSize: "10px", height: "24px" }}
             onClick={() => onDemarcateArea(ab)}
             title="Demarcar Área no Tabuleiro"
           >
             🎯 Demarcar Área
-          </button>
+          </CPButton>
         )}
-        <button
+        <CPButton
           type="button"
-          className="cp-btn cp-btn-epf"
+          variant="epf"
           style={{ padding: "3px 8px", fontSize: "10px", height: "24px" }}
           onClick={() => onPing(ab)}
           title="Pingar no Chat"
         >
           💬 Pingar
-        </button>
-        <button
+        </CPButton>
+        <CPButton
           type="button"
-          className="cp-btn cp-btn-gold"
+          variant="gold"
           style={{ flex: 1, padding: "3px 6px", fontSize: "10px", height: "24px" }}
           onClick={() =>
             onTriggerRoll({
@@ -357,21 +358,19 @@ export default function AbilityCard({
           }
         >
           🎲 Rolar
-        </button>
+        </CPButton>
         {canEdit && (
           <>
-            <button
+            <CPButton
               type="button"
-              className="cp-btn"
               style={{ padding: "3px 6px", fontSize: "10px", height: "24px" }}
               onClick={() => onStartEdit(ab)}
               title="Editar Habilidade"
             >
               ✎
-            </button>
-            <button
+            </CPButton>
+            <CPButton
               type="button"
-              className="cp-btn"
               style={{ padding: "3px 6px", fontSize: "10px", height: "24px" }}
               onClick={() =>
                 onPinToRollGroup({
@@ -399,16 +398,16 @@ export default function AbilityCard({
               title="Fixar na Aba Rolagens"
             >
               ★
-            </button>
-            <button
+            </CPButton>
+            <CPButton
               type="button"
-              className="cp-btn cp-btn-orange"
+              variant="orange"
               style={{ padding: "3px 6px", fontSize: "10px", height: "24px" }}
               onClick={() => onRequestDelete(ab)}
               title="Excluir"
             >
               ×
-            </button>
+            </CPButton>
           </>
         )}
       </div>

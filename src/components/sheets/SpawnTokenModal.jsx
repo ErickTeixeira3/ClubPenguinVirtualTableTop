@@ -9,7 +9,7 @@ export default function SpawnTokenModal({
   onClose
 }) {
   const [showName, setShowName] = useState(
-    (character?.token?.showName ?? character?.defaultToken?.showName) !== false
+    character?.token?.showName !== false
   );
   const [visibleToPlayers, setVisibleToPlayers] = useState(
     character?.type !== "npc" || isGM

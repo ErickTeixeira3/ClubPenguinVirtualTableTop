@@ -1,4 +1,5 @@
 import { getNoteTypeMeta } from "../journal/noteTypesUi";
+import CPButton from "../ui/CPButton.jsx";
 
 export default function SidebarJournalList({
   accessibleNotes = [],
@@ -15,23 +16,22 @@ export default function SidebarJournalList({
         minHeight: 0
       }}
     >
-      <button
+      <CPButton
         type="button"
-        className="cp-btn cp-btn-gold"
+        variant="gold"
         style={{ width: "100%" }}
         onClick={onOpenJournalWorkspace}
       >
         Abrir Diários & Teia ({accessibleNotes.length})
-      </button>
+      </CPButton>
 
-      <button
+      <CPButton
         type="button"
-        className="cp-btn"
         style={{ width: "100%" }}
         onClick={onOpenCompendium}
       >
         Abrir Livro do Mestre
-      </button>
+      </CPButton>
 
       <div
         style={{

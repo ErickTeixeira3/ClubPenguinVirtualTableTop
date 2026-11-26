@@ -36,9 +36,12 @@ vi.mock("../../../src/services/campaignService.js", () => ({
   resolveInitialCampaignId: () => "main-table",
   saveActiveCampaignId: vi.fn()
 }));
-vi.mock("../../../src/contexts/AuthContext.jsx", () => ({
-  AuthProvider: ({ children }) => children,
+vi.mock("../../../src/contexts/AuthContext.js", () => ({
   useAuth: () => state.auth
+}));
+vi.mock("../../../src/contexts/AuthProvider.jsx", () => ({
+  default: ({ children }) => children,
+  AuthProvider: ({ children }) => children
 }));
 vi.mock("../../../src/contexts/RuntimeConfigProvider.jsx", () => ({
   default: ({ children }) => children
@@ -47,16 +50,22 @@ vi.mock("../../../src/contexts/RuntimeConfigContext.js", () => ({
   useRuntimeConfig: () => state.runtime,
   useOptionalRuntimeConfig: () => state.runtime
 }));
-vi.mock("../../../src/contexts/CampaignContext.jsx", () => ({
-  CampaignProvider: ({ campaignId, children }) => {
+vi.mock("../../../src/contexts/CampaignContext.js", () => ({
+  useCampaign: () => state.campaign
+}));
+vi.mock("../../../src/contexts/CampaignProvider.jsx", () => {
+  const Provider = ({ campaignId, children }) => {
     useEffect(() => {
       state.mounts.push(campaignId);
       return () => state.unmounts.push(campaignId);
     }, [campaignId]);
     return children;
-  },
-  useCampaign: () => state.campaign
-}));
+  };
+  return {
+    default: Provider,
+    CampaignProvider: Provider
+  };
+});
 vi.mock("../../../src/contexts/MembersProvider.jsx", () => ({
   default: ({ children }) => children
 }));
@@ -97,13 +106,13 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("AppContent gates (Fase 3)", () => {
-  it("exibe LoginScreen sem usuário, VerifyEmailScreen sem verificação e AccessDenied quando não membro", () => {
+  it("exibe LoginScreen sem usuário, VerifyEmailScreen sem verificação e AccessDenied quando não membro", async () => {
     const { rerender } = render(<AppContent campaignId="camp1" onSwitchCampaign={vi.fn()} />);
-    expect(screen.getByText("LOGIN_SCREEN")).toBeTruthy();
+    expect(await screen.findByText("LOGIN_SCREEN")).toBeTruthy();
 
     state.auth.user = { uid: "u1", email: "u1@example.com", emailVerified: false };
     rerender(<AppContent campaignId="camp1" onSwitchCampaign={vi.fn()} />);
-    expect(screen.getByText("VERIFY_EMAIL_SCREEN")).toBeTruthy();
+    expect(await screen.findByText("VERIFY_EMAIL_SCREEN")).toBeTruthy();
 
     state.auth.user = { uid: "u1", email: "u1@example.com", emailVerified: true };
     state.campaign.membershipDenied = true;
@@ -144,7 +153,7 @@ describe("AppContent gates (Fase 3)", () => {
     state.runtime.updateRequired = true;
 
     const { rerender } = render(<AppContent campaignId="camp1" onSwitchCampaign={vi.fn()} />);
-    expect(screen.getByText("MAIN_APP")).toBeTruthy();
+    expect(await screen.findByText("MAIN_APP")).toBeTruthy();
     expect(screen.getByText("ATUALIZAÇÃO NECESSÁRIA")).toBeTruthy();
     expect(screen.getByText("v2.0.0 → v2.1.0")).toBeTruthy();
 
@@ -159,11 +168,11 @@ describe("AppContent gates (Fase 3)", () => {
     expect(state.mounts).toEqual(["camp1", "camp2"]);
   });
 
-  it("roteia para StandaloneSheetApp quando standaloneSheetId está presente", () => {
+  it("roteia para StandaloneSheetApp quando standaloneSheetId está presente", async () => {
     state.auth.user = { uid: "u1", email: "u1@example.com", emailVerified: true };
 
     render(<AppContent campaignId="camp1" onSwitchCampaign={vi.fn()} standaloneSheetId="char_42" />);
-    expect(screen.getByText("STANDALONE_SHEET_APP")).toBeTruthy();
+    expect(await screen.findByText("STANDALONE_SHEET_APP")).toBeTruthy();
     expect(screen.queryByText("MAIN_APP")).toBeNull();
   });
 });

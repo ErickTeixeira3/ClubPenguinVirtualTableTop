@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
-import { useAuth } from "../../contexts/AuthContext.jsx";
-import { useCampaign } from "../../contexts/CampaignContext.jsx";
+import { useAuth } from "../../contexts/AuthContext.js";
+import { useCampaign } from "../../contexts/CampaignContext.js";
 import { useMembers } from "../../contexts/MembersContext.js";
 import { useAvatarCompression } from "../../hooks/useAvatarCompression.js";
 import { useMediaUrl } from "../../hooks/useMediaUrl.js";

@@ -1,11 +1,12 @@
-import { useCallback, useMemo } from "react";
-import { useAuth } from "../../contexts/AuthContext.jsx";
-import { useCampaign } from "../../contexts/CampaignContext.jsx";
+import { Suspense, lazy, useCallback, useMemo } from "react";
+import { useAuth } from "../../contexts/AuthContext.js";
+import { useCampaign } from "../../contexts/CampaignContext.js";
 import { useCombatActions } from "../../contexts/CombatActionsContext.js";
 import { usePresence } from "../../contexts/PresenceContext.js";
 import { isUserResponsibleForSavingThrow } from "../../domain/permissions.js";
 import CombatModals from "./CombatModals.jsx";
-import SavingThrowModal from "./SavingThrowModal.jsx";
+
+const SavingThrowModal = lazy(() => import("./SavingThrowModal.jsx"));
 
 export default function SavingThrowCoordinator({
   messages = [],
@@ -122,21 +123,27 @@ export default function SavingThrowCoordinator({
         ? "A ficha responsável por esta resistência não está disponível."
         : null;
 
+    if (!activeSavingThrowReq) {
+      return null;
+    }
+
     return (
-      <SavingThrowModal
-        key={activeSavingThrowReq?.id || "save-closed"}
-        open={Boolean(activeSavingThrowReq)}
-        onClose={() => {
-          if (activeSavingThrowReq?.id) {
-            handleDismissSavingThrow(activeSavingThrowReq.id);
-          }
-          setManualSavingThrowReq(null);
-        }}
-        savingThrowRequest={activeSavingThrowReq}
-        defenderCharacter={defenderCharacter}
-        characterResolutionError={savingThrowResolutionError}
-        onExecuteSavingThrow={handleExecuteSave}
-      />
+      <Suspense fallback={null}>
+        <SavingThrowModal
+          key={activeSavingThrowReq.id || "save-open"}
+          open={true}
+          onClose={() => {
+            if (activeSavingThrowReq.id) {
+              handleDismissSavingThrow(activeSavingThrowReq.id);
+            }
+            setManualSavingThrowReq(null);
+          }}
+          savingThrowRequest={activeSavingThrowReq}
+          defenderCharacter={defenderCharacter}
+          characterResolutionError={savingThrowResolutionError}
+          onExecuteSavingThrow={handleExecuteSave}
+        />
+      </Suspense>
     );
   }
 

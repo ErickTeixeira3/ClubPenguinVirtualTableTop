@@ -295,7 +295,7 @@ describe("desconto pelo cliente do Mestre real (CombatActionsProvider/TurnPolicy
   const DRAG = "src/components/canvas/useTokenDrag.js";
 
   it("o código do desconto continua o mesmo (via TurnPolicy + state/turn na Fase 11)", () => {
-    expect(sourceContains("src/contexts/CampaignContext.jsx", "const isGM = isRealGM && !viewAsPlayer;")).toBe(true);
+    expect(sourceContains("src/contexts/CampaignProvider.jsx", "const isGM = isRealGM && !viewAsPlayer;")).toBe(true);
     expect(
       sourceContains(
         ACTIONS,

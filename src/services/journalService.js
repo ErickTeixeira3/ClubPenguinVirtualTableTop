@@ -10,7 +10,6 @@ import {
 } from "firebase/firestore";
 import { computeAudience } from "../domain/audience.js";
 import {
-  FOLDER_DOMAINS,
   ID_PREFIXES,
   NOTE_SCOPES,
   NOTE_TYPES
@@ -33,10 +32,6 @@ import { normalizeAliasText } from "../engines/journal/index.js";
 import { db } from "../infra/firebase.js";
 import { noteDocPath, notesCollectionPath } from "../infra/firestorePaths.js";
 import { createId } from "../infra/ids.js";
-import {
-  createFolder as createUnifiedFolder,
-  deleteFolder as deleteUnifiedFolder
-} from "./folderService.js";
 import { grantMediaAudience, uploadCompressedMedia } from "./mediaService.js";
 import { assertClientUpToDate } from "./runtimeConfigService.js";
 import { subscribeVisibleCollection } from "./visibilityService.js";
@@ -231,12 +226,7 @@ function buildResolvedImagePayload({
   if (!validation.ok) {
     throw validation.errors[0];
   }
-  const currentImg = normalizeImageRef(
-    existingNote?.image ??
-      (existingNote?.imageMediaId
-        ? { mediaId: existingNote.imageMediaId, url: null }
-        : null)
-  );
+  const currentImg = normalizeImageRef(existingNote?.image ?? null);
   if (
     currentImg.mediaId === normalized.mediaId &&
     currentImg.url === normalized.url
@@ -278,10 +268,6 @@ export function canUserEditJournalNote(note, { user, isGM }) {
   return canEditResource(note, { uid: user?.uid, isGM: Boolean(isGM) });
 }
 
-export function canUserEditJournalFolder(folder, { user, isGM }) {
-  return canEditResource(folder, { uid: user?.uid, isGM: Boolean(isGM) });
-}
-
 /**
  * Fase 3.1 (D-3 / V-22): excluir (Soft Delete) é exclusivo do dono ou do Mestre.
  * `editableBy` (inclusive `["ALL"]` das pastas do Grupo) concede edição, nunca exclusão.
@@ -291,14 +277,6 @@ export function canUserDeleteJournalNote(note, { user, isGM }) {
     uid: user?.uid,
     isGM: Boolean(isGM),
     entityType: "note"
-  });
-}
-
-export function canUserDeleteJournalFolder(folder, { user, isGM }) {
-  return canDeleteResource(folder, {
-    uid: user?.uid,
-    isGM: Boolean(isGM),
-    entityType: "folder"
   });
 }
 
@@ -329,7 +307,7 @@ export function subscribeNotes({
       const list = [];
       for (const d of snapshot.docs) {
         const raw = d.data() || {};
-        if (raw.isDeleted || raw.isFolder || raw.migratedToFoldersCollection) {
+        if (raw.isDeleted) {
           continue;
         }
         list.push(
@@ -370,7 +348,6 @@ export async function createJournalNote({
   relatedNoteIds = [],
   ignoredAliases = [],
   linkedCharacterId = null,
-  linkedCharacterSheetId = null,
   image = null,
   file = null,
   targetAliasAdditions = null
@@ -452,7 +429,7 @@ export async function createJournalNote({
       ignoredAliases: cleanStringList(ignoredAliases),
       sections: normalizeSectionsPayload(sections, content),
       relatedNoteIds: cleanStringList(relatedNoteIds).filter((id) => id !== noteId),
-      linkedCharacterId: trimString(linkedCharacterId ?? linkedCharacterSheetId) || null,
+      linkedCharacterId: trimString(linkedCharacterId) || null,
       image: resolvedImage,
       graphPosition: { x: null, y: null, pinned: false },
       clonedFromNoteId: null,
@@ -522,12 +499,6 @@ export async function updateJournalNote({
     sanitizedUpdates[key] = val;
   }
 
-  if (
-    updates?.linkedCharacterSheetId !== undefined &&
-    sanitizedUpdates.linkedCharacterId === undefined
-  ) {
-    sanitizedUpdates.linkedCharacterId = updates.linkedCharacterSheetId;
-  }
   if (sanitizedUpdates.linkedCharacterId !== undefined) {
     sanitizedUpdates.linkedCharacterId = trimString(sanitizedUpdates.linkedCharacterId) || null;
   }
@@ -673,7 +644,6 @@ export async function updateJournalNote({
     const refMediaId =
       sanitizedUpdates.image?.mediaId ??
       existingNote.image?.mediaId ??
-      existingNote.imageMediaId ??
       null;
     if (
       refMediaId &&
@@ -887,10 +857,7 @@ export async function cloneJournalNoteToTarget({
     currentUserId: user.uid
   });
 
-  const sourceImage = normalizeImageRef(
-    sourceNote.image ??
-      (sourceNote.imageMediaId ? { mediaId: sourceNote.imageMediaId, url: null } : null)
-  );
+  const sourceImage = normalizeImageRef(sourceNote.image ?? null);
   if (sourceImage.mediaId) {
     await grantNoteMediaIfNeeded({
       firestoreDb,
@@ -923,9 +890,7 @@ export async function cloneJournalNoteToTarget({
       relatedNoteIds: cleanStringList(sourceNote.relatedNoteIds).filter(
         (id) => id !== noteId
       ),
-      linkedCharacterId:
-        trimString(sourceNote.linkedCharacterId ?? sourceNote.linkedCharacterSheetId) ||
-        null,
+      linkedCharacterId: trimString(sourceNote.linkedCharacterId) || null,
       image: sourceImage,
       graphPosition: {
         x: null,
@@ -986,7 +951,7 @@ export async function shareJournalNoteWithTarget({
     gmId: campaign?.gmId || null
   });
 
-  const sharedMediaId = note.image?.mediaId || note.imageMediaId || null;
+  const sharedMediaId = note.image?.mediaId || null;
   if (sharedMediaId) {
     await grantNoteMediaIfNeeded({
       firestoreDb,
@@ -1089,57 +1054,5 @@ export async function softDeleteJournalNote({
     deletedBy: user.uid,
     rev: nextRev,
     updatedAt: serverTimestamp()
-  });
-}
-
-export async function createJournalFolder({
-  campaignId,
-  campaign = null,
-  user,
-  isGM = false,
-  name,
-  noteType,
-  scope = NOTE_SCOPES.PARTY,
-  ownerId = null,
-  parentId = null,
-  existingFolders = []
-}) {
-  if (!user || !campaignId || !name?.trim() || !noteType) return null;
-  const created = await createUnifiedFolder({
-    campaignId,
-    user,
-    isGM,
-    gmId: campaign?.gmId || null,
-    domain: FOLDER_DOMAINS.JOURNAL,
-    name,
-    parentId: parentId || null,
-    ownerId,
-    scope,
-    noteType,
-    existingFolders
-  });
-  return { folderId: created.id, newFolder: created };
-}
-
-export async function softDeleteJournalFolder({
-  campaignId,
-  user,
-  isGM = false,
-  folderId,
-  rawFolders = [],
-  rawNotes = [],
-  options = { mode: "moveToParent" }
-}) {
-  if (!user || !campaignId || !folderId) return null;
-  const mode =
-    options?.mode || (options?.deleteContents ? "deleteAll" : "moveToParent");
-  return deleteUnifiedFolder({
-    campaignId,
-    user,
-    isGM,
-    folderId,
-    mode,
-    folders: rawFolders,
-    items: rawNotes
   });
 }

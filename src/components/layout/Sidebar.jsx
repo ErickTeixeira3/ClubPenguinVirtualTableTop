@@ -1,6 +1,7 @@
 import ChatSidebarPanel from "../chat/ChatSidebarPanel";
 import CharactersSidebarList from "../sheets/CharactersSidebarList";
 import SidebarJournalList from "./SidebarJournalList";
+import CPButton from "../ui/CPButton.jsx";
 
 export default function Sidebar({
   sidebarOpen,
@@ -15,9 +16,9 @@ export default function Sidebar({
 }) {
   return (
     <>
-      <button
+      <CPButton
         type="button"
-        className="cp-btn cp-btn-gold"
+        variant="gold"
         onClick={onToggleSidebar}
         style={{
           position: "absolute",
@@ -30,7 +31,7 @@ export default function Sidebar({
         }}
       >
         {sidebarOpen ? "▶" : "◀"}
-      </button>
+      </CPButton>
 
       <aside className={`vtt-sidebar ${sidebarOpen ? "" : "collapsed"}`}>
         <div className="vtt-sidebar-tabs">

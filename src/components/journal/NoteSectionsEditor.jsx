@@ -1,3 +1,4 @@
+import CPButton from "../ui/CPButton.jsx";
 export default function NoteSectionsEditor({
   sections = [],
   canEdit = false,
@@ -64,9 +65,8 @@ export default function NoteSectionsEditor({
                   gap: "4px"
                 }}
               >
-                <button
+                <CPButton
                   type="button"
-                  className="cp-btn"
                   style={{
                     padding: "2px 6px",
                     fontSize: "10px",
@@ -81,11 +81,10 @@ export default function NoteSectionsEditor({
                   title="Mover para cima"
                 >
                   ▲
-                </button>
+                </CPButton>
 
-                <button
+                <CPButton
                   type="button"
-                  className="cp-btn"
                   style={{
                     padding: "2px 6px",
                     fontSize: "10px",
@@ -101,12 +100,12 @@ export default function NoteSectionsEditor({
                   title="Mover para baixo"
                 >
                   ▼
-                </button>
+                </CPButton>
 
                 {sections.length > 1 && (
-                  <button
+                  <CPButton
                     type="button"
-                    className="cp-btn cp-btn-orange"
+                    variant="orange"
                     style={{
                       padding: "2px 6px",
                       fontSize: "10px",
@@ -118,7 +117,7 @@ export default function NoteSectionsEditor({
                     title="Remover este bloco"
                   >
                     ✕
-                  </button>
+                  </CPButton>
                 )}
               </div>
             )}
@@ -143,9 +142,9 @@ export default function NoteSectionsEditor({
       ))}
 
       {canEdit && (
-        <button
+        <CPButton
           type="button"
-          className="cp-btn cp-btn-epf"
+          variant="epf"
           style={{
             padding: "4px 10px",
             fontSize: "11px",
@@ -158,7 +157,7 @@ export default function NoteSectionsEditor({
           onClick={onAddSection}
         >
           + Adicionar Bloco
-        </button>
+        </CPButton>
       )}
     </div>
   );

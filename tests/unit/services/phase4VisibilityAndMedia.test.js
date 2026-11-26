@@ -270,7 +270,7 @@ describe("Fase 4 — journalService simetria e media grant", () => {
       scope: "player",
       visibleTo: ["player1"],
       editableBy: ["player1"],
-      imageMediaId: "med_note"
+      image: { mediaId: "med_note", url: null }
     };
 
     // Share para party -> expande mídia primeiro, depois promove scope/visibleTo/editableBy

@@ -56,7 +56,7 @@ export function useCharacters() {
   const loaded = Boolean(sessionKey && loadedSessionKey === sessionKey);
 
   const rawCharacters = useMemo(
-    () => rawItems.filter((i) => !i.isFolder && !i.isDeleted),
+    () => rawItems.filter((i) => !i.isDeleted),
     [rawItems]
   );
 

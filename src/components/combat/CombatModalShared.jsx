@@ -1,7 +1,8 @@
 import React from "react";
 import { renderCpFlashIcon } from "../sheets/CpFlashIcons";
 import WindowModal from "../ui/WindowModal";
-import { Z_LAYERS } from "../../constants/zLayers";
+import { Z_LAYERS } from "../ui/zLayers.js";
+import CPButton from "../ui/CPButton.jsx";
 
 function formatCombatEntryCost(entry) {
   if (!entry) return "";
@@ -14,7 +15,7 @@ function formatCombatEntryCost(entry) {
       .join("/");
   }
   if (entry.consumeOnUse) {
-    const qty = entry.qty ?? entry.quantity ?? 1;
+    const qty = entry.qty ?? 1;
     return `1 un. (${qty})`;
   }
   return "";
@@ -31,9 +32,9 @@ export function CombatResolutionErrorModal({ onClose, message }) {
       <div style={{ color: "#b91c1c", fontWeight: 800 }} role="alert">
         {message}
       </div>
-      <button type="button" className="cp-btn" onClick={onClose}>
+      <CPButton type="button" onClick={onClose}>
         Fechar
-      </button>
+      </CPButton>
     </WindowModal>
   );
 }
@@ -109,14 +110,14 @@ export function CombatModalHeader({
         </div>
       </div>
 
-      <button
+      <CPButton
         type="button"
-        className="cp-btn cp-btn-orange"
+        variant="orange"
         style={{ padding: "4px 10px", fontSize: "12px" }}
         onClick={onClose}
       >
         ✕
-      </button>
+      </CPButton>
     </div>
   );
 }

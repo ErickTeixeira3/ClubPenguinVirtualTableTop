@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { Z_LAYERS } from "../../constants/zLayers";
+import { Z_LAYERS } from "../ui/zLayers.js";
 import { useOptionalRuntimeConfig } from "../../contexts/RuntimeConfigContext.js";
 import { NOTE_SCOPES, NOTE_TYPES } from "../../domain/constants.js";
 import {
@@ -11,6 +10,7 @@ import {
 import { getFolderDisplayPath } from "../../engines/folders/index.js";
 import { useNotifications } from "../../hooks/useNotifications";
 import ConfirmDialog from "../ui/ConfirmDialog";
+import WindowModal from "../ui/WindowModal";
 import LinkCardDialog from "./LinkCardDialog";
 import NoteCloneSelect from "./NoteCloneSelect";
 import NoteInteractiveView from "./NoteInteractiveView";
@@ -18,6 +18,7 @@ import NoteMetaFields from "./NoteMetaFields";
 import NoteSectionsEditor from "./NoteSectionsEditor";
 import NoteSharePanel from "./NoteSharePanel";
 import { applyPendingAliasesToNotes, useNoteDraft } from "./useNoteDraft";
+import CPButton from "../ui/CPButton.jsx";
 
 function NoteEditorModalContent({
   note = null,
@@ -275,33 +276,24 @@ function NoteEditorModalContent({
     }
   };
 
-  const linkedCharacterId =
-    note?.linkedCharacterId ?? note?.linkedCharacterSheetId ?? null;
+  const linkedCharacterId = note?.linkedCharacterId ?? null;
 
-  return createPortal(
-    <div
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "rgba(0, 15, 35, 0.76)",
+  return (
+    <WindowModal
+      variant="cp"
+      portal={true}
+      closeOnOverlayClick={false}
+      zIndex={Z_LAYERS.modalNoteEditor}
+      maxWidth="1080px"
+      overlayStyle={{ background: "rgba(0, 15, 35, 0.76)" }}
+      panelStyle={{
+        width: "min(1080px, 94vw)",
+        height: "calc(100vh - 80px)",
+        maxHeight: "calc(100vh - 80px)",
         display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        zIndex: Z_LAYERS.modalNoteEditor,
-        padding: "16px"
+        flexDirection: "column"
       }}
     >
-      <div
-        className="cp-window"
-        style={{
-          width: "min(1080px, 94vw)",
-          maxWidth: "1080px",
-          height: "calc(100vh - 80px)",
-          maxHeight: "calc(100vh - 80px)",
-          display: "flex",
-          flexDirection: "column"
-        }}
-      >
         <div
           style={{
             display: "flex",
@@ -319,9 +311,9 @@ function NoteEditorModalContent({
               : "NOVO CARD DO DIÁRIO"}
           </h2>
 
-          <button
+          <CPButton
             type="button"
-            className="cp-btn cp-btn-orange"
+            variant="orange"
             style={{
               padding: "3px 10px",
               fontSize: "12px",
@@ -332,7 +324,7 @@ function NoteEditorModalContent({
             onClick={onClose}
           >
             ✕
-          </button>
+          </CPButton>
         </div>
 
         <form
@@ -380,9 +372,9 @@ function NoteEditorModalContent({
           >
             <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
               {canEdit && Boolean(selectedText && selectedText.trim().length >= 2) && (
-                <button
+                <CPButton
                   type="button"
-                  className="cp-btn cp-btn-gold"
+                  variant="gold"
                   style={{
                     padding: "3px 8px",
                     fontSize: "11px",
@@ -394,13 +386,13 @@ function NoteEditorModalContent({
                   onClick={handleOpenLinkingModal}
                 >
                   📎 Vincular card (&quot;{selectedText.slice(0, 16)}...&quot;)
-                </button>
+                </CPButton>
               )}
 
               {isEditing && linkedCharacterId && onOpenCharacterSheet && (
-                <button
+                <CPButton
                   type="button"
-                  className="cp-btn cp-btn-gold"
+                  variant="gold"
                   style={{
                     padding: "3px 8px",
                     fontSize: "11px",
@@ -412,14 +404,14 @@ function NoteEditorModalContent({
                   onClick={() => onOpenCharacterSheet(linkedCharacterId)}
                 >
                   🐧 Abrir Ficha
-                </button>
+                </CPButton>
               )}
 
               {isEditing && (
                 <>
-                  <button
+                  <CPButton
                     type="button"
-                    className={`cp-btn ${showSharePanel ? "cp-btn-gold" : "cp-btn-epf"}`}
+                    variant={showSharePanel ? "gold" : "epf"}
                     style={{
                       padding: "3px 8px",
                       fontSize: "11px",
@@ -432,7 +424,7 @@ function NoteEditorModalContent({
                     onClick={() => setShowSharePanel((prev) => !prev)}
                   >
                     👁️ Acesso{sharedCount > 0 ? ` (${sharedCount})` : ""}
-                  </button>
+                  </CPButton>
 
                   <NoteCloneSelect
                     note={note}
@@ -446,9 +438,9 @@ function NoteEditorModalContent({
             </div>
 
             <div style={{ display: "flex", gap: "4px" }}>
-              <button
+              <CPButton
                 type="button"
-                className={`cp-btn ${editorMode === "interactive" ? "cp-btn-gold" : ""}`}
+                variant={editorMode === "interactive" ? "gold" : "default"}
                 style={{
                   padding: "3px 8px",
                   fontSize: "11px",
@@ -459,11 +451,11 @@ function NoteEditorModalContent({
                 onClick={() => setEditorMode("interactive")}
               >
                 Visualizar
-              </button>
+              </CPButton>
               {canEdit && (
-                <button
+                <CPButton
                   type="button"
-                  className={`cp-btn ${editorMode === "edit" ? "cp-btn-gold" : ""}`}
+                  variant={editorMode === "edit" ? "gold" : "default"}
                   style={{
                     padding: "3px 8px",
                     fontSize: "11px",
@@ -474,7 +466,7 @@ function NoteEditorModalContent({
                   onClick={() => setEditorMode("edit")}
                 >
                   Editar
-                </button>
+                </CPButton>
               )}
             </div>
           </div>
@@ -556,9 +548,9 @@ function NoteEditorModalContent({
             }}
           >
             {canDelete ? (
-              <button
+              <CPButton
                 type="button"
-                className="cp-btn cp-btn-orange"
+                variant="orange"
                 style={{
                   padding: "4px 14px",
                   fontSize: "12px",
@@ -570,15 +562,14 @@ function NoteEditorModalContent({
                 onClick={() => setConfirmDeleteOpen(true)}
               >
                 Excluir
-              </button>
+              </CPButton>
             ) : (
               <span />
             )}
 
             <div style={{ display: "flex", gap: "8px" }}>
-              <button
+              <CPButton
                 type="button"
-                className="cp-btn"
                 style={{
                   padding: "4px 14px",
                   fontSize: "12px",
@@ -590,11 +581,11 @@ function NoteEditorModalContent({
                 onClick={onClose}
               >
                 {canEdit ? "Cancelar" : "Fechar"}
-              </button>
+              </CPButton>
               {canEdit && (
-                <button
+                <CPButton
                   type="submit"
-                  className="cp-btn cp-btn-gold"
+                  variant="gold"
                   style={{
                     padding: "4px 14px",
                     fontSize: "12px",
@@ -606,7 +597,7 @@ function NoteEditorModalContent({
                   disabled={saving}
                 >
                   {saving ? "Salvando..." : "Salvar Card"}
-                </button>
+                </CPButton>
               )}
             </div>
           </div>
@@ -670,9 +661,7 @@ function NoteEditorModalContent({
             onCancel={() => setPendingNavigationNote(null)}
           />
         )}
-      </div>
-    </div>,
-    document.body
+    </WindowModal>
   );
 }
 

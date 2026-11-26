@@ -12,8 +12,8 @@ import {
   spawnCharacterTokenToScene,
   syncTokenUpdatesToCharacter
 } from "../services/combatService.js";
-import { useAuth } from "./AuthContext.jsx";
-import { useCampaign } from "./CampaignContext.jsx";
+import { useAuth } from "./AuthContext.js";
+import { useCampaign } from "./CampaignContext.js";
 import { CombatActionsContext } from "./CombatActionsContext.js";
 import { useMembers } from "./MembersContext.js";
 import { useTargetSelection } from "./TargetSelectionContext.js";

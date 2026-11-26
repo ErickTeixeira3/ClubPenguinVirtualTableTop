@@ -57,8 +57,7 @@ export function createInitialNoteDraftState(note = null) {
     title: typeof note?.title === "string" ? note.title : "",
     noteType: note?.noteType || NOTE_TYPES.LORE,
     folderId: typeof note?.folderId === "string" ? note.folderId : "",
-    linkedCharacterId:
-      note?.linkedCharacterId ?? note?.linkedCharacterSheetId ?? "",
+    linkedCharacterId: note?.linkedCharacterId ?? "",
     aliasesText: Array.isArray(note?.aliases) ? note.aliases.join(", ") : "",
     sectionsOrder: normalizeSectionsForDraft(note?.sections),
     relatedNoteIds: Array.isArray(note?.relatedNoteIds)

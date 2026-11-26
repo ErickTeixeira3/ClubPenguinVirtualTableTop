@@ -10,6 +10,7 @@ import {
   NOTE_TYPES,
   TOKEN_KINDS
 } from "../../../src/domain/constants.js";
+import { validateCampaign } from "../../../src/domain/models/campaign.js";
 import { validateCharacter } from "../../../src/domain/models/character.js";
 import {
   LEGACY_COMPENDIUM_KEYS,
@@ -27,6 +28,9 @@ import {
   LEGACY_FOLDER_KEYS,
   validateFolder
 } from "../../../src/domain/models/folder.js";
+import { validateInvite } from "../../../src/domain/models/invite.js";
+import { validateMedia } from "../../../src/domain/models/media.js";
+import { validateMember } from "../../../src/domain/models/member.js";
 import {
   LEGACY_NOTE_KEYS,
   validateNote
@@ -60,6 +64,38 @@ const LEGACY_CHAR_TOP_FIELDS = [
   "isFolder",
   "migratedToFoldersCollection"
 ];
+
+export const LEGACY_CHAR_ABILITY_FIELDS = Object.freeze([
+  "rangeType",
+  "rangeMeters",
+  "distanceMeters",
+  "aoeType",
+  "aoeRadiusMeters",
+  "aoeConeAngleDeg",
+  "coneAngleDeg",
+  "costResource",
+  "costAmount",
+  "saveEnabled",
+  "saveDc",
+  "saveAttr",
+  "saveAttribute",
+  "saveEffect"
+]);
+
+export const LEGACY_CHAR_INVENTORY_FIELDS = Object.freeze([
+  "quantity",
+  "saveEnabled",
+  "saveDc",
+  "saveAttr",
+  "saveAttribute",
+  "saveEffect"
+]);
+
+export const LEGACY_CHAR_SKILL_FIELDS = Object.freeze([
+  "attr",
+  "attribute",
+  "formula"
+]);
 
 const LEGACY_FOLDER_TOP_FIELDS = ["id", ...LEGACY_FOLDER_KEYS];
 const LEGACY_COMPENDIUM_TOP_FIELDS = LEGACY_COMPENDIUM_KEYS;
@@ -137,6 +173,60 @@ const characterV2Validator = {
             path: docPath,
             code: `LEGACY_FIELD_${legacyField}`
           });
+        }
+      }
+
+      if (isPlainRecord(rawDoc.abilities)) {
+        for (const [abId, ab] of Object.entries(rawDoc.abilities)) {
+          if (!isPlainRecord(ab)) continue;
+          for (const legacyKey of LEGACY_CHAR_ABILITY_FIELDS) {
+            if (Object.hasOwn(ab, legacyKey)) {
+              violations.push({
+                path: `${docPath}.abilities.${abId}`,
+                code: `LEGACY_ABILITY_FIELD_${legacyKey}`
+              });
+            }
+          }
+          if (isPlainRecord(ab.savingThrow) && Object.hasOwn(ab.savingThrow, "attribute")) {
+            violations.push({
+              path: `${docPath}.abilities.${abId}.savingThrow`,
+              code: "LEGACY_SAVING_THROW_FIELD_attribute"
+            });
+          }
+        }
+      }
+
+      if (isPlainRecord(rawDoc.inventory)) {
+        for (const [itemId, item] of Object.entries(rawDoc.inventory)) {
+          if (!isPlainRecord(item)) continue;
+          for (const legacyKey of LEGACY_CHAR_INVENTORY_FIELDS) {
+            if (Object.hasOwn(item, legacyKey)) {
+              violations.push({
+                path: `${docPath}.inventory.${itemId}`,
+                code: `LEGACY_INVENTORY_FIELD_${legacyKey}`
+              });
+            }
+          }
+          if (isPlainRecord(item.savingThrow) && Object.hasOwn(item.savingThrow, "attribute")) {
+            violations.push({
+              path: `${docPath}.inventory.${itemId}.savingThrow`,
+              code: "LEGACY_SAVING_THROW_FIELD_attribute"
+            });
+          }
+        }
+      }
+
+      if (isPlainRecord(rawDoc.skills)) {
+        for (const [skillKey, skill] of Object.entries(rawDoc.skills)) {
+          if (!isPlainRecord(skill)) continue;
+          for (const legacyKey of LEGACY_CHAR_SKILL_FIELDS) {
+            if (Object.hasOwn(skill, legacyKey)) {
+              violations.push({
+                path: `${docPath}.skills.${skillKey}`,
+                code: `LEGACY_SKILL_FIELD_${legacyKey}`
+              });
+            }
+          }
         }
       }
 
@@ -1019,7 +1109,163 @@ const sceneV2Validator = {
   }
 };
 
+const LEGACY_CAMPAIGN_TOP_FIELDS = [
+  "players",
+  "authorizedUsers",
+  "authorizedEmails",
+  "gmEmail"
+];
+
+const LEGACY_MEMBER_TOP_FIELDS = [
+  "avatarMediaId",
+  "avatarRemoved",
+  "photoURL",
+  "role",
+  "email",
+  "lastSeen"
+];
+
+export const LEGACY_INVITE_TOP_FIELDS = Object.freeze(["role"]);
+
+const LEGACY_MEDIA_TOP_FIELDS = [
+  "sizeBytes",
+  "isDeleted",
+  "deletedAt",
+  "deletedBy",
+  "updatedAt",
+  "isChunked",
+  "chunkCount",
+  "chunks"
+];
+
+const campaignIdentityMediaV2Validator = {
+  id: "campaign-identity-media-v2",
+  check({ documents }) {
+    const violations = [];
+    for (const [docPath, rawDoc] of Object.entries(documents || {})) {
+      if (!rawDoc || typeof rawDoc !== "object") continue;
+
+      const chunkMatch = /^campaigns\/([^/]+)\/media\/([^/]+)\/chunks\/([^/]+)$/.exec(docPath);
+      if (chunkMatch) {
+        violations.push({ path: docPath, code: "LEGACY_MEDIA_CHUNK_DOC" });
+        continue;
+      }
+
+      const campMatch = /^campaigns\/([^/]+)$/.exec(docPath);
+      if (campMatch) {
+        const campaignId = campMatch[1];
+        for (const legacyField of LEGACY_CAMPAIGN_TOP_FIELDS) {
+          if (Object.hasOwn(rawDoc, legacyField)) {
+            violations.push({ path: docPath, code: `LEGACY_FIELD_${legacyField}` });
+          }
+        }
+        const decoded = decodeSnapshotValue(rawDoc);
+        // Validação estrutural completa de campanha quando já possui schemaVersion >= 2 (pós-M001).
+        // Campos legados já são reportados com código `LEGACY_FIELD_*` acima (e `combatState` é
+        // validado por `turn-state-v2` após M009).
+        if (typeof decoded.schemaVersion === "number" && decoded.schemaVersion >= 2) {
+          const stripped = { ...decoded };
+          for (const key of [...LEGACY_CAMPAIGN_TOP_FIELDS, "combatState"]) {
+            delete stripped[key];
+          }
+          const res = validateCampaign({
+            id: campaignId,
+            campaignId: stripped.campaignId ?? campaignId,
+            ...stripped
+          });
+          if (!res.ok) {
+            for (const err of res.errors) {
+              violations.push({ path: docPath, code: err.code || "INVALID_CAMPAIGN_V2" });
+            }
+          }
+        }
+        continue;
+      }
+
+      const memberMatch = /^campaigns\/([^/]+)\/members\/([^/]+)$/.exec(docPath);
+      if (memberMatch) {
+        const [, campaignId, uid] = memberMatch;
+        for (const legacyField of LEGACY_MEMBER_TOP_FIELDS) {
+          if (Object.hasOwn(rawDoc, legacyField)) {
+            violations.push({ path: docPath, code: `LEGACY_FIELD_${legacyField}` });
+          }
+        }
+        const decoded = decodeSnapshotValue(rawDoc);
+        const stripped = { ...decoded };
+        for (const key of LEGACY_MEMBER_TOP_FIELDS) {
+          delete stripped[key];
+        }
+        const res = validateMember({
+          id: uid,
+          uid: stripped.uid ?? uid,
+          campaignId: stripped.campaignId ?? campaignId,
+          ...stripped
+        });
+        if (!res.ok) {
+          for (const err of res.errors) {
+            violations.push({ path: docPath, code: err.code || "INVALID_MEMBER_V2" });
+          }
+        }
+        continue;
+      }
+
+      const inviteMatch = /^campaigns\/([^/]+)\/invites\/([^/]+)$/.exec(docPath);
+      if (inviteMatch) {
+        const [, campaignId, emailLower] = inviteMatch;
+        for (const legacyField of LEGACY_INVITE_TOP_FIELDS) {
+          if (Object.hasOwn(rawDoc, legacyField)) {
+            violations.push({ path: docPath, code: `LEGACY_FIELD_${legacyField}` });
+          }
+        }
+        const decoded = decodeSnapshotValue(rawDoc);
+        const stripped = { ...decoded };
+        for (const key of LEGACY_INVITE_TOP_FIELDS) {
+          delete stripped[key];
+        }
+        const res = validateInvite({
+          id: emailLower,
+          campaignId: stripped.campaignId ?? campaignId,
+          ...stripped
+        });
+        if (!res.ok) {
+          for (const err of res.errors) {
+            violations.push({ path: docPath, code: err.code || "INVALID_INVITE_V2" });
+          }
+        }
+        continue;
+      }
+
+      const mediaMatch = /^campaigns\/([^/]+)\/media\/([^/]+)$/.exec(docPath);
+      if (mediaMatch) {
+        const [, campaignId, mediaId] = mediaMatch;
+        for (const legacyField of LEGACY_MEDIA_TOP_FIELDS) {
+          if (Object.hasOwn(rawDoc, legacyField)) {
+            violations.push({ path: docPath, code: `LEGACY_FIELD_${legacyField}` });
+          }
+        }
+        const decoded = decodeSnapshotValue(rawDoc);
+        const stripped = { ...decoded };
+        for (const key of LEGACY_MEDIA_TOP_FIELDS) {
+          delete stripped[key];
+        }
+        const res = validateMedia({
+          id: mediaId,
+          campaignId: stripped.campaignId ?? campaignId,
+          ...stripped
+        });
+        if (!res.ok) {
+          for (const err of res.errors) {
+            violations.push({ path: docPath, code: err.code || "INVALID_MEDIA_V2" });
+          }
+        }
+      }
+    }
+    return violations;
+  }
+};
+
 export const AUDIT_VALIDATORS = [
+  campaignIdentityMediaV2Validator,
   characterV2Validator,
   compendiumEntryV2Validator,
   folderV2Validator,
