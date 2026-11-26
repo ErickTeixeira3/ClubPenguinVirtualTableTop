@@ -2917,11 +2917,11 @@ Nenhuma dependência existente mudou de versão no lockfile (conferido pacote a 
 
 ---
 
-## Fase 14 — Ensaio geral (emulador) e preparação para cutover (2026-11-26)
+## Fase 14 — Ensaio geral (emulador) e cutover em produção (2026-11-26)
 
 ### Instruções do usuário e limites aplicados
-- **Escopo autorizado nesta etapa:** executar o ensaio geral da Fase 14 com **autorização somente de leitura em produção** (`pode ler produção`).
-- **Nenhuma escrita ou deploy em produção**, **nenhum `git commit`** e **nenhum `firebase deploy`** foram executados; o **Cutover** (Passos 1–9) permanece bloqueado aguardando autorização explícita no **Gate G14**.
+- **Etapa 1 (ensaio):** autorizada somente leitura em produção (`pode ler produção`) para validação completa do ciclo em emulador.
+- **Etapa 2 (Gate G14 — commit e cutover completo):** usuário autorizou explicitamente o commit local do ferramental/ensaio da Fase 14 (`28c7a58` na branch `refatoracao2`, sem `git push`), indicou a conta da Firebase CLI por fora dos arquivos versionados e autorizou a execução completa do cutover em produção (`clubpenguintabletop`).
 
 ### O que foi feito (ferramental de cutover, rollback e ensaio)
 - **Scripts de backup e restauração (`scripts/ops/`, `package.json`):**
@@ -2934,7 +2934,7 @@ Nenhuma dependência existente mudou de versão no lockfile (conferido pacote a 
 - **Suítes de ensaio e regressão (`tests/emulator/phase14-rehearsal-and-restore.test.js`, `tests/unit/scripts/phase14RunnerAndBackup.test.js`):**
   - Validam regras de manutenção (Firestore + RTDB negando anônimo, jogador, Mestre e `platformAdmin`), travas de `backup-production.mjs` e `restore-production.mjs` (backup corrompido, ausência de `counts`, sobrescrita duplicada, payload inválido abortando antes de apagar, `--max-writes`), casos de borda do simulador em memória, tipos especiais (`GeoPoint`/`DocumentReference`/`Buffer`/`Timestamp`), subcoleções órfãs, RTDB `null`, `--skip-rtdb`, `--firestore-only`, e o ciclo completo no snapshot fresco de produção: `seed → backup → simulação M001→M011 (0 mutações reais) → apply M001→M011 → idempotência → audit-v2 (0 violações) → set-runtime-config (v2) → restore-production → comparação de igualdade exata`.
 
-### Resultados do Ensaio (Passos 1–8)
+### Resultados do Ensaio no Emulador (Passos 1–8)
 1. **Snapshot fresco de produção (somente leitura):** `local-data/snapshots/2026-11-26T17-43-03-317Z-production` — `148` documentos Firestore (`campaigns: 1`, `characters: 7`, `compendium: 1`, `folders: 3`, `media: 5`, `messages: 114`, `notes: 14`, `scenes: 3`), `18.505` bytes no RTDB e `3` usuários no Auth (idêntico ao snapshot de 2026-11-17; `0` jogadores online na presença de produção no momento da leitura).
 2. **Simulação (`--dry-run`) e Aplicação (`--apply`) `M001 → M011` no emulador (contagens 100% idênticas entre simulação e aplicação; segunda execução com `0` operações):**
 
@@ -2964,13 +2964,33 @@ Nenhuma dependência existente mudou de versão no lockfile (conferido pacote a 
    - `npm run build`: `vite build` ok (`324` módulos, `0` avisos).
 6. **Smoke test automatizado em navegador (Chrome headless contra `dev:emu` + emulador migrado `demo-cpvtt`):**
    - **Mestre** (senha local só no emulador) e **Jogador** (conta de senha do snapshot) autenticaram e carregaram a mesa (`canvas`, imagens de `media` sem `brokenImgs`, troca de abas Fichas e Diário) com **`0` erros e `0` avisos no console**.
-   - **Pendente com o usuário:** execução interativa dos roteiros manuais completos da Seção 11 (duas contas + janela destacada) antes ou durante o cutover.
 7. **Estimativa de cotas Spark (limites diários gratuitos: 50.000 leituras · 20.000 escritas · 20.000 exclusões; trava local: 15.000 escritas):**
    - **Cutover completo (backup + dry-run + apply M001–M011 + audit-v2 + set-runtime-config):** ~`945` leituras Firestore (**1,89%**), ~`193` escritas Firestore (**0,97%**), `3` exclusões Firestore (**0,015%**), `46` atualizações de caminho no RTDB e `1` atualização no Auth (`242` escritas contabilizadas no runner = **1,61%** do teto de `15.000`).
    - **Cutover + rollback completo no mesmo dia (`restore-production`):** ~`1.103` leituras (**2,21%**), ~`341` escritas (**1,71%**) e `16` exclusões (**0,08%**).
    - **Sessão típica pós-cutover:** ~`45` leituras Firestore na entrada por jogador (com chat na página atual de até 50 mensagens); páginas antigas geram até 50 leituras apenas para quem abriu.
 8. **Ensaio da restauração:** `backup-production` → `M001–M011` + `set-runtime-config` → `restore-production` (`13` documentos pós-backup removidos, `148` documentos restaurados, `18.505` bytes RTDB restaurados, `1` usuário Auth revertido) devolveu Firestore, RTDB e Auth **100% idênticos** ao backup pré-migração.
 
-### Status de Gate G14
-- **Ensaio no emulador:** concluído e verde (pendente apenas validação manual interativa da Seção 11 com o usuário, se desejada antes do cutover).
-- **Cutover em produção (Passos 1–9):** **não iniciado** — aguardando autorização explícita do usuário no Gate G14 (incluindo conta `--account` da Firebase CLI e janela de manutenção). **Itens `PERF-02` e `INT-10` em produção** só fecham após a execução autorizada do cutover.
+### Execução do Cutover em Produção (2026-11-26)
+- **Commit pré-cutover:** `28c7a58` na branch `refatoracao2` (sem `git push`).
+1. **Janela de manutenção confirmada (Passo 1):** `vtt_realtime/main-table/presence` = `null` (`0` usuários online).
+2. **Backup oficial pré-cutover (Passo 2):** `local-data/backups/pre-cutover-2026-11-26` gerado e verificado (`verified: true`), com `148` documentos Firestore (`campaigns: 1`, `characters: 7`, `compendium: 1`, `folders: 3`, `media: 5`, `messages: 114`, `notes: 14`, `scenes: 3`), `18.505` bytes no RTDB e `3` usuários Auth, mais `database-cli.json` (`18.506` bytes) com paridade exata (`cliMatchesAdmin: true`).
+3. **Regras da janela de manutenção (Passo 3):** `firestore.maintenance.rules` e `database.maintenance.rules.json` publicadas em produção via `firebase.maintenance.json`.
+4. **Índices compostos do Firestore (Passo 4):** `13` índices publicados via `firestore.indexes.json` e todos confirmados em estado `READY` via Firestore Admin REST API antes das migrações.
+5. **Migrações `M001 → M011` e auditoria em produção (Passo 5):**
+   - `--dry-run`: `199` operações / `242` escritas planejadas (`M011-cleanup`: `preAuditViolations: 0`, `postAuditViolations: 0`).
+   - `--apply`: `199` operações / `242` escritas aplicadas com sucesso (`M001–M010`; `M011-cleanup` com `0` operações).
+   - Verificação de idempotência (`--dry-run` após `--apply`): `0` operações e `0` escritas em todas as `11` migrações.
+   - `audit-v2`: saída `0`, `157` documentos, `9` validadores, **`0` violações**.
+6. **Security Rules v2 (Passo 6):** `firestore.rules` e `database.rules.json` v2 publicadas em produção.
+7. **Build de produção, Hosting v2 e `appConfig/runtime` (Passo 7):**
+   - `npm run build`: `324` módulos, `0` avisos do Vite (entry `index-BmlgafYk.js`: `176,66 kB`, maior chunk `firebase-firestore-BOGrbKgk.js`: `454,85 kB`).
+   - Hosting v2 publicado (`159` arquivos) em `https://clubpenguintabletop.web.app`.
+   - `appConfig/runtime` gravado com `minClientVersion: "2.0.0"` e `schemaVersion: 2`.
+   - `audit-v2` reexecutado após `set-runtime-config`: `158` documentos, `9` validadores, **`0` violações**.
+8. **Smoke técnico pós-deploy (Passo 8):**
+   - `https://clubpenguintabletop.web.app` respondeu `HTTP 200` servindo o entrypoint `index-BmlgafYk.js`.
+   - Leitura direta em produção confirmou `appConfig/runtime` (`minClientVersion: "2.0.0"`, `schemaVersion: 2`) e `campaigns/main-table` (`schemaVersion: 2`, `activeSceneId` presente e zero campos legados `players`/`authorizedUsers`/`authorizedEmails`/`combatState`).
+
+### IDs do catálogo e Status de Gate G14
+- **`PERF-02` e `INT-10` (execução das migrações em produção):** concluídos em produção com `0` violações no `audit-v2`.
+- **Gate G14:** cutover técnico em produção concluído e verificado (sem `git push`); resta apenas o smoke test curto interativo da Seção 11 no navegador em produção com o usuário e a Fase 15 (documentação e auditoria final).
