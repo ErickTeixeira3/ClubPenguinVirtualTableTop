@@ -45,6 +45,7 @@ export default function BoardLeftToolbar({
   return (
     <aside
       className="vtt-left-toolbar"
+      data-wheel-ignore="true"
       onMouseDown={(e) => e.stopPropagation()}
     >
       <CPButton

@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { useEffect } from "react";
 import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PING_LIFETIME_MS, SPEECH_BUBBLE_DISPLAY_MS, SPEECH_BUBBLE_FADE_MS } from "../../../src/domain/constants.js";
+import { BOARD_ZOOM_LIMITS, PING_LIFETIME_MS, SPEECH_BUBBLE_DISPLAY_MS, SPEECH_BUBBLE_FADE_MS } from "../../../src/domain/constants.js";
 import { useTargetSelection } from "../../../src/contexts/TargetSelectionContext.js";
 import TargetSelectionProvider from "../../../src/contexts/TargetSelectionProvider.jsx";
 import BoardDrawingsLayer from "../../../src/components/canvas/BoardDrawingsLayer.jsx";
@@ -15,6 +17,7 @@ import TokenModal from "../../../src/components/canvas/TokenModal.jsx";
 import TokenSpeechBubble from "../../../src/components/canvas/TokenSpeechBubble.jsx";
 import TokenSprite from "../../../src/components/canvas/TokenSprite.jsx";
 import { useAoeDemarcation } from "../../../src/components/canvas/useAoeDemarcation.js";
+import { useBoardCamera } from "../../../src/components/canvas/useBoardCamera.js";
 import { useBoardHotkeys } from "../../../src/components/canvas/useBoardHotkeys.js";
 import {
   INITIAL_BOARD_TOOLS_STATE,
@@ -627,5 +630,124 @@ describe("Fase 8 UI — TargetSelectionContext (INT-17), PERF-06, Toolbar & U6/U
       vi.advanceTimersByTime(0);
     });
     expect(screen.queryByText("Expirado Depois")).toBeNull();
+  });
+
+  it("useBoardCamera registra listener nativo wheel com { passive: false }, ignora overlays/Text nodes/deltaY=0 e limpa no unmount", () => {
+    const addSpy = vi.spyOn(HTMLElement.prototype, "addEventListener");
+    const removeSpy = vi.spyOn(HTMLElement.prototype, "removeEventListener");
+
+    function CameraHarness({ mounted = true }) {
+      const camera = useBoardCamera({ initialZoom: 1 });
+      const { bindViewport, zoom } = camera;
+      const keysAttr = Object.keys(camera).join(",");
+      if (!mounted) {
+        return (
+          <div data-testid="empty-scene" data-keys={keysAttr}>
+            empty
+          </div>
+        );
+      }
+      return (
+        <div ref={bindViewport} data-testid="board-viewport" data-keys={keysAttr}>
+          <span data-testid="zoom-val">{zoom}</span>
+          <div className="vtt-tool-flyout" data-wheel-ignore="true" data-testid="flyout">
+            flyout
+          </div>
+          <div className="cp-modal-overlay" data-wheel-ignore="true" data-testid="modal">
+            <span>texto do modal</span>
+          </div>
+          <textarea data-testid="text-editor" defaultValue="texto" />
+        </div>
+      );
+    }
+
+    try {
+      const { rerender, unmount } = render(<CameraHarness mounted={false} />);
+      expect(screen.getByTestId("empty-scene").dataset.keys.split(",")).not.toContain(
+        "handleWheel"
+      );
+      expect(
+        addSpy.mock.calls.filter(([evt, , opts]) => evt === "wheel" && opts?.passive === false)
+      ).toHaveLength(0);
+
+      // Montagem tardia (ex.: activeScene passa de null para uma cena ativa)
+      rerender(<CameraHarness mounted={true} />);
+      const viewport = screen.getByTestId("board-viewport");
+      const viewportWheelRegs = addSpy.mock.calls.filter(
+        ([evt], idx) => evt === "wheel" && addSpy.mock.instances[idx] === viewport
+      );
+      expect(viewportWheelRegs).toHaveLength(1);
+      expect(viewportWheelRegs[0][2]).toEqual({ passive: false });
+
+      const zoomInEvent = new WheelEvent("wheel", {
+        deltaY: -100,
+        bubbles: true,
+        cancelable: true
+      });
+      act(() => {
+        viewport.dispatchEvent(zoomInEvent);
+      });
+      expect(zoomInEvent.defaultPrevented).toBe(true);
+      expect(Number(screen.getByTestId("zoom-val").textContent)).toBe(
+        Number((1 * BOARD_ZOOM_LIMITS.WHEEL_FACTOR).toFixed(2))
+      );
+
+      // Rolagem horizontal pura (deltaY === 0) não dispara zoom-out nem preventDefault
+      const beforeHorizontal = screen.getByTestId("zoom-val").textContent;
+      const horizontalEvent = new WheelEvent("wheel", {
+        deltaX: 48,
+        deltaY: 0,
+        bubbles: true,
+        cancelable: true
+      });
+      act(() => {
+        viewport.dispatchEvent(horizontalEvent);
+      });
+      expect(horizontalEvent.defaultPrevented).toBe(false);
+      expect(screen.getByTestId("zoom-val").textContent).toBe(beforeHorizontal);
+
+      // Wheel dentro de flyout, modal (inclusive em Text node) ou textarea não altera zoom nem chama preventDefault
+      const modalTextNode = screen.getByText("texto do modal").firstChild;
+      const ignoredTargets = [
+        screen.getByTestId("flyout"),
+        screen.getByTestId("modal"),
+        modalTextNode,
+        screen.getByTestId("text-editor")
+      ];
+      for (const target of ignoredTargets) {
+        const before = screen.getByTestId("zoom-val").textContent;
+        const ignoredEvent = new WheelEvent("wheel", {
+          deltaY: -100,
+          bubbles: true,
+          cancelable: true
+        });
+        act(() => {
+          target.dispatchEvent(ignoredEvent);
+        });
+        expect(ignoredEvent.defaultPrevented).toBe(false);
+        expect(screen.getByTestId("zoom-val").textContent).toBe(before);
+      }
+
+      unmount();
+      const viewportWheelRemovals = removeSpy.mock.calls.filter(
+        ([evt], idx) => evt === "wheel" && removeSpy.mock.instances[idx] === viewport
+      );
+      expect(viewportWheelRemovals).toHaveLength(1);
+
+      // Guarda global contra regressão: nenhum arquivo de src/ pode usar onWheel passivo em JSX
+      const walkSrc = (dir) =>
+        readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+          const full = path.join(dir, entry.name);
+          if (entry.isDirectory()) return walkSrc(full);
+          return /\.(jsx?|mjs)$/.test(entry.name) ? [full] : [];
+        });
+      const onWheelHits = walkSrc(path.resolve("src")).filter((file) =>
+        /\bonWheel\s*=/.test(readFileSync(file, "utf8"))
+      );
+      expect(onWheelHits).toEqual([]);
+    } finally {
+      addSpy.mockRestore();
+      removeSpy.mockRestore();
+    }
   });
 });

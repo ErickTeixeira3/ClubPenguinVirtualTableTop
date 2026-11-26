@@ -381,6 +381,19 @@ describe("Fase 7 UI — JournalGraphWebView (zoom wheel não-passivo, permissão
     expect(wheelEvt.defaultPrevented).toBe(true);
     expect(screen.getByText("Centralizar (110%)")).toBeTruthy();
 
+    // Rolagem horizontal de trackpad (deltaY === 0) não altera escala nem bloqueia evento
+    const horizontalWheel = new WheelEvent("wheel", {
+      deltaX: 60,
+      deltaY: 0,
+      cancelable: true,
+      bubbles: true
+    });
+    act(() => {
+      screenEl.dispatchEvent(horizontalWheel);
+    });
+    expect(horizontalWheel.defaultPrevented).toBe(false);
+    expect(screen.getByText("Centralizar (110%)")).toBeTruthy();
+
     // Drag negado quando !canEditNote, mas ainda seleciona e mostra texto extraído das seções
     const nodeEl = container.querySelector('[data-graph-node="true"]');
     fireEvent.mouseDown(nodeEl, { clientX: 10, clientY: 10 });
@@ -389,7 +402,20 @@ describe("Fase 7 UI — JournalGraphWebView (zoom wheel não-passivo, permissão
       fireEvent.mouseUp(screenEl);
     });
     expect(onUpdateNodePosition).not.toHaveBeenCalled();
-    expect(screen.getByText(/Detalhes secretos\./)).toBeTruthy();
+    const previewEl = screen.getByText(/Detalhes secretos\./);
+    expect(previewEl).toBeTruthy();
+
+    // Rolar dentro do Painel de Inspeção Rápida (inclusive sobre Text node) não dá zoom no grafo
+    const inspectorWheel = new WheelEvent("wheel", {
+      deltaY: 120,
+      cancelable: true,
+      bubbles: true
+    });
+    act(() => {
+      (previewEl.firstChild || previewEl).dispatchEvent(inspectorWheel);
+    });
+    expect(inspectorWheel.defaultPrevented).toBe(false);
+    expect(screen.getByText("Centralizar (110%)")).toBeTruthy();
 
     // Com permissão de edição, drag > 4px chama onUpdateNodePosition
     rerender(

@@ -1,5 +1,6 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BOARD_ZOOM_LIMITS } from "../../domain/constants.js";
+import { shouldHandleWheelZoom } from "../ui/wheelZoom.js";
 
 function clampZoom(value) {
   return Math.min(
@@ -11,6 +12,10 @@ function clampZoom(value) {
 /**
  * Gerencia câmera do tabuleiro (zoom, pan, conversão de coordenadas de tela ↔ mapa)
  * respeitando `BOARD_ZOOM_LIMITS` unificados.
+ *
+ * O listener `wheel` é registrado de forma nativa com `{ passive: false }` via
+ * `bindViewport` (callback ref) para permitir `preventDefault()` sem avisos de
+ * listener passivo e suportar montagem/desmontagem condicional do container.
  */
 export function useBoardCamera({
   boardSurfaceRef,
@@ -18,9 +23,14 @@ export function useBoardCamera({
   heightPx = 1080,
   initialZoom = 0.75
 } = {}) {
+  const [viewportElement, setViewportElement] = useState(null);
   const [zoom, setZoomState] = useState(() => clampZoom(initialZoom));
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [panningCamera, setPanningCamera] = useState(false);
+
+  const bindViewport = useCallback((node) => {
+    setViewportElement(node);
+  }, []);
 
   const panStartRef = useRef({
     x: 0,
@@ -56,6 +66,7 @@ export function useBoardCamera({
 
   const handleWheel = useCallback(
     (e) => {
+      if (!shouldHandleWheelZoom(e)) return;
       e.preventDefault();
       setZoom((prev) =>
         e.deltaY < 0
@@ -65,6 +76,14 @@ export function useBoardCamera({
     },
     [setZoom]
   );
+
+  useEffect(() => {
+    if (!viewportElement) return undefined;
+    viewportElement.addEventListener("wheel", handleWheel, { passive: false });
+    return () => {
+      viewportElement.removeEventListener("wheel", handleWheel);
+    };
+  }, [viewportElement, handleWheel]);
 
   const clientToBoardCoords = useCallback(
     (clientX, clientY) => {
@@ -123,6 +142,7 @@ export function useBoardCamera({
   }, []);
 
   return {
+    bindViewport,
     zoom,
     pan,
     panningCamera,
@@ -131,7 +151,6 @@ export function useBoardCamera({
     zoomIn,
     zoomOut,
     resetCamera,
-    handleWheel,
     clientToBoardCoords,
     startPan,
     movePan,

@@ -2022,9 +2022,7 @@ Plano: `PLANO_REFATORACAO_2.md`. Cada fase registra o que foi feito, os IDs do c
 
 ## Adaptadores de transição (Seção 7.3)
 
-| ID | Arquivo | Motivo | Criado na | Remover na |
-| :--- | :--- | :--- | :--- | :--- |
-| T-INFRA-5 | `src/infra/rtdbPaths.js` | Constantes `RTDB_LAYOUT`/`IS_SPLIT_RTDB_LAYOUT` e caminhos `legacyDrawingsPath`/`legacyPingsPath` mantidos até limpeza final. | Fase 2 (TRANSITION) | Fase 13 |
+*(Tabela vazia — **0 adaptadores ativos**. Todos os adaptadores transitórios `T1`–`T5`, `T-ENG-1`–`T-ENG-5`, `T-INFRA-1`–`T-INFRA-5`, `T-SERV-1` e `T-TURN-1` foram removidos até a Fase 13; `0` ocorrências de `TRANSITION(` em `src/`, verificado em `tests/unit/components/phase13-perf-and-ui.test.jsx`.)*
 
 ## Fase 0 — Fundação e rede de segurança (2026-11-17)
 
@@ -2993,4 +2991,232 @@ Nenhuma dependência existente mudou de versão no lockfile (conferido pacote a 
 
 ### IDs do catálogo e Status de Gate G14
 - **`PERF-02` e `INT-10` (execução das migrações em produção):** concluídos em produção com `0` violações no `audit-v2`.
-- **Gate G14:** cutover técnico em produção concluído e verificado (sem `git push`); resta apenas o smoke test curto interativo da Seção 11 no navegador em produção com o usuário e a Fase 15 (documentação e auditoria final).
+- **Gate G14:** cutover técnico em produção concluído e verificado (sem `git push`); validações básicas no navegador executadas pelo usuário identificando 1 único débito técnico residual (`wheel` passivo em `BoardViewport`), resolvido na Fase 15.
+
+---
+
+## Fase 15 — Encerramento, Auditoria Final e Documentação (2026-11-26)
+
+### Instruções do usuário e limites aplicados
+- Executar a Fase 15 completa (correção estrutural do débito técnico pós-Fase 14, reescrita de `DIRETRIZES_ARQUITETURA.md` incluindo protocolo obrigatório de governança para futuras correções/funcionalidades, atualização de `README.md`, fechamento do catálogo e auditoria final contra a Seção 4).
+- Regras globais mantidas: **sem `git commit`**, **sem `git push`**, **sem `firebase deploy`** e **sem nova leitura/escrita em produção** sem autorização explícita; UI sem textos explicativos.
+
+### O que foi feito
+1. **Correção estrutural do listener `wheel` passivo no tabuleiro e unificação horizontal de zoom por `wheel` (débito técnico pós-Fase 14):**
+   - `src/components/ui/wheelZoom.js`: criado utilitário único (`WHEEL_IGNORE_SELECTOR`, `shouldIgnoreWheelEvent`, `shouldHandleWheelZoom`) para filtrar eventos `wheel` não-passivos em todo o app — normaliza alvos `Text` node para `parentElement`, ignora gestos horizontais (`deltaY === 0`) e ignora `[data-wheel-ignore="true"]`, `.vtt-tool-flyout` e `textarea` (sem acoplar à classe interna de `WindowModal`).
+   - `src/components/canvas/useBoardCamera.js`: registrado listener nativo `addEventListener("wheel", handleWheel, { passive: false })` via callback ref `bindViewport` + `useEffect` (suportando montagem tardia/condicional quando `activeScene` alterna entre `null` e cena ativa), usando `shouldHandleWheelZoom` e removendo a propriedade morta `handleWheel` do objeto retornado.
+   - `src/components/canvas/BoardViewport.jsx`: removido `onWheel={camera.handleWheel}` do JSX e o `containerRef` não utilizado, ligando `ref={bindViewport}` no container do tabuleiro.
+   - `src/components/canvas/toolbar/{DrawFlyout,GmMapFlyout,LayerFlyout,MeasureFlyout}.jsx`: substituído `onWheel={(e) => e.stopPropagation()}` (ineficaz contra listener DOM nativo no ancestral em React 19) por `data-wheel-ignore="true"`.
+   - `src/components/ui/WindowModal.jsx`, `src/components/canvas/{BoardLeftToolbar,BoardTextEditor,TokenQuickMenu}.jsx`: adicionado `data-wheel-ignore="true"` nos overlays/painéis interativos montados dentro do tabuleiro para impedir que rolar sobre modais, toolbar, editor de texto ou ajuste rápido de HP dispare zoom do mapa.
+   - `src/components/journal/JournalGraphWebView.jsx`: adotado `shouldHandleWheelZoom` no listener `wheel` não-passivo do grafo e adicionado `data-wheel-ignore="true"` no Painel de Inspeção Rápida (`overflowY: "auto"`), permitindo rolar o painel sem dar zoom no grafo e ignorando gestos horizontais (`deltaY === 0`).
+   - `src/index.css` e `src/components/ui/zLayers.js`: atualizada a referência de seção de `DIRETRIZES §7.2` para `§8.2`.
+   - `tests/unit/components/phase8-board-ui.test.jsx` e `phase7-journal-ui.test.jsx`: testes cobrindo registro `{ passive: false }`, montagem tardia, `defaultPrevented === true`, ausência de `handleWheel` morto no retorno, ignorância de `deltaY === 0`, `Text` nodes, flyouts/modais/textarea/Painel de Inspeção Rápida, remoção no unmount e guarda estática global proibindo `onWheel=` em todo `src/`.
+2. **Reescrita integral de `DIRETRIZES_ARQUITETURA.md` (`MOD-12`, `PROC-03`):**
+   - Seção 1 dedicada ao **Protocolo Obrigatório para Futuras Correções e Novas Funcionalidades**: proíbe "puxadinhas"/remendos pontuais, exige diagnóstico da causa-raiz e varredura horizontal em bugs, e exige avaliação prévia (Arquitetura de Software/Camadas, Padrões de Projeto, Arquitetura de Dados/Segurança/Cotas Spark), apresentação de opções e confirmação explícita com o usuário via template obrigatório pré-código antes de editar arquivos em novas features ou alterações estruturais.
+   - Documentação atualizada para refletir fielmente o estado v2 (com links relativos portáveis para `firestore.rules` e `database.rules.json`): 9 princípios (incluindo `campaignId`/`sceneId` apenas pelo caminho no RTDB), camadas e 12 padrões de projeto, árvore real de `src/` (incluindo `src/components/ui/wheelZoom.js`), Schema v2 completo (Firestore + RTDB + `ImageRef` + 13 índices/`queries.manifest.js`), 11 invariantes, contrato de segurança, subsistemas (identidade/delegação `assignGM`, mídia/presets WebP reais `2560/256/512`, pastas U4, Diário v2, tabuleiro/projeção U3/partição pela névoa, combate/sagas/árbitro D-DER-3/`pendingCosts`/U2, chat paginado U5, Modo de Turno isolado U1 com pontos de extensão, defeitos congelados e D-4 como insumo, e `StandaloneSheetApp`) e Design System (`components/ui/`, `zLayers.js`, `index.css`).
+3. **Reescrita de `README.md` (`PROC-03`):**
+   - Documentados requisitos, fluxo de emuladores (`emulators`, `dev`/`dev:emu`, `seed:emu`, exceção `dev:prod`), todos os scripts de teste/verificação (`npm run check`, `check:indexes`, `lint:layers`, `test:rules`), organização de `tests/`, scripts operacionais/migrações (`export:prod`, `backup:prod`, `restore:prod`, `migrate`, `audit:schema`, `set-runtime-config` com `--min-client-version`, `set-platform-admin` com `[--remove]`) e roteiro completo de deploy rotineiro, cutover com janela de manutenção (`firebase.maintenance.json`) e rollback.
+4. **Fechamento de `REGISTRO_REFATORACAO.md`:**
+   - Tabela de adaptadores de transição esvaziada (0 ativos), tabela completa de rastreabilidade de todos os 104 IDs da Seção 9 e auditoria final contra todos os critérios da Seção 4.
+
+### Verificações executadas (`npm run check` completo após a última edição)
+
+| Etapa | Resultado observado |
+| :--- | :--- |
+| `npm run lint` (`oxlint --deny-warnings`) | `0` erros, **`0` avisos** (`437` arquivos, `105` regras) |
+| `npm run lint:layers` (`--strict`) | `290` arquivos em `src/`; **`0` violações** (camadas `0`, SDK fora de `services/`/`infra/` `0`, pureza `0`, fora da arquitetura `0`) |
+| `npm run check:indexes` | `15` consultas compostas cobertas por `13` índices (`23` consultas no manifesto) |
+| `npm run test` | `93` arquivos aprovados, **`698` testes aprovados** (`0` falhas, `0` pulados) |
+| `npm run test:rules` | `21` arquivos aprovados, **`122` testes aprovados** nos emuladores reais (`0` falhas, `0` pulados) |
+| `npm run build` | `vite build` ok (`325` módulos transformados, **`0` avisos**; entrypoint `176,69 kB`, maior chunk `firebase-firestore` `454,85 kB`) |
+
+---
+
+### Tabela Final de Rastreabilidade do Catálogo (Seção 9 — Todos os 104 IDs)
+
+#### 9.1 Segurança (`SEG-01` a `SEG-13`)
+
+| ID | Fase | Status | Evidência principal |
+| :--- | :---: | :---: | :--- |
+| `SEG-01` | 3 | Resolvido | `firestore.rules` (`isMember`, `isPlatformAdmin`, sem e-mail fixo), `database.rules.json` (sem `.read` ancestral), `authorizedUsers.js` removido; `tests/rules/phase3-identity-gm.test.js` (B1). |
+| `SEG-02` | 3 | Resolvido | Autoridade única em `campaign.gmId` + `meta/gmId` + protocolo `assignGM`/`pendingGm`, `email_verified`; `tests/rules/phase3-identity-gm.test.js` (B2). |
+| `SEG-03` | 4 | Resolvido | `ownerId` obrigatório e imutável para não-GM em `notes`/`folders`, bloqueio de alteração de `visibleTo`/`editableBy`/`scope` por editores; `tests/rules/phase4-visibility-media.test.js` (B3). |
+| `SEG-04` | 3, 8 | Resolvido | `.validate` em todos os nós RTDB, campos admin em `tokens/*` exclusivos do GM, imutabilidade de `layer` em `drawings/*`; `tests/rules/phase3-identity-gm.test.js` e `phase8-board-rtdb.test.js` (B5). |
+| `SEG-05` | 4 | Resolvido | `media/*` com `dataUrl.size() < 800000`, `uploadedBy == uid`, imutabilidade + expansão monotônica de `visibleTo`, `list` só GM, `chunks` negado; `tests/rules/phase4-visibility-media.test.js` (B4). |
+| `SEG-06` | 4, 8, 9 | Resolvido | Mídia restrita por audiência, `hiddenTokens` só GM, `tokenSecrets` por token e ausência de `defense` em `messages`; `phase4-visibility-media`, `phase8-board-rtdb` e `phase9-messages-combat`. |
+| `SEG-07` | 4 | Resolvido | Audiência canônica `computeAudience`, remoção de `visibleToPlayers` e consultas `or`/fallback silencioso; `phase4VisibilityAndMedia.test.js` e `phase4-visibility-media.test.js`. |
+| `SEG-08` | 1, 9 | Resolvido | `src/engines/combat/targetResolution.js` e `chatMessageService.js` resolvem alvos exclusivamente por ID (sem homônimos); `targetResolution.test.js` e `phase9-messages-combat.test.js`. |
+| `SEG-09` | 8 | Resolvido | `BoardViewport` calcula AoE e régua apenas sobre `renderedTokens` + partição `hiddenTokens`; `phase8-board-ui.test.jsx` e `phase8-board-rtdb.test.js`. |
+| `SEG-10` | 10 | Resolvido | `ChatComposer` único respeita `rollVisibility` na dock e na sidebar; `tests/unit/components/phase10-chat-ui.test.jsx`. |
+| `SEG-11` | 7 | Resolvido | `mentionedNoteIds` removido do schema/regras (`isValidNoteV2Fields`) e derivado por leitor em `engines/journal/graph.js`; `phase7-journal-m006.test.js`. |
+| `SEG-12` | 9 | Resolvido | Resposta determinística `save_{saveId}` validada por `isAuthorizedSavingThrowResponse` nas rules, botão restrito em `RollMessageCard`, `CombatModals` sem fallback; `phase9-messages-combat.test.js` (B6.2) e `phase9-combat-ui.test.jsx`. |
+| `SEG-13` | 9 | Resolvido | Validação estrita de `messages` na criação (`appliedEffects` vazio, `hitEvaluation` sem `defense`, vínculo atômico `state/chat`); `tests/rules/phase9-messages-combat.test.js` (B6.1, B6.5). |
+
+#### 9.2 Integridade (`INT-01` a `INT-20`)
+
+| ID | Fase | Status | Evidência principal |
+| :--- | :---: | :---: | :--- |
+| `INT-01` | 5, 8, 9 | Resolvido | Deltas relativos em transações idempotentes (`applyFirestoreResourceDelta`, `applyRtdbResourceDelta`, `characterService`, `tokenService`, `combatService`); `phase2-transactions-saga`, `phase5-characters-m004`, `phase8-board-rtdb` (B7.1). |
+| `INT-02` | 5 | Resolvido | Coleções internas da ficha convertidas para mapas indexados por ID com atualizações por caminho de campo; `phase5-characters-m004.test.js` (B7.3). |
+| `INT-03` | 9 | Resolvido | Sagas em `operationRunner.js` + `combatService.js` + `usePendingSagaRecovery.js` com `opId`/`recentOps`; `phase2-transactions-saga` e `phase9-messages-combat.test.js` (B7.4). |
+| `INT-04` | 9 | Resolvido | `appliedEffects` migrado para mapa indexado por `opId` com expansão monotônica nas rules; `phase9-messages-combat.test.js`. |
+| `INT-05` | 9 | Resolvido | Protocolo em `localStorage` removido; unicidade por `save_{saveId}` e coordenação por presença `kind: "sheet"`; `phase9-messages-combat.test.js` (B6.2). |
+| `INT-06` | 8 | Resolvido | Projeção PC versionada por `rev` + `reconcileScenePcProjections`, remoção de `skipTokenSync` e `console.warn`; `phase8-board-rtdb.test.js` (B7.5) e `phase8BoardServices.test.js`. |
+| `INT-07` | 6 | Resolvido | `engines/folders` + `folderService` atômico (`writeBatch`), prevenção de ciclos, D-DER-5, `MoveCharacterModal` e transferência em cascata com confirmação; `phase6FolderService`, `phase6-folders-tree-ui` e `phase6-folders-m005` (B7.6). |
+| `INT-08` | 6 | Resolvido | Pastas do Diário migradas para `folders/` por ID (`parentId`), D-2 preservando subpastas e isolamento por `(scope, ownerId, noteType)`; `phase6-folders-m005.test.js` (B7.7). |
+| `INT-09` | 7 | Resolvido | `useNoteDraft` + `saveNoteDraft` em `writeBatch`, `ignoredAliases` respeitado no grafo, D-DER-6 e clone sem derivados; `phase7JournalService`, `phase7-journal-ui` e `phase7-journal-m006`. |
+| `INT-10` | 3–14 | Resolvido | Migrações `M001–M011` idempotentes em `scripts/migrations/`, `migrationService.js` removido do app (Fase 13) e cutover executado em produção com `0` violações (Fase 14); `phase13-m011-cleanup` e `phase14-rehearsal-and-restore`. |
+| `INT-11` | 1, 5 | Resolvido | `src/engines/formula/` com normalização única, bloqueio de colisão/chaves reservadas e erro sinalizado `{ ok: false, error }`; `tests/unit/engines/formula/*.test.js` e `phase5CharacterAndCompendium.test.js`. |
+| `INT-12` | 12 | Resolvido | `grid.cellSizePx >= 8` validado em `sceneService` e `firestore.rules`, limpeza de URL externa em `buildSceneMapImage`; `phase12SceneService.test.js` e `phase12-scenes-rules.test.js`. |
+| `INT-13` | 9 | Resolvido | Coleção `pendingCosts/{opId}` + `allyCostService` + `useAllyCostsProcessor` sob transação atômica com `recentOps`; `phase9-messages-combat.test.js` (B6.6, B7.9). |
+| `INT-14` | 3 | Resolvido | `presence/{uid}/{connId}` com `.info/connected` e `onDisconnect().remove()`, sem perfil duplicado; `presenceService.test.js` e `phase3-identity-gm.test.js`. |
+| `INT-15` | 2, 3 | Resolvido | Remontagem de sessão por `key={uid:campaignId}`, cache `IndexedDB` estrito `${campaignId}:${mediaId}` e bloqueio de chave `"default"`; `mediaCache.test.js`, `crossWindowTransport.test.js`, `phase3-app-gate.test.jsx`. |
+| `INT-16` | 8 | Resolvido | Pings com `ServerValue.TIMESTAMP`, `onDisconnect().remove()`, `.info/serverTimeOffset` e expiração por `PING_LIFETIME_MS` sem `setTimeout` emissor; `phase8-board-rtdb.test.js`. |
+| `INT-17` | 8 | Resolvido | `TargetSelectionProvider` armazena só IDs e poda automaticamente tokens excluídos; `phase8-board-ui.test.jsx`. |
+| `INT-18` | 5 | Resolvido | `SheetInventoryTab` deriva o item inspecionado por `inspectedItemId`; `phase5-sheets-compendium-ui.test.jsx`. |
+| `INT-19` | 8 | Resolvido | `drawingService.moveDrawings` e `rotateDrawings` executam atualização multi-caminho única; `phase8BoardServices.test.js`. |
+| `INT-20` | 2–13 | Resolvido | `no-empty: "error"` em `.oxlintrc.json`, `0` catches vazios em mutações e propagação via `AppError` + `notificationService` (`Toast`); varredura estática na Fase 15. |
+
+#### 9.3 Modelagem (`MOD-01` a `MOD-15`)
+
+| ID | Fase | Status | Evidência principal |
+| :--- | :---: | :---: | :--- |
+| `MOD-01` | 3 | Resolvido | `players` migrado para `campaigns/{c}/members/{uid}` (`M001-identity`), proibido em `firestore.rules`. |
+| `MOD-02` | 3 | Resolvido | `authorizedUsers`/`authorizedEmails` migrados para `invites/{emailLower}` + `meta/invites` (`M001-identity`), sem `role` duplicado. |
+| `MOD-03` | 11 | Resolvido | `combatState` migrado para `campaigns/{c}/state/turn` (`M009-turn-state`) e proibido em `campaigns/{c}`. |
+| `MOD-04` | 5 | Resolvido | `attributes`, `skills`, `abilities`, `inventory`, `rollGroups`, `hotbar` migrados para mapas por ID (`M004-characters-v2`). |
+| `MOD-05` | 5 | Resolvido | Chaves explícitas estáveis em `skills.*.key` com relatório de colisão em `M004-characters-v2`. |
+| `MOD-06` | 3, 5, 7, 8, 9, 12 | Resolvido | `ImageRef { mediaId, url }` unificado em `members`, `characters`, `notes`, `tokens`, `messages.sender` e `scenes.mapImage`. |
+| `MOD-07` | 6, 7 | Resolvido | Notas v2 sem campos derivados persistidos, usando `graphPosition` e `folderId` (`M005-folders`, `M006-notes-v2`). |
+| `MOD-08` | 9 | Resolvido | Mensagens v2 com `seq`, `createdAt`, `sender`, `roll.kind`, `appliedEffects` mapa, avatares Base64 extraídos para `media` e sem `ability_roll` (`M008-messages-v2`). |
+| `MOD-09` | 8 | Resolvido | Tokens v2 com `kind` explícito, `controlledBy` mapa, `hiddenTokens` e `tokenSecrets` (`M007-rtdb-v2`). |
+| `MOD-10` | 5 | Resolvido | Classificação PC/NPC exclusivamente por `character.type` (D-DER-4, `M004-characters-v2`). |
+| `MOD-11` | 1, 5 | Resolvido | `src/domain/defaults.js` como fonte única de valores padrão por entidade (`tests/unit/domain/defaults.test.js`). |
+| `MOD-12` | 15 | Resolvido | `DIRETRIZES_ARQUITETURA.md` reescrito integralmente espelhando o Schema v2 real e os arquivos do repositório. |
+| `MOD-13` | 4, 5 | Resolvido | `visibleToPlayers` removido do Firestore (`M002-audience`) e custo do compêndio unificado no formato aninhado (`M004-characters-v2`). |
+| `MOD-14` | 3–13 | Resolvido | Todos os campos/formatos legados removidos do runtime (Fase 13) e do banco (`M001–M011`); `audit-v2` com `0` violações. |
+| `MOD-15` | 4 | Resolvido | `media` v2 com `visibleTo`, `byteLength`, validação real de `dataUrl.size()` e bloqueio de `chunks` (`M003-media`, `firestore.rules`). |
+
+#### 9.4 Funcional (`FUN-01` a `FUN-32`)
+
+| ID | Fase | Status | Evidência principal |
+| :--- | :---: | :---: | :--- |
+| `FUN-01` | 8 | Resolvido | `BoardTextEditor` preserva `fontSize`, `color` e `fontFamily`; `phase8-board-ui.test.jsx`. |
+| `FUN-02` | 8 | Resolvido | `BoardDrawingsLayer` só interage na `effectiveLayer`; `phase8-board-ui.test.jsx`. |
+| `FUN-03` | 8 | Resolvido | `SELECT_OR_CYCLE_CONE` no reducer puro `useBoardTools.js`; `phase8-board-ui.test.jsx`. |
+| `FUN-04` | 8, 11 | Resolvido | Removidas heurísticas por nome e fallback `characters[0]` em AoE, bola de neve, balões e `CombatActionsProvider`; `phase8-board-ui.test.jsx` e `phase11-shell-standalone-ui.test.jsx`. |
+| `FUN-05` | 9 | Resolvido | `SkillPingCard` preserva `trigger` e `rollKind` e respeita permissão de agir; `phase9-combat-ui.test.jsx`. |
+| `FUN-06` | 9 | Resolvido | `RollMessageCard` usa apenas os alvos da própria mensagem; `phase9-combat-ui.test.jsx`. |
+| `FUN-07` | 1, 9 | Resolvido | `critFormula` preservada, CD `0` sem `|| 10`, sem `|| "1d6"` e sem regex descartando d20; `damageComposer.test.js`, `savingThrow.test.js` e `phase9-combat-ui.test.jsx`. |
+| `FUN-08` | 5 | Resolvido | `SheetSkillsToolbar` inclui `spell` no filtro do compêndio; `phase5-sheets-compendium-ui.test.jsx`. |
+| `FUN-09` | 5 | Resolvido | `SkillList` seleciona apenas atributos existentes da ficha; `phase5-sheets-compendium-ui.test.jsx`. |
+| `FUN-10` | 5 | Resolvido | `SheetRollsTab` envia `sourceId` correto para AoE, reordena ↑/↓ e remove `crSave*`; `phase5-sheets-compendium-ui.test.jsx`. |
+| `FUN-11` | 7 | Resolvido | `NoteEditorModal` exibe "Excluir" só para dono/GM e revogação para dono e GM; `phase7-journal-ui.test.jsx`. |
+| `FUN-12` | 7 | Resolvido | `JournalGraphWebView` usa `wheel` `{ passive: false }` e bloqueia drag sem `canEditNote`; `phase7-journal-ui.test.jsx`. |
+| `FUN-13` | 10 | Resolvido | `QuickActionsHotbar` e `EmotePickerMenu` tratam `anchorRef` como área interna; `phase10-chat-ui.test.jsx`. |
+| `FUN-14` | 8 | Resolvido | `BoardMeasureBadge` exibe e captura alvos em régua fixada; `phase8-board-ui.test.jsx`. |
+| `FUN-15` | 8 | Resolvido | `TokenSprite` propaga clique em modo mira (AoE/Bola de Neve); `phase8-board-ui.test.jsx`. |
+| `FUN-16` | 3 | Resolvido | Login/recuperação só por e-mail real, `formatAuthError` por `code` e `toAuthUser` sem espalhar `User`; `authService.test.js`, `phase3-ui.test.jsx`. |
+| `FUN-17` | 3 | Resolvido | `revokeMember` corta acesso nos dois bancos com `ConfirmDialog` em `GMPanelModal`; `phase3-identity-gm.test.js`, `phase3-ui.test.jsx`. |
+| `FUN-18` | 12 | Resolvido | `CampaignMapViewer` usa `WindowModal`, `getAssetUrl` e botão fechar visível; `ScenesManagerModal` com `ConfirmDialog`; `phase12-scenes-ui.test.jsx`. |
+| `FUN-19` | 3, 5, 6, 7, 8, 10, 12 | Resolvido | Confirmações U6/U6a padronizadas via `ConfirmDialog`/`ConfirmDeleteModal` em todas as entidades e nos 2 botões globais do tabuleiro. |
+| `FUN-20` | 5 | Resolvido | `CompendiumModal` reescrito com reducer, `isReleasedToPlayers` coerente e sem `setTimeout` vazado; `phase5-sheets-compendium-ui.test.jsx`. |
+| `FUN-21` | 6 | Resolvido | `FolderNode` sem `canEdit={true}` fixo e `CharacterRow` sem fallback `"main-table"`; `phase6-folders-tree-ui.test.jsx`. |
+| `FUN-22` | 8 | Resolvido | `TokenSpeechBubble` descarta mensagens expiradas antes da exibição; `phase8-board-ui.test.jsx`. |
+| `FUN-23` | 8 | Resolvido | `useBoardHotkeys` unifica os atalhos com proteção de foco em campos editáveis; `phase8-board-ui.test.jsx`. |
+| `FUN-24` | 8, 11 | Resolvido | Modo de Turno isolado em `state/turn` + `TurnPolicyProvider` preservando U1 congelado; `tests/characterization/turn.test.js`, `phase11-shell-standalone-ui.test.jsx`. |
+| `FUN-25` | 11 | Resolvido | `StandaloneSheetApp` usa `SavingThrowCoordinator` sem montar `DamageRollModal`; `phase11-shell-standalone-ui.test.jsx`. |
+| `FUN-26` | 10 | Resolvido | `EffectApplyMenu` preserva `"utility"` e `useChatRolls` separa `isRealGM` (queries) de `isGM` (UI); `phase10-chat-ui.test.jsx`, `phase10ChatPagination.test.js`. |
+| `FUN-27` | 2 | Resolvido | `src/infra/imageCompression.js` extrai `mimeType` real, falha acima de `maxBytes` e reutiliza prévia comprimida; `imageCompression.test.js`. |
+| `FUN-28` | 1, 7 | Resolvido | Matcher único insensível a acentos em `src/engines/journal/aliasMatcher.js`; `tests/characterization/aliases.test.js`. |
+| `FUN-29` | 3 | Resolvido | `PlayerProfileModal` deriva papel de Mestre do `CampaignContext` (sem `role`); `phase3-ui.test.jsx`. |
+| `FUN-30` | — | Resolvido (Refatoração 1) | `--cp-snowball-cursor` resolvido em runtime via `getAssetUrl` em `AppShell` (`src/index.css:52`, `src/App.css`). |
+| `FUN-31` | 1, 8 | Resolvido | `METERS_PER_CELL` em `domain/constants.js` + `engines/geometry` + remoção de checagem morta; `tests/unit/engines/geometry/*.test.js`. |
+| `FUN-32` | 1, 8 | Resolvido | `src/engines/geometry/textBounds.js` unificado considerando rotação; `tests/unit/engines/geometry/textBounds.test.js`. |
+
+#### 9.5 Desempenho (`PERF-01` a `PERF-09`)
+
+| ID | Fase | Status | Evidência principal |
+| :--- | :---: | :---: | :--- |
+| `PERF-01` | 10 | Resolvido | Chat paginado (`CHAT_PAGE_SIZE = 50`) por `seq` com vista ao vivo e páginas antigas congeladas; `tests/rules/phase10-chat-pagination.test.js` (2.030 mensagens). |
+| `PERF-02` | 13, 14 | Resolvido | `migrationService.js` removido do app; migrações executadas uma vez em produção via `scripts/migrations/` (Fase 14). |
+| `PERF-03` | 11 | Resolvido | `StandaloneSheetApp` assina apenas campanha, membros, ficha alvo, compêndio, tokens e pedidos de resistência da ficha; `phase11-shell-standalone-ui.test.jsx`. |
+| `PERF-04` | 2, 4 | Resolvido | `mediaCache.js` com conexão única no `IndexedDB` e deduplicação in-flight; `tests/unit/infra/mediaCache.test.js`. |
+| `PERF-05` | 3, 8, 11 | Resolvido | Todos os 8 Context Providers (`src/contexts/*Provider.jsx`) memorizam seus valores com `useMemo`; verificado na auditoria da Fase 15. |
+| `PERF-06` | 8 | Resolvido | Tick de 250 ms isolado em `BoardPingsLayer` sem re-renderizar o tabuleiro; `phase8-board-ui.test.jsx`. |
+| `PERF-07` | 13 | Resolvido | `React.lazy` + `vite.config.js` code-splitting reduziu entrypoint de `1.785 kB` para `176,69 kB` com `0` avisos do Vite. |
+| `PERF-08` | 5, 8 | Resolvido | Eliminado `rtdbGet` da cena inteira a cada edição de ficha; projeção delta/direta em `tokenService.js`. |
+| `PERF-09` | 9 | Resolvido | Protocolo de resistência em `localStorage` removido; zero gravações por snapshot do chat. |
+
+#### 9.6 Estrutura (`EST-01` a `EST-11`)
+
+| ID | Fase | Status | Evidência principal |
+| :--- | :---: | :---: | :--- |
+| `EST-01` | 3–13 | Resolvido | `npm run lint:layers` (`--strict`): `0` violações de SDK fora de `services/`/`infra/` em `290` arquivos. |
+| `EST-02` | 1, 2, 7, 11 | Resolvido | Engines legados removidos (`imageCompressor` → `infra/`, `aliasEngine`/`combatEngine`/`diceEngine`/`formulaEngine` excluídos); `0` violações de pureza em `domain/` e `engines/`. |
+| `EST-03` | 2, 7, 9, 13 | Resolvido | `rollService`, `migrationService` e `utils/stringUtils` removidos; serviços segregados em 25 módulos por agregado em `src/services/`. |
+| `EST-04` | 3–12 | Resolvido | Decomposição executada em todas as áreas (`App`/`MainApp`/`StandaloneSheetApp`, `BoardViewport` + hooks/layers/toolbar, `CharacterSheetModal` + reducers/tabs, `CharactersSidebarList`, `NoteEditorModal`/`JournalWorkspace`, `RollMessageCard`/`ChatSidebarPanel`, `ScenesManagerModal`, `LoginScreen`, `TokenSprite`/`TokenModal`). Observação de tamanho (>300 linhas) registrada na auditoria 4.1.7 abaixo. |
+| `EST-05` | 1–12 | Resolvido | Implementação única para cada regra de negócio (ver lista completa na auditoria 4.1.3 abaixo). |
+| `EST-06` | 1, 5, 9 | Resolvido | Removidas heurísticas por palavra-chave/regex em `CpFlashIcons`, classificação de rolagem e atalhos; metadados explícitos obrigatórios. |
+| `EST-07` | 5, 8, 9, 11 | Resolvido | Formulários em `useReducer`, `TargetSelectionContext` só por IDs, remoção de refs mutadas como prop e uso antes da declaração. |
+| `EST-08` | 2–13 | Resolvido | Padronização total de `WindowModal`, `CPButton`, `ConfirmDialog`, `SavingThrowFields`, `DebouncedField` e `Toast`; verificado por `phase13-perf-and-ui.test.jsx`. |
+| `EST-09` | 3–13 | Resolvido | Exports/props/ramos mortos, variáveis CSS não usadas e arquivos legados removidos; `oxlint --deny-warnings` com `0` avisos. |
+| `EST-10` | 2 | Resolvido | Todas as 22 ocorrências literais de `vtt_realtime/...` substituídas por `src/infra/rtdbPaths.js`; `tests/unit/infra/paths.test.js`. |
+| `EST-11` | 1 | Resolvido | Geração de IDs centralizada em `src/infra/ids.js` + `ID_PREFIXES` em `src/domain/constants.js`; `tests/unit/infra/ids.test.js`. |
+
+#### 9.7 Processo (`PROC-01` a `PROC-04`)
+
+| ID | Fase | Status | Evidência principal |
+| :--- | :---: | :---: | :--- |
+| `PROC-01` | 0–15 | Resolvido | `npm run test` (`93` arquivos, `698` testes) + `npm run test:rules` (`21` arquivos, `122` testes adversariais B1–B7 nos emuladores). |
+| `PROC-02` | 0, 13 | Resolvido | `oxlint --deny-warnings` (`0` erros, `0` avisos) + `scripts/check-layers.mjs --strict` (`0` violações) + `scripts/check-indexes.mjs`. |
+| `PROC-03` | 13, 15 | Resolvido | Documentos históricos removidos na Fase 13; `DIRETRIZES_ARQUITETURA.md`, `README.md` e `REGISTRO_REFATORACAO.md` atualizados na Fase 15. |
+| `PROC-04` | 0 | Resolvido | Desenvolvimento local aponta para emuladores por padrão (`npm run dev` = `dev:emu`), com bloqueio explícito contra produção fora de `dev:prod`. |
+
+---
+
+### Auditoria Final contra a Seção 4 ("Definição de zero débito")
+
+#### 4.1 Código
+
+| Critério | Resultado | Evidência objetiva e observações honestas |
+| :--- | :---: | :--- |
+| **4.1.1** Nenhum SDK fora de `services/` e `infra/` | **PASSOU** | `npm run lint:layers` (`--strict`): `0` violações em `290` arquivos. |
+| **4.1.2** `domain/` e `engines/` são puros | **PASSOU** | `npm run lint:layers` (`--strict`): `0` violações de pureza (sem React, Firebase, `window`, `document`, storage, `Date.now`, `Math.random`). |
+| **4.1.3** Uma implementação por regra de negócio | **PASSOU** | Conferido por revisão: tipo de rolagem (`engines/rolls/rollClassifier.js`), gatilhos e assistências (`engines/combat/triggersAndAssists.js`), composição de dano (`engines/rolls/damageComposer.js`), defaults/savingThrow (`domain/defaults.js`), importação do compêndio (`engines/compendium/compendiumMapper.js`), parse de comandos `/r` (`engines/chat/chatCommandParser.js`), identidade do remetente (`domain/speakerIdentity.js`), permissões (`domain/permissions.js` + `domain/audience.js`), árvore de pastas (`engines/folders/folders.js`), geometria (`engines/geometry/`), matcher de aliases (`engines/journal/aliasMatcher.js`), geração de IDs (`infra/ids.js`). |
+| **4.1.4** Nenhuma heurística por nome ou regex para classificar dados | **PASSOU** | `CpFlashIcons` declarativo, `rollClassifier` estrutural, `targetResolution` por ID, `CombatActionsProvider`/`useAoeDemarcation`/`useSnowballProjectiles`/`useTokenSpeech` sem casamento por nome. |
+| **4.1.5** Nenhum código de compatibilidade legado nem migração no app; tabela de adaptadores vazia | **PASSOU** | `migrationService.js` removido, `0` ocorrências de `TRANSITION(` em `src/` (`phase13-perf-and-ui.test.jsx`), tabela de adaptadores vazia. |
+| **4.1.6** Nenhum `catch` silencioso em fluxos que alteram dados | **PASSOU** | `no-empty: "error"` ativo; varredura de todos os `catch` em `src/` confirmou `0` catches silenciosos em mutações (os 2 `.catch(() => ...)` em `useMediaUrl.js` são apenas fallback de leitura de imagem não acessível). |
+| **4.1.7** Responsabilidade única (componentes > ~300 linhas justificados) | **PASSOU COM JUSTIFICATIVA** | A decomposição removeu os God Components originais (ex.: `CharacterSheetModal` 4.073 → 718 linhas; `BoardViewport` 3.791 → 1.523 linhas; `VTTLayout` 1.545 → eliminado em favor de `AppShell`/layout). Ainda existem **30 arquivos** em `src/components/` acima de 300 linhas — em especial `BoardViewport.jsx` (1.523 linhas, que ainda concentra os handlers de mouse/pointer do canvas, seleção/arraste de desenhos e coordenação das camadas), `SheetRollsTab.jsx` (889), `CompendiumModal.jsx` (844), `CharacterSheetModal.jsx` (718), `NoteEditorModal.jsx` (673), `SheetAttributesTab.jsx` (654), `JournalGraphWebView.jsx` (589), `CharactersSidebarList.jsx` (544), `TokenModal.jsx` (513), `JournalWorkspace.jsx` (509) e `RegisterForm.jsx` (501). A maioria do volume decorre de estilos inline preservados pelo Princípio 7 (fidelidade visual), mas `BoardViewport.jsx` (handlers de desenho/seleção) e `SheetRollsTab.jsx` são candidatos naturais a extração incremental se receberem novas features futuras (regra §1.2 das `DIRETRIZES_ARQUITETURA.md`). |
+| **4.1.8** Componentes base reaproveitados (`components/ui/`) | **PASSOU** | `0` overlays manuais (`.cp-modal-overlay` restrito a `WindowModal.jsx`) e `0` `<button className="cp-btn">` fora de `CPButton.jsx` (`phase13-perf-and-ui.test.jsx`). |
+| **4.1.9** Estado sem duplicação e contextos memorizados | **PASSOU** | Todos os 8 `*Provider.jsx` em `src/contexts/` usam `useMemo`; formulários em `useReducer`; `TargetSelectionProvider` só por IDs; zero refs mutadas como prop. |
+| **4.1.10** Nenhum código morto | **PASSOU** | `oxlint --deny-warnings` com `0` avisos, `src/utils/` e `src/constants/` removidos, CSS auditado na Fase 13. |
+| **4.1.11** `npm run check` com 0 erros e 0 avisos | **PASSOU** | Verificado nesta sessão (`0` erros, `0` avisos de lint, `0` violações de camadas, `0` avisos de build, `820` testes aprovados). |
+
+#### 4.2 Banco
+
+| Critério | Resultado | Evidência objetiva e observações honestas |
+| :--- | :---: | :--- |
+| **4.2.1** Produção no Schema v2 com `0` violações em `audit-v2` | **VERIFICADO NA FASE 14** | Confirmado no cutover da Fase 14 (`158` documentos, `9` validadores, `0` violações). *Não reexecutado contra produção na Fase 15 por respeito ao gate de autorização de acesso à produção.* |
+| **4.2.2** Nenhum nó ou campo legado restante | **VERIFICADO NA FASE 14** | Confirmado por `M001–M011` + `audit-v2` em produção na Fase 14 (`0` violações) e no ensaio `phase13-m011-cleanup` / `phase14-rehearsal-and-restore` nesta sessão. |
+| **4.2.3** Regras e índices publicados idênticos ao repositório | **VERIFICADO NA FASE 14** | Regras v2 e `13` índices (`READY`) publicados no cutover da Fase 14; nenhum arquivo de regras ou índices foi alterado na Fase 15. `npm run check:indexes` verde. |
+
+#### 4.3 Testes
+
+| Critério | Resultado | Evidência objetiva e observações honestas |
+| :--- | :---: | :--- |
+| **4.3.1** Todas as suítes (engines, domínio, serviços, regras B1–B7, concorrência e migrações) passam | **PASSOU** | `npm run test`: `93` arquivos / `698` testes aprovados; `npm run test:rules`: `21` arquivos / `122` testes aprovados (inclui blocos B1–B7 e `M001→M011` + `restore-production`). |
+| **4.3.2** Nenhum teste pulado ou marcado com `.only` | **PASSOU (COM RESSALVA DE AMBIENTE)** | `0` testes pulados e `0` `.only` nesta execução (`820/820` executados e aprovados). Ressalva honesta: `tests/emulator/phase14-rehearsal-and-restore.test.js:209` contém um `it.skip` condicional que só dispara em clones sem snapshot em `local-data/snapshots/`. |
+| **4.3.3** Roteiros manuais da Seção 11 executados com o usuário após cutover | **PARCIAL (PENDENTE REDEPLOY DO FIX DE WHEEL)** | O usuário executou as validações básicas pós-Fase 14 apontando apenas o aviso de listener passivo `wheel` no tabuleiro (corrigido nesta Fase 15). O fix de `wheel` ainda não foi publicado no Hosting (aguarda autorização de commit e deploy) e deve ser conferido no navegador após o deploy. |
+
+#### 4.4 Documentação
+
+| Critério | Resultado | Evidência objetiva |
+| :--- | :---: | :--- |
+| **4.4.1** `DIRETRIZES_ARQUITETURA.md` igual ao código e dados finais (+ governança futura) | **PASSOU** | Reescrito integralmente nesta Fase 15 com Seção 1 de Governança Evolutiva, Schema v2, Security Rules, subsistemas e Design System reais. |
+| **4.4.2** `REGISTRO_REFATORACAO.md` com o registro completo da Refatoração 2 | **PASSOU** | Fases 0 a 15 documentadas, tabela de adaptadores vazia, todos os 104 IDs da Seção 9 fechados e auditoria final registrada. |
+| **4.4.3** `README.md` com setup, emuladores, testes, scripts e roteiro de deploy/cutover | **PASSOU** | Reescrito integralmente nesta Fase 15 refletindo os comandos reais de `package.json` e `scripts/`. |
+
+---
+
+**Encerramento da Refatoração 2 (Gate G15):** Fase 15 concluída com `npm run check` 100% verde (`820` testes aprovados, `0` avisos, `0` violações de camadas). Aguardando autorização explícita do usuário para `git commit` e eventual `firebase deploy --only hosting --account <conta>` do ajuste do listener `wheel`.

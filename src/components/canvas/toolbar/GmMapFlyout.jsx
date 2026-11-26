@@ -19,7 +19,7 @@ export default function GmMapFlyout({
     <div
       className="vtt-tool-flyout"
       style={{ minWidth: "200px" }}
-      onWheel={(e) => e.stopPropagation()}
+      data-wheel-ignore="true"
       onMouseDown={(e) => e.stopPropagation()}
     >
       <FlyoutButton

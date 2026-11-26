@@ -19,6 +19,7 @@ export default function BoardTextEditor({
 
   return (
     <div
+      data-wheel-ignore="true"
       onMouseDown={(e) => e.stopPropagation()}
       style={{
         position: "absolute",

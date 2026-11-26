@@ -1,962 +1,546 @@
-# Diretrizes de Arquitetura, Engenharia de Dados e Design System — ClubPenguinVTT
+# Diretrizes de Arquitetura, Engenharia de Dados e Governança — ClubPenguinVTT (v2)
 
-Este documento é a **fonte única da verdade (Single Source of Truth)** para a arquitetura de software, modelagem de banco de dados, segurança, pipeline de mídia, regras de negócio e padrões visuais do **ClubPenguinVTT**. Toda refatoração e nova funcionalidade implementada no projeto deve seguir rigorosamente os padrões definidos aqui.
+Este documento é a **fonte única da verdade (Single Source of Truth)** para a arquitetura de software, modelagem de dados (Schema v2), segurança, regras de negócio, design system e **governança evolutiva** do **ClubPenguinVTT**.
 
----
-
-## 1. Princípios Gerais e Regras Inegociáveis
-
-1. **Plano Firebase Spark (Custo Zero / Serverless Client-Driven)**:
-   - Toda a lógica de processamento de regras de RPG, resolução de fórmulas, automação de combate, compressão de imagens e remoção de fundo de tokens roda **no cliente (navegador)**, protegida por **Security Rules** rigorosas no Firebase (sem dependência de Cloud Functions ou Firebase Storage pagos do plano Blaze).
-2. **Arquitetura Híbrida de Banco de Dados**:
-   - **Cloud Firestore**: Armazena dados persistentes, documentos estruturados e entidades filtráveis por permissão (Campanhas, Cenas/Mapas, Fichas de Personagem, Pastas, Compêndio, Diários/Notas, Histórico de Chat/Rolagens e Repositório de Mídia em documento único por arquivo).
-   - **Firebase Realtime Database (RTDB)**: Armazena estados efêmeros de **alta frequência e baixa latência** em nós irmãos e desacoplados (`tokens`, `fog`, `drawings`, `pings` e `presence`), evitando re-renderizações cruzadas e poupando a franquia diária de escritas do Firestore.
-3. **Preparação Nativa para Múltiplas Campanhas (`campaignId` Universal)**:
-   - Mesmo operando com a campanha padrão (`DEFAULT_CAMPAIGN_ID = "main-table"`), **todos os documentos do Firestore e nós do RTDB devem conter explicitamente o campo `"campaignId"` dentro do próprio payload JSON** (além de estarem sob o caminho da campanha).
-   - Parâmetros de URL de janelas destacadas (`?campaignId=...&sheetId=...`), canais de sincronização entre abas (`BroadcastChannel`) e chaves do cache local `IndexedDB` (`${campaignId}:${mediaId}`) devem sempre incluir `campaignId`.
-4. **Política de "Falsa Exclusão" (Soft Delete no Firestore vs. Hard Delete no RTDB)**:
-   - **No Firestore (`characters`, `folders`, `notes`, `scenes`, `compendium`, `messages`)**: Exclusões acionadas na interface **nunca apagam fisicamente o documento (`deleteDoc`)**. Toda exclusão em tela aplica **Soft Delete** (`isDeleted: true`, `deletedAt: serverTimestamp()`, `deletedBy: uid`), ocultando o item na interface e preservando tanto o documento quanto suas mídias em `media/{mediaId}` para auditoria ou restauração direta no banco.
-   - **Exclusão de Pastas (Fichas e Diário)**: Ao excluir uma pasta que possua subpastas, fichas ou cards de diário, o sistema deve exibir confirmação perguntando se o usuário deseja **(a) ocultar também todos os cards/fichas internos** ou **(b) mover os itens internos para a pasta pai** antes de ocultar a pasta *(decisão D-2, 2026-11-13: os itens vão para a pasta pai, não para a raiz)*.
-     - Hoje as subpastas da pasta excluída são ocultadas e o conteúdo delas vai para a pasta pai. **Escopo futuro (D-2)**: as subpastas devem ir inteiras para a pasta pai, preservando a hierarquia.
-   - **Quem pode excluir (decisão D-3, 2026-11-13)**: cada jogador só pode excluir (Soft Delete) o que é **seu** (`ownerId === auth.uid`). `editableBy` e o escopo `party` concedem apenas edição, nunca exclusão. O Mestre pode excluir tudo e é o **único** que apaga mensagens do chat. A regra vale na UI, nos hooks/serviços e nas Security Rules (alterar `isDeleted`/`deletedAt`/`deletedBy` só pelo dono ou pelo Mestre; *hard delete* só pelo Mestre).
-   - **No Realtime Database (`tokens` e `drawings`)**: Elementos táticos efêmeros do tabuleiro são excluídos permanentemente (`remove()`) ao serem removidos do mapa.
-5. **Isolamento Estrito de Autoria e Controle de Acesso**:
-   - Cada jogador autenticado pode criar, mover, editar ou excluir **apenas seus próprios desenhos no mapa (`authorId === auth.uid`), seus próprios tokens e suas próprias fichas (`ownerId === auth.uid` ou incluído em `editableBy`)**.
-   - O Mestre (`gmId` / `GM_EMAIL`) possui permissão global de leitura, edição e moderação sobre todas as entidades da campanha.
-6. **Regra de Sincronização Ficha ↔ Token (Diferenciação Mestre vs. Players)**:
-   - **Fichas de Players (`ownerId !== gmId`)**: A ficha e o token do jogador no mapa representam **a mesma entidade**. Alterações de Vida (`hp`), Energia (`mp`), Defesa (`defense`), Nome (`name`), Cor (`cardColor`) e Avatar feitas na ficha atualizam automaticamente o token na cena ativa, e ajustes rápidos feitos no token atualizam a ficha no Firestore.
-   - **Fichas do Mestre (`ownerId === gmId` ou `type === "npc"`)**: A ficha funciona como **matriz/template**. Cada token instanciado no mapa a partir de uma ficha do Mestre possui vida (`hpCurrent`/`hpMax`), Defesa (`defense`) e recursos **100% individuais e autoritativos no tabuleiro**, permitindo múltiplos inimigos idênticos em cena sem que o dano sofrido ou ajustes em um token alterem a ficha-matriz ou os demais tokens *(decisão A22, 2026-11-16: a Defesa do token é a fonte autoritativa em cena tanto para jogadores quanto para o Mestre)*.
-7. **Estilos Inline Atuais como Fonte da Verdade Visual (CSS)**:
-   - O visual aprovado e mais atualizado do sistema encontra-se implementado nos estilos inline (`style={{ ... }}`) dos componentes atuais. Na extração de classes CSS e componentes base (`src/components/ui/`), **os valores visuais dos estilos inline têm prioridade absoluta sobre definições antigas de `index.css` e `App.css`**, garantindo fidelidade visual idêntica.
-8. **Diretriz de UI/UX Limpa**:
-   - **Proibido incluir textos explicativos em subtítulos, antes de botões ou locais similares.** Toda regra de negócio deve ser tratada exclusivamente dentro do código, sem precisar ser explicada ou declarada explicitamente na tela.
-9. **Controle de Git e Deploy**:
-   - Nenhum `git commit` ou `firebase deploy` deve ser executado sem autorização explícita do usuário.
+> **Nota para Agentes de IA e Desenvolvedores:** Sempre que este documento for anexado a uma solicitação de correção de bug, alteração ou nova funcionalidade, **a Seção 1 é de cumprimento obrigatório antes de qualquer edição de arquivo**.
 
 ---
 
-## 2. Arquitetura de Pastas e Camadas de Software (`src/`)
+## 1. Protocolo Obrigatório para Futuras Correções e Novas Funcionalidades
 
-A aplicação segue uma arquitetura em camadas com separação estrita de responsabilidades (**Views/UI → Hooks/Contexts → Services de Domínio → Engines Puros / Infra Firebase**):
+O objetivo desta governança é impedir o retorno de código acoplado, duplicado, frágil ou fora de camada (*God Components*, regras duplicadas e "puxadinhas"), eliminando a necessidade de refatorações globais futuras.
+
+### 1.1. Regra de Correção Estrutural (Zero "Puxadinhas")
+
+Quando um erro, bug ou comportamento indesejado for relatado:
+
+1. **Proibido remendo pontual ("puxadinha"):**
+   - **Nunca** mascare sintomas com `if` defensivo isolado na UI, fallback silencioso (`|| "1d6"`, `|| 10`, `characters[0]`), cópia local de regra de negócio, estado duplicado (`ref + state`), `catch` vazio ou `setTimeout` arbitrário para esconder corrida.
+2. **Diagnóstico da causa-raiz estrutural:**
+   - Trace o fluxo completo atravessando as camadas (`components → hooks/contexts → services → infra/engines/domain` + `firestore.rules` / `database.rules.json` / `firestore.indexes.json`).
+   - Identifique **qual camada é dona da invariante quebrada** e corrija o problema nessa autoridade única.
+3. **Varredura horizontal do mesmo padrão:**
+   - Antes de editar, busque em todo o repositório se o mesmo defeito estrutural existe em outros módulos (por exemplo: outros listeners DOM, outros formulários, outras coleções ou outras queries) e corrija a estrutura de forma consistente.
+4. **Prova por teste:**
+   - Escreva ou amplie um teste que reproduza o defeito (falharia antes da correção) e valide a correção + casos de borda.
+
+### 1.2. Regra de Evolução Estrutural (Avaliar, Perguntar e Confirmar ANTES de Codificar)
+
+Para **qualquer adição de funcionalidade ou modificação de comportamento atual**, o agente **DEVE parar e alinhar com o usuário ANTES de alterar o código**, seguindo estas etapas:
+
+1. **Análise de Impacto sob 3 Lentes Obrigatórias:**
+   - **Arquitetura de Software e Camadas:**
+     - Quais camadas serão tocadas (`domain/`, `engines/`, `infra/`, `services/`, `hooks/`, `contexts/`, `components/`)?
+     - A separação de responsabilidades é preservada (`npm run lint:layers` com 0 violações)?
+     - Algum componente ou serviço passará a acumular duas responsabilidades ("X **e** Y") ou crescer acima de ~300 linhas sem justificativa? Se sim, propor a extração/decomposição já no desenho.
+   - **Padrões de Projeto:**
+     - Qual padrão oficial da Seção 3.2 acomoda a mudança de forma extensível (ex.: *Strategy/Registry* em vez de `if/else`, *Reducer* para estado de formulário/ferramenta, *Policy Object* para regras de acesso/turno, *Command* + *Saga* para mutações compostas, *Data Mapper* para persistência)?
+   - **Arquitetura de Dados, Segurança e Cotas Spark:**
+     - Qual entidade/coleção é a **autoridade única** do novo dado? Há projeções derivadas?
+     - Que invariantes novas ou existentes são afetadas?
+     - Exige mudança em `firestore.rules` ou `database.rules.json` (e novos testes adversariais no emulador)?
+     - Exige nova consulta composta em `src/infra/queries.manifest.js` e índice em `firestore.indexes.json`?
+     - Qual o impacto em leituras/escritas diárias no plano Spark (50k leituras / 20k escritas)?
+     - Exige migração de dados existentes? Se sim, deve nascer em `scripts/migrations/` (idempotente, com `--dry-run` e validador em `scripts/migrations/lib/auditValidators.mjs`), **nunca** como código de migração/compatibilidade dentro de `src/`.
+2. **Apresentação de Opções e Recomendação:**
+   - Quando houver mais de uma forma válida de estruturar a feature, apresentar brevemente as opções (prós, contras e impacto estrutural) e indicar a recomendada.
+3. **Perguntas e Confirmação Explícita (Template Obrigatório Pré-Código):**
+   - Antes de editar qualquer arquivo em novas funcionalidades ou mudanças de comportamento, o agente deve responder com um resumo objetivo contendo:
+     - **Diagnóstico / Objetivo:** qual fluxo muda e qual problema estrutural será resolvido;
+     - **Opções de Implementação e Padrão de Projeto:** alternativas avaliadas e recomendação fundamentada na Seção 3.2;
+     - **Impacto em Camadas, Dados, Segurança e Spark:** arquivos/camadas tocados, entidade autoritativa, regras (`firestore.rules`/`database.rules.json`), índices (`queries.manifest.js`/`firestore.indexes.json`), migração em `scripts/migrations/` (se houver) e impacto em leituras/escritas;
+     - **Perguntas de Confirmação:** dúvidas objetivas de domínio, permissões, formato de dados e UX — aguardando aprovação explícita do usuário antes de iniciar a implementação.
+
+### 1.3. Anti-Padrões Estritamente Proibidos
+
+| Anti-padrão proibido | Caminho estrutural obrigatório |
+| :--- | :--- |
+| Importar `firebase/*` ou `src/infra/*` em `components/`, `hooks/`, `contexts/`, `domain/` ou `engines/` | Encapsular todo I/O em `src/services/` e adaptadores em `src/infra/`. |
+| Colocar lógica de negócio, cálculos de RPG ou regras de permissão dentro de JSX | Implementar em `src/domain/` ou `src/engines/` (100% puro) e consumir via `services/`/`hooks/`. |
+| Inferir tipo/ícone/alvo por nome, texto ou regex em runtime | Usar metadados explícitos (`roll.kind`, `icon`, `tokenId`, `characterId`, `type`). |
+| Sobrescrever arrays inteiros de coleções concorrentes da ficha/chat | Usar mapas indexados por ID (`attributes`, `skills`, `abilities`, `inventory`, `rollGroups`, `appliedEffects`) e escrita por caminho de campo ou transação. |
+| Gravar HP/MP/consumíveis por valor absoluto a partir de snapshot | Usar transação idempotente com delta relativo + `opId` em `recentOps`. |
+| Deixar `catch` vazio, `.catch(() => {})`, `onError: () => {}` ou apenas `console.warn` em mutações | Lançar `AppError` nos serviços e exibir retorno via `notificationService` (`Toast`) nos hooks. |
+| Usar `onWheel` em JSX chamando `e.preventDefault()` | Registrar listener nativo com `addEventListener("wheel", ..., { passive: false })` via callback ref/effect, filtrar com `shouldHandleWheelZoom` (`src/components/ui/wheelZoom.js`) e marcar áreas roláveis/interativas com `data-wheel-ignore="true"`. |
+| Criar overlays/botões/diálogos manuais fora do Design System | Reutilizar `WindowModal`, `CPButton`, `ConfirmDialog`, `DebouncedField`, `SavingThrowFields`, `Toast`. |
+| Adicionar textos explicativos em subtítulos ou antes de botões | Tratar regras exclusivamente no código; UI limpa. |
+| Criar código de compatibilidade com schema antigo dentro de `src/` | Migrar dados uma única vez por script versionado em `scripts/migrations/`. |
+
+### 1.4. Critério de Conclusão de Toda Alteração
+
+Nenhuma tarefa é considerada concluída até que:
+1. `npm run check` (`lint`, `lint:layers`, `check:indexes`, `test`, `test:rules`, `build`) termine com **0 erros e 0 avisos**.
+2. Novas regras de negócio, regras de segurança ou fluxos concorrentes tenham testes dedicados (unitários e/ou emulador).
+3. Se contratos de dados, camadas, índices ou regras mudarem, este `DIRETRIZES_ARQUITETURA.md` e `src/infra/queries.manifest.js` sejam atualizados na mesma entrega.
+4. `git commit`, `git push`, `firebase deploy` e qualquer acesso à produção aguardem **autorização explícita do usuário**.
+
+---
+
+## 2. Princípios Inegociáveis da Arquitetura v2
+
+1. **Plano Firebase Spark (Custo Zero / Client-Driven):**
+   - Toda lógica de RPG, fórmulas, combate, compressão WebP e remoção de fundo por *Flood-Fill* roda no navegador, protegida por Security Rules rigorosas. Sem Cloud Functions, sem Firebase Storage pago e sem `media/*/chunks`.
+   - Cotas gratuitas de referência: 50.000 leituras, 20.000 escritas e 20.000 exclusões/dia no Firestore.
+2. **Arquitetura Híbrida Firestore + RTDB:**
+   - **Firestore:** dados persistentes, estruturados e filtráveis por audiência (`campaigns`, `members`, `invites`, `characters`, `folders`, `notes`, `scenes`, `compendium`, `messages`, `media`, `state/turn`, `state/chat`, `pendingCosts`, `platformAdmins`, `appConfig/runtime`).
+   - **RTDB:** estado tático de alta frequência e baixa latência sob `vtt_realtime/{campaignId}/`, separado em nós irmãos (`meta`, `presence`, `tokens`, `hiddenTokens`, `tokenSecrets`, `fog`, `drawings`, `pings`), sem `.read` ancestral na campanha.
+3. **Escopo Multi-Campanha (`campaignId`) com Regra Distinta por Banco:**
+   - **Firestore:** `campaignId` obrigatório no caminho **e** no payload de todo documento (validado nas regras como igual ao caminho), além de URLs (`?campaignId=...&sheetId=...`), canais multi-janela e chaves do `IndexedDB` (`${campaignId}:${mediaId}`).
+   - **RTDB:** `campaignId` e `sceneId` vêm **exclusivamente do caminho** `vtt_realtime/{campaignId}/.../{sceneId}/...` e **não** são gravados dentro dos nós.
+4. **Política de Exclusão (Soft Delete vs. Hard Delete) e Confirmações (U6 / U6a / D-2 / D-3):**
+   - **Firestore** (`characters`, `folders`, `notes`, `scenes`, `compendium`, `messages`): a UI nunca usa `deleteDoc`; grava `isDeleted: true`, `deletedAt: serverTimestamp()`, `deletedBy: uid`. Restauração ocorre direto no banco (sem UI de lixeira). `media` é imutável e preservada (sem exclusão nem soft delete).
+   - **Quem exclui (D-3):** cada jogador só faz soft delete do que é seu (`ownerId === auth.uid`); `editableBy` e `scope: "party"` concedem apenas edição. O Mestre exclui tudo e é o único que apaga mensagens do chat.
+   - **Pastas (D-2):** excluir pasta pergunta se o usuário deseja **(a) mover itens e subpastas inteiras para a pasta pai** (preservando a hierarquia) ou **(b) ocultar tudo** (apenas o que o executor tem permissão para excluir, em lote atômico).
+   - **RTDB** (`tokens`/`hiddenTokens`/`tokenSecrets`, `drawings`, `pings`): exclusão física (`remove()`).
+   - **Confirmações (U6 / U6a):** obrigatória em todas as exclusões de entidades e itens internos da ficha, **exceto** excluir token, apagar desenhos selecionados e revelar/esconder áreas individuais de névoa. Os dois botões globais do Mestre (*Apagar Todos os Desenhos* e *Cobrir Tudo*) **pedem confirmação**.
+5. **Identidade, Associação e Autoridade Única do Mestre (D-DER-1, D-DER-2, D-DER-7, D-DER-8):**
+   - Estar autenticado é diferente de ser membro da campanha. Acesso exige `members/{uid}` no Firestore e `meta/members/{uid}: true` no RTDB.
+   - Login exclusivamente por e-mail verificado (`email_verified == true`) ou Google; criação de campanhas restrita a `platformAdmins/{uid}`; revogação de membro/convite corta acesso imediatamente nos dois bancos.
+   - O Mestre é exclusivamente `campaign.gmId` (espelhado em `meta/gmId`), sem nenhum e-mail fixo em código ou regras. "Visão Player" é apenas modo de UI, nunca fronteira de segurança.
+6. **Autoridade Única de Dados e Projeção Ficha ↔ Token (U3 / D-DER-4 / A22):**
+   - Classificação PC vs. NPC depende exclusivamente de `character.type` (`"pc" | "npc"`).
+   - **PC:** a ficha no Firestore é a verdade universal para HP, MP, Defesa, nome, cor, imagem, `sizeInCells` e `showName`. Tokens de PC no RTDB são **projeções versionadas por `rev`**; edições feitas pelo token gravam na ficha e convergem nos tokens.
+   - **NPC e Token Livre:** instâncias independentes no tabuleiro; Defesa, HP, MP e `showBarsToPlayers` vivem com autoridade em `tokenSecrets/{sceneId}/{tokenId}` (anti-spoiler).
+7. **Modelo de Confiança de Rolagens (U2) e Anti-Spoiler (D-DER-3):**
+   - Rolagens de dados continuam no navegador ("entre amigos") — valores rolados não são verificados no servidor.
+   - Em contrapartida, Defesa e HP de NPCs nunca chegam pela rede a quem não pode lê-los; avaliação de acerto é híbrida (local quando o atacante pode ler a Defesa; pendente para o cliente do Mestre quando não pode) e `appliedEffects` é exclusivo do Mestre.
+8. **Fidelidade Visual e UI Limpa:**
+   - Estilos inline consolidados + componentes base de `src/components/ui/` são a fonte da verdade visual. Proibido inserir textos explicativos em subtítulos, perto de botões ou em modais (feedback de erro via `Toast` ou diálogo de erro é permitido).
+9. **Ambiente Seguro e Gates Operacionais:**
+   - Desenvolvimento local roda **sempre contra os Emuladores Firebase** (`npm run dev` / `npm run dev:emu`). Produção em dev exige `npm run dev:prod` (`VITE_ALLOW_PRODUCTION=true`).
+   - Nenhum `git commit`, `git push`, `firebase deploy` ou leitura/escrita em produção ocorre sem autorização explícita do usuário.
+
+---
+
+## 3. Arquitetura de Software, Camadas e Padrões de Projeto
+
+### 3.1. Camadas e Regras de Dependência
+
+```text
+app/         →  (composição: pode importar todas as camadas)
+components/  →  components/, hooks/, contexts/, domain/, engines/
+hooks/       →  hooks/, contexts/, services/, domain/, engines/
+contexts/    →  contexts/, hooks/, services/, domain/, engines/
+services/    →  services/, infra/, domain/, engines/
+engines/     →  engines/, domain/          [100% PURO]
+domain/      →  domain/                    [100% PURO]
+infra/       →  infra/, domain/, SDKs externos (firebase/*, APIs do navegador)
+```
+
+**Garantias automatizadas (`npm run check`):**
+- `scripts/check-layers.mjs --strict`: garante 0 violações de dependência entre camadas, 0 imports de `firebase/*` ou `infra/` fora de `services/` e `infra/`, 0 violações de pureza em `domain/` e `engines/` (proibidos React, Firebase, `window`, `document`, `localStorage`, `sessionStorage`, `indexedDB`, `Date.now`, `Math.random`) e 0 arquivos em diretórios fora da arquitetura-alvo.
+- `.oxlintrc.json` + `oxlint --deny-warnings`: `no-empty: "error"`, `react/rules-of-hooks: "error"`, `react/only-export-components: "error"`, 0 avisos tolerados.
+
+### 3.2. Padrões de Projeto Adotados
+
+| Padrão | Onde vive | Finalidade |
+| :--- | :--- | :--- |
+| **Functional Core, Imperative Shell** | `src/domain/`, `src/engines/` (puro) vs. `src/services/` (I/O) | Regras de negócio 100% determinísticas e testáveis sem Firebase nem DOM. |
+| **Ports & Adapters** | `src/infra/` (`firebase`, `mediaCache`, `crossWindowTransport`, `browserStorage`, `clock`, `ids`, `imageCompression`) | Isolar plataforma/SDKs e permitir testes com stubs/emuladores. |
+| **Serviço por Agregado** | 25 módulos em `src/services/` (1 dono por escrita/agregado) | Eliminar escritas duplicadas e centralizar validação, `assertClientUpToDate()` e permissões. |
+| **Data Mapper (`withConverter`)** | `src/infra/converters/` (`firestoreConverters.js`, `rtdbMappers.js`) | Normalização e aplicação de `domain/defaults.js` uma única vez na fronteira do banco. |
+| **Command** | Métodos explícitos nos serviços (`applyResourceDelta`, `moveFolder`, `activateScene`, etc.) | Mutações nomeadas, auditáveis e cobertas por testes. |
+| **Saga com Registro + Idempotência** | `operationRunner.js`, `combatService.js`, `allyCostService.js`, `transactions.js` | Mensagem `pending` (`opId`) + transações idempotentes (`recentOps` podado em 50) + recuperação automática. |
+| **Projeção + Reconciliação (CQRS-lite)** | `tokenService.js`, `useBoardReconciliation.js`, `memberService.reconcileMirrors` | Uma autoridade por dado; cópias convergentes por `rev` monotônico ou reconciliação do Mestre. |
+| **Strategy / Registry** | `src/components/chat/messageRenderers.js`, `engines/rolls/rollClassifier.js`, `boardConstants.js` | Extensão de tipos de mensagem, rolagem e ferramentas sem `if/else` monolítico. |
+| **State Machine / Reducer** | `useBoardTools.js`, `useNoteDraft.js`, `sheetFormReducers.js`, `compendiumReducer.js`, `sceneEditorReducer.js`, `tokenModalState.js` | Estado coeso de formulários, rascunhos e ferramentas sem dezenas de `useState`. |
+| **Policy Object** | `src/domain/permissions.js`, `src/engines/turn/turnPolicy.js` + `TurnPolicyProvider` | Predicados únicos compartilhados entre UI, serviços e espelhados nas Security Rules; Modo de Turno trocável. |
+| **Observer via Hooks** | `src/hooks/use*.js` e `src/contexts/*Provider.jsx` | Assinaturas (`onSnapshot`/`onValue`) com ciclo de vida React controlado, dependências estáveis e valores memorizados. |
+| **Injeção de Dependências** | `clock`, `random`/`rng`, `firestoreDb`, `realtimeDb`, `TurnPolicyProvider` (`policy` prop) | Determinismo total nos testes unitários e de emulador. |
+
+### 3.3. Árvore de Diretórios Atual (`src/`)
 
 ```text
 src/
-├── assets/                          # Fontes locais e recursos estáticos de build
-├── constants/
-│   ├── authorizedUsers.js           # Whitelist inicial de e-mails, papel do Mestre (GM_EMAIL) e helpers de autorização
-│   └── zLayers.js                   # Referências JS (Z_LAYERS) para a escala oficial de camadas --z-* (Seção 7.2)
-├── contexts/
-│   ├── AuthContext.jsx              # Autenticação Firebase (Google + Email/Senha), perfil e verificação de whitelist
-│   ├── CampaignContext.jsx          # Estado da campanha ativa (campaignId), cena ativa, jogadores e presença RTDB
-│   └── BoardTokensContext.jsx       # (Fase 5: BoardTokensContext.js + BoardTokensProvider.jsx) tokens da cena ativa; substitui o boardSyncRef
-├── engines/                         # Motores PUROS (sem dependências de React, Firebase ou localStorage)
-│   ├── aliasEngine.js               # Normalização de texto, parser anti-spoiler de aliases e construtor do Grafo (Teia)
-│   ├── combatEngine.js              # Constantes táticas, avaliação de acerto/CD, geometria de alcance/AoE e regras de turno
-│   ├── diceEngine.js                # RNG criptográfico (window.crypto) e parser de dados (NdX, kh, kl)
-│   ├── formulaEngine.js             # Resolução de variáveis da ficha (@forca, @pericia) e avaliador aritmético seguro
-│   └── imageCompressor.js           # Compressão e redimensionamento adaptativo client-side para WebP via Canvas
-├── services/                        # Orquestração de regras de negócio e persistência (Firestore + RTDB + IndexedDB)
-│   ├── firebase.js                  # Inicialização do Firebase Auth, Firestore e Realtime Database
-│   ├── mediaService.js              # Persistência em media/{mediaId} (documento único, < 800 KB) e cache IndexedDB por campanha
-│   ├── combatService.js             # Dedução de custos/itens consumíveis, sincronização Ficha↔Token (PC vs NPC) e aplicação de dano/cura
-│   ├── rollService.js               # Orquestração de rolagens (ataque, dano diferido, teste de resistência, ping) e resolução de remetente
-│   ├── journalService.js            # Clonagem, compartilhamento granular, árvore de pastas e exclusão lógica (Soft Delete)
-│   └── migrationService.js          # Saneamento idempotente de dados legados (campaignId, isDeleted, visibleTo, pastas)
-├── hooks/                           # Adaptadores reativos entre Services/Firebase e Componentes React
-│   ├── useBoardInteractive.js       # Sincronização de desenhos vetoriais (drawings) e pings em nós dedicados do RTDB
-│   ├── useBoardCamera.js            # (planejado, não criado) Controle de Pan, Zoom e conversão de coordenadas tela <-> mundo
-│   ├── useSnowballProjectiles.js    # (planejado, não criado) Animação de projéteis de bola de neve entre atacante e alvos
-│   ├── useCharacters.js             # Assinatura de fichas filtradas por visibilidade/Soft Delete e CRUD (o debounce fica nos campos: ui/DebouncedField)
-│   ├── useFolders.js                # Listener unificado da subcoleção folders por domínio ("character" | "journal") — Fase 5
-│   ├── useChatRolls.js              # Histórico de mensagens/rolagens do chat e disparo de ações
-│   ├── useCompendium.js             # Catálogo global de habilidades, perícias e itens do Mestre
-│   ├── useFogOfWar.js               # Sincronização exclusiva da máscara de Névoa de Guerra no RTDB
-│   ├── useJournalNotes.js           # Leitura/escrita reativa de cards do Diário com filtro anti-spoiler
-│   ├── useMediaUrl.js               # Hook reativo para resolução de mediaId (IndexedDB -> Firestore) ou URL externa
-│   ├── useRealtimeTokens.js         # Sincronização de tokens da cena ativa via RTDB
-│   ├── useScenes.js                 # Gerenciamento de cenas, mapas em imagem/vídeo e áudio ambiente
-│   ├── useDebouncedCallback.js      # Controle de debounce e flush em onBlur para evitar escritas por tecla no Firestore
-│   └── useCrossWindowSync.js        # Comunicação entre janela principal e janela destacada (?campaignId=&sheetId=) via BroadcastChannel
-├── utils/
-│   └── stringUtils.js               # Normalização NFD sem acentos, sanitização de chaves do Firestore e helpers de formatação
-└── components/
-    ├── auth/
-    │   └── LoginScreen.jsx          # Telas de Login (com Post-it), Criar Pinguim (2 colunas + foto WebP) e Recuperar Senha
-    ├── layout/
-    │   ├── VTTLayout.jsx            # Shell visual principal (Barra Superior, Dock Inferior, Sidebars e Modais Globais)
-    │   ├── StandaloneSheetView.jsx  # Janela destacada (?campaignId=&sheetId=): Ficha + modais de combate — Fase 5 (assinaturas ainda via VTTLayout)
-    │   ├── QuickActionsHotbar.jsx   # Hotbar de 9 slots de Bola de Neve (teclas 1-9) com resolução dinâmica de atalhos
-    │   ├── EmotePickerMenu.jsx      # Seletor rápido de emotes oficiais do Club Penguin no dock inferior
-    │   └── PlayerProfileModal.jsx   # Edição de nome de exibição e foto de perfil do jogador (salva em media/{mediaId})
-    ├── canvas/
-    │   ├── BoardViewport.jsx        # Container do tabuleiro interativo integrando camadas de mídia, grid, tokens, desenhos e medição
-    │   ├── BoardDrawingsLayer.jsx   # (planejado, não criado) Renderização SVG de rabiscos, formas, textos e seleção/rotação
-    │   ├── BoardMeasurementLayer.jsx# Régua tática: linha, cone (45°/60°) e círculo em metros — Fase 5
-    │   ├── BoardAoeTemplateLayer.jsx# Template visual de demarcação de AoE (alcance, círculo e cone) — Fase 5
-    │   ├── BoardPingsLayer.jsx      # Pings e bolas de neve em voo — Fase 5
-    │   ├── boardConstants.js        # Cores de desenho, metadados de camadas e geometria pura de traços — Fase 5
-    │   ├── BoardLeftToolbar.jsx     # Barra de ferramentas táticas do mapa (Seleção, Pan, Fog, Lápis/Formas, Texto, Ping, Medição)
-    │   ├── FogOfWarCanvas.jsx       # Máscara HTML5 Canvas da Névoa de Guerra (visão semi-transparente p/ GM, opaca p/ Players)
-    │   ├── TokenSprite.jsx          # Renderizador do token com remoção automática de fundo por Flood-Fill, anel de cor e barras HP/MP
-    │   ├── TokenQuickHpPopup.jsx    # (planejado, não criado) Popup rápido sobre o token para ajuste de vida
-    │   ├── TokenSpeechBubble.jsx    # Balão flutuante de fala e emote sobre o token no mapa
-    │   └── TokenModal.jsx           # Configuração detalhada do token no tabuleiro
-    ├── combat/
-    │   ├── DamageRollModal.jsx      # Modal de rolagem de dano/efeito com gatilhos da ficha, itens e assistências de aliados
-    │   ├── CombatModals.jsx         # Dano + Resistência renderizados na mesa e na janela destacada — Fase 5
-    │   └── SavingThrowModal.jsx     # Modal de teste de resistência (CD) com bônus de atributo, reação e consumíveis
-    ├── chat/
-    │   ├── ChatSidebarPanel.jsx     # Painel lateral de chat, seletor de identidade ("Falar como") e rolador rápido de dados
-    │   ├── MessageAvatar.jsx        # Avatar do remetente (personagem ou jogador) — Fase 5
-    │   ├── RollMessageCard.jsx      # Card de rolagem de ataque/dano/resistência e calculadora de aplicação de efeito do Mestre
-    │   ├── SkillPingCard.jsx        # Card de exibição de habilidade/perícia pingada no chat
-    │   └── EmoteMessageCard.jsx     # Card de emote ou fala estilizada no chat
-    ├── sheets/
-    │   ├── CharacterSheetModal.jsx  # Container do Player Card Clássico (Lado Esquerdo) + Gaveta de Abas (Lado Direito)
-    │   ├── PlayerCardLeftPanel.jsx  # Cartão azul/colorido do pinguim (nível, nome, moldura de foto, moedas, XP e paleta de cores)
-    │   ├── CharactersSidebarList.jsx# Árvore lateral de fichas e pastas (Seção do Mestre + Seções recolhíveis por Jogador)
-    │   ├── CpFlashIcons.jsx         # Catálogo declarativo de ícones WebP oficiais do Club Penguin
-    │   ├── CpIconPicker.jsx         # Seletor de ícones (arquivo próprio: não mistura componente com dados) — Fase 5
-    │   ├── CpSheetBadges.jsx        # Moeda, Livro de Selos e insígnia de Nível do Player Card — Fase 5
-    │   ├── sheetConstants.js        # Cores do cartão, abas da ficha e resolveItemIcon — Fase 5
-    │   ├── state/                   # Hooks de estado dos formulários da ficha (mesma ordem de useState) — Fase 5
-    │   └── tabs/
-    │       ├── SheetInventoryTab.jsx# Grade 3x4 estilo Club Penguin, controles de scroll e inspetor de item
-    │       ├── SheetInventoryItemForm.jsx# Cadastro de item do Inventário — Fase 5
-    │       ├── SheetInventoryToolbar.jsx# Ações contextuais do Inventário — Fase 5
-    │       ├── SheetSkillsToolbar.jsx   # Ações contextuais da aba Skills — Fase 5
-    │       ├── SheetAttributesTab.jsx# Barras de HP/MP, Defesa, Nível, configuração de Token e grade de Atributos
-    │       ├── SheetSkillsTab.jsx   # Cards expansíveis de Habilidades/Magias (com Alcance/AoE/CD) e lista de Perícias
-    │       ├── SheetNotesTab.jsx    # Campos de História/Origem e Anotações da Ficha com salvamento debounced
-    │       └── SheetRollsTab.jsx    # Grupos de rolagens customizadas, vínculo com a ficha e configuração dos 9 slots da Hotbar
-    ├── journal/
-    │   ├── JournalWorkspace.jsx     # Menu lateral Explorer (Categorias -> Pastas/Subpastas -> Cards) + área da Visão de Teia
-    │   ├── JournalGraphWebView.jsx  # Grafo tático interativo (Visor EPF) com filtro por categoria, isolamento de vizinhança e pan/zoom
-    │   └── NoteEditorModal.jsx      # Editor de cards em blocos reordenáveis, modo interativo de aliases com portal popover e compartilhamento
-    ├── compendium/
-    │   └── CompendiumModal.jsx      # Catálogo do Mestre para criação e distribuição de habilidades, perícias e itens
-    ├── scenes/
-    │   └── ScenesManagerModal.jsx   # Gerenciador de cenas (upload de mapa imagem/vídeo, áudio ambiente, grid e névoa)
-    ├── gm/
-    │   └── GMPanelModal.jsx         # Central do Mestre (autorização de e-mails, visão geral da mesa, cenas e fichas)
-    └── ui/                          # Componentes base reutilizáveis extraídos dos estilos inline aprovados (Fase 4)
-        ├── WindowModal.jsx          # Janela modal padrão (variantes "light" e "cp"), portal opcional e camada via Z_LAYERS
-        ├── CPButton.jsx             # Botões com variantes (default/primary, gold, green, orange, epf) sobre .cp-btn
-        ├── DebouncedField.jsx       # Input/textarea com rascunho local, gravação debounced (400ms) e flush no onBlur — Fase 5
-        ├── CpSpeechBubble.jsx       # Balão de fala/emote (apresentação); o tempo de exibição fica com TokenSpeechBubble
-        ├── SavingThrowFields.jsx    # Campos de Teste de Resistência (habilita, CD, Atributo, Efeito na falha), layouts "inline" e "grid"
-        └── ConfirmDeleteModal.jsx   # Confirmação de exclusão de pasta (mover itens p/ pasta pai — D-2 — vs. ocultar tudo)
+├── main.jsx
+├── index.css / App.css
+├── app/                              # Composição e roteamento de entrada (com React.lazy)
+│   ├── App.jsx                       # Gate de Auth, VerifyEmail, RuntimeReloadGate, CreateCampaign, AccessDenied
+│   ├── MainApp.jsx                   # Mesa principal (lazy modals + hooks de sessão)
+│   └── StandaloneSheetApp.jsx        # Janela destacada (?campaignId=&sheetId=), assinaturas mínimas
+├── infra/                            # Adaptadores de plataforma (ÚNICO lugar com SDK/APIs do navegador)
+│   ├── firebase.js                   # Init Firebase + trava de emuladores por padrão em dev
+│   ├── firestorePaths.js             # Caminhos canônicos Firestore v2
+│   ├── rtdbPaths.js                  # Caminhos canônicos RTDB v2 (zero caminhos legados)
+│   ├── queries.manifest.js           # Manifesto de todas as 23 consultas Firestore (validado por check:indexes)
+│   ├── converters/                   # firestoreConverters.js, rtdbMappers.js, index.js
+│   ├── transactions.js               # Transações idempotentes Firestore/RTDB + pruneRecentOps (50)
+│   ├── mediaCache.js                 # IndexedDB (conexão única, chave `${campaignId}:${mediaId}`) + deduplicação in-flight
+│   ├── crossWindowTransport.js       # BroadcastChannel + fallback storage-event (A13)
+│   ├── browserStorage.js             # Storage namespaced seguro (rejeita chave "default")
+│   ├── pendingAvatarStore.js         # Avatar pendente de cadastro em sessionStorage isolado por UID
+│   ├── imageCompression.js           # Compressão WebP adaptativa via Canvas (presets scene/token/avatar)
+│   ├── clock.js                      # Relógio injetável + computeServerTime
+│   └── ids.js                        # createId(prefix, { now, random }) + createDeterministicSaveId
+├── domain/                           # PURO: contratos, constantes, defaults, audiência e permissões
+│   ├── constants.js                  # CLIENT_VERSION, METERS_PER_CELL, CHAT_PAGE_SIZE, PING_LIFETIME_MS, enums congeladas, ID_PREFIXES
+│   ├── defaults.js                   # Fonte única de valores padrão e factories puras
+│   ├── errors.js                     # AppError + ERROR_CODES + validationOk/validationFail
+│   ├── audience.js                   # computeAudience + assertAudience
+│   ├── permissions.js                # Predicados únicos (canRead/canEdit/canDelete/canControlToken/canEditDrawing/canSeeSecret/...)
+│   ├── speakerIdentity.js            # resolveSpeakerIdentity + toMessageSender
+│   └── models/                       # 21 modelos v2 (normalize, validate, toDoc, fromDoc) + index.js
+├── engines/                          # PURO: algoritmos de negócio (11 pacotes)
+│   ├── formula/                      # normalize, variables, parser, evaluator (erros sinalizados)
+│   ├── dice/                         # Parser NdX/kh/kl + RNG injetado
+│   ├── rolls/                        # rollClassifier (estrutural), shortcutResolver (por id), damageComposer
+│   ├── combat/                       # effectPipeline, targetResolution (por id), triggersAndAssists, savingThrow
+│   ├── geometry/                     # coords, aoe (círculo/cone), hitTest, textBounds (com rotação)
+│   ├── fog/                          # isPointRevealed, partitionTokensByFog
+│   ├── folders/                      # buildFolderTree, collectDescendantFolderIds, validateFolderMove, getFolderDisplayPath
+│   ├── journal/                      # sections, aliasMatcher (NFD + ignoredAliases), graph (por leitor)
+│   ├── chat/                         # chatCommandParser (/r, /roll), chatPagination (seq + páginas fixas)
+│   ├── compendium/                   # compendiumMapper + normalizeSkillKey/resolveUniqueSkillKey
+│   └── turn/                         # turnState + turnPolicy (U1 congelado)
+├── services/                         # I/O por agregado (25 módulos)
+│   ├── authService.js                # Auth Google/E-mail, verificação, erros por code
+│   ├── runtimeConfigService.js       # appConfig/runtime, bloqueio de escritas e guardas de reload
+│   ├── campaignService.js            # Campanha ativa, nome e activeSceneId
+│   ├── memberService.js              # members, invites, createCampaign, revokeMember, assignGM (4 passos), reconcileMirrors
+│   ├── profileService.js             # Perfil do membro (ImageRef) e migração de avatar pendente
+│   ├── presenceService.js            # presence/{uid}/{connId} (.info/connected, onDisconnect, kind main/sheet)
+│   ├── visibilityService.js          # buildPlayerVisibilityQuery + subscribeVisibleCollection
+│   ├── mediaService.js               # Upload WebP, leitura com cache IndexedDB, grantMediaAudience monotônico
+│   ├── characterService.js           # Comandos atômicos, deltas/consumo transacionais, mapas por ID, rev
+│   ├── compendiumService.js          # CRUD exclusivo do Mestre
+│   ├── folderService.js              # Pastas unificadas (character/journal), move/transfer/delete em lote atômico
+│   ├── journalService.js             # Notas v2, saveNoteDraft em writeBatch, clone e soft delete
+│   ├── sceneService.js               # Cenas v2, validação de grid e activateScene (com reconciliação prévia)
+│   ├── tokenService.js               # Tokens RTDB v2, tokenSecrets, projeção por rev, partição por névoa
+│   ├── drawingService.js             # Desenhos RTDB v2, transformações multi-caminho atômicas
+│   ├── pingService.js                # Pings/bolas de neve com ServerValue.TIMESTAMP + limpeza por expiração
+│   ├── fogService.js                 # Névoa de guerra RTDB v2
+│   ├── chatMessageService.js         # Mensagens v2, transação com state/chat, vista ao vivo e páginas congeladas
+│   ├── combatService.js              # Sagas de combate, recuperação de pending, applyCombatEffect
+│   ├── refereeService.js             # Árbitro do Mestre para hitEvaluation pending (D-DER-3)
+│   ├── allyCostService.js            # Fila transacional pendingCosts (D-DER-3 / INT-13)
+│   ├── operationRunner.js            # Primitivas de saga (pending → efeitos → committed/failed)
+│   ├── turnService.js                # Persistência de state/turn (U1)
+│   ├── crossWindowService.js         # Ponte de serviço para transporte multi-janela
+│   └── notificationService.js        # Store reativo de notificações (Toast)
+├── hooks/                            # 28 hooks reativos (assinam, selecionam, despacham ações + notifyError)
+├── contexts/                         # 8 contextos (cada par *Context.js + *Provider.jsx com value memorizado)
+│   ├── Auth*, Campaign*, Members*, Presence*, RuntimeConfig*, TargetSelection*, TurnPolicy*, CombatActions*
+└── components/                       # UI por feature + base compartilhada
+    ├── ui/                           # WindowModal, CPButton, ConfirmDialog, ConfirmDeleteModal, DebouncedField,
+    │                                 # SavingThrowFields, CpSpeechBubble, Toast, assetUrl.js, wheelZoom.js, zLayers.js
+    ├── auth/                         # LoginScreen + AuthErrorBanner, LoginForm, RegisterForm, ForgotPasswordForm, GoogleSignInButton, VerifyEmailScreen
+    ├── layout/                       # AppShell, TopBar, TurnTracker, Dock, DockPopupArrow, QuickActionsHotbar, EmotePickerMenu, Sidebar, SidebarJournalList, PlayerProfileModal
+    ├── canvas/                       # BoardViewport, useBoardCamera (wheel passive:false), useBoardTools, useBoardHotkeys, useTokenDrag, useAoeDemarcation, useSnowballProjectiles, useTokenSpeech, BoardLeftToolbar + toolbar/*, BoardDrawingsLayer, BoardMeasurementLayer, BoardAoeTemplateLayer, BoardPingsLayer, BoardTextEditor, BoardHud, FogOfWarCanvas, TokenSprite + TokenStatusRing/TokenHpBar/TokenQuickHpPopup/TokenQuickMenu, TokenModal + tokenModalState, ColorSwatchGrid, boardConstants
+    ├── combat/                       # CombatModals, CombatModalShared, DamageRollModal, SavingThrowModal, SavingThrowCoordinator
+    ├── chat/                         # ChatSidebarPanel, ChatPaginationBar, ChatComposer, QuickDiceRoller, messageRenderers, MessageHeader, MessageAvatar, TextMessageCard, EmoteMessageCard, SkillPingCard, RollMessageCard + useRollCardModel/TargetBadges/RollLines/SaveRequestButton/EffectApplyMenu
+    ├── sheets/                       # CharacterSheetModal, PlayerCardLeftPanel, CharactersSidebarList + useCharacterTree/CharacterTreeView/FolderNode/CharacterRow/CreateEntryModal/MoveCharacterModal/SpawnTokenModal, SheetPermissionsPanel, HotbarSlotModal, RollIconModal, CpFlashIcons, CpIconPicker, CpSheetBadges, sheetConstants, reducers/sheetFormReducers, tabs/*
+    ├── journal/                      # JournalWorkspace, JournalSidebar, ScopeTabs, FolderTree, InlineFolderForm, useJournalDragDrop, journalHelpers, JournalGraphWebView, NoteEditorModal, useNoteDraft, NoteInteractiveView, NoteSectionsEditor, NoteMetaFields, NoteSharePanel, NoteCloneSelect, LinkCardDialog, LinkedCardSpan, noteTypesUi
+    ├── compendium/                   # CompendiumModal + compendiumReducer
+    ├── scenes/                       # ScenesManagerModal, SceneList, SceneEditor, sceneEditorReducer, CampaignMapViewer
+    └── gm/                           # GMPanelModal
 ```
+
+### 3.4. Convenções Obrigatórias de Implementação
+
+- **Erros:** serviços lançam `AppError(code, message, details)`. Hooks de ação capturam e chamam `notificationService.notifyError`. Nenhum componente engole erros de mutação.
+- **IDs:** gerados exclusivamente via `src/infra/ids.js` usando `ID_PREFIXES` de `src/domain/constants.js` (ou determinísticos como `save_${saveId}`).
+- **Tempo:** ordenação e expiração dependem exclusivamente do tempo do servidor (`serverTimestamp()` no Firestore; `ServerValue.TIMESTAMP` e `.info/serverTimeOffset` no RTDB).
+- **Formulários:** um `useReducer` por formulário com valores iniciais vindos de `src/domain/defaults.js`.
+- **Listeners DOM com `preventDefault()`:** usar `addEventListener(..., { passive: false })` via `useEffect` (e callback ref se o elemento montar condicionalmente), nunca prop JSX passiva (`onWheel`).
+- **Code-splitting:** modais pesados e a janela destacada usam `React.lazy` + `Suspense` isolado; chunks vendor são divididos em `vite.config.js` (`rolldownOptions.output.codeSplitting.groups`).
+- **Nomenclatura:** identificadores e arquivos em inglês; UI, documentação e mensagens de commit em português.
 
 ---
 
-## 3. Modelagem de Dados e Relacionamentos (JSON Schemas)
+## 4. Modelo de Dados Canônico (Schema v2)
 
-Todas as entidades persistentes do Firestore incluem obrigatoriamente:
-- `"campaignId"`: Identificador da campanha a que pertencem (ex: `"main-table"`).
-- `"visibleTo"`: Array normalizado de controle de leitura nas Security Rules e nas queries (`["ALL"]` para documentos públicos ou `["uid_do_mestre", "uid_dono", ...]` para documentos restritos).
-- `"isDeleted"`: Booleano (`false` por padrão; `true` quando excluído em tela via Soft Delete), acompanhado de `"deletedAt"` e `"deletedBy"`.
+### 4.1. Tipo Comum `ImageRef`
 
-### 3.1. Cloud Firestore (Dados Persistentes e Filtráveis)
+Toda referência de imagem no sistema (membros, fichas, tokens, cenas, notas, remetentes de mensagem) usa o objeto canônico:
 
-#### A. Documento da Campanha: `campaigns/{campaignId}`
-Controla permissões globais da mesa, lista de jogadores, cena ativa e o estado do **Modo de Turno (`combatState`)**.
 ```json
-{
-  "id": "main-table",
-  "campaignId": "main-table",
-  "name": "Campanha Principal — Club Penguin RPG",
-  "gmId": "uid_do_mestre",
-  "gmEmail": "mestre@exemplo.com",
-  "authorizedEmails": ["mestre@exemplo.com", "jogador1@exemplo.com"],
-  "authorizedUsers": {
-    "mestre@exemplo_com": {
-      "email": "mestre@exemplo.com",
-      "role": "gm",
-      "defaultDisplayName": "Sensei",
-      "uid": "uid_do_mestre"
-    }
-  },
-  "players": {
-    "uid_player_1": {
-      "uid": "uid_player_1",
-      "displayName": "Pinguim Azul",
-      "email": "jogador1@exemplo.com",
-      "role": "player",
-      "avatarMediaId": "media_avatar_user_1",
-      "photoURL": null,
-      "activeCharacterId": "char_01",
-      "lastSeen": "2026-11-12T15:00:00Z"
-    }
-  },
-  "activeSceneId": "scene_dojo",
-  "combatState": {
-    "active": false,
-    "round": 1,
-    "activeTurnIndex": 0,
-    "lockMovementOutsideTurn": true,
-    "lockActionsOutsideTurn": true,
-    "turnOrder": [
-      {
-        "combatantId": "tok_01",
-        "tokenId": "tok_01",
-        "characterId": "char_01",
-        "ownerId": "uid_player_1",
-        "name": "Pinguim Azul",
-        "initiative": 18,
-        "movementBudgetMeters": 9,
-        "movementUsedMeters": 0,
-        "actionsMax": 1,
-        "actionsRemaining": 1,
-        "reactionsMax": 1,
-        "reactionsRemaining": 1
-      }
-    ]
-  },
-  "updatedAt": "2026-11-12T15:00:00Z"
-}
+{ "mediaId": "media_abc123", "url": null }
 ```
 
-#### B. Mapas / Cenas: `campaigns/{campaignId}/scenes/{sceneId}`
-Suporta imagens WebP de alta definição ou vídeos em loop (`video/mp4`, `video/webm`), além de trilha sonora/áudio ambiente por cena.
-```json
-{
-  "id": "scene_dojo",
-  "campaignId": "main-table",
-  "name": "Pátio do Dojo",
-  "visibleToPlayers": true,
-  "visibleTo": ["ALL"],
-  "mapImage": {
-    "mediaId": "media_map_dojo_01",
-    "externalUrl": null,
-    "mimeType": "image/webp",
-    "widthPx": 2560,
-    "heightPx": 1440
-  },
-  "ambientAudio": {
-    "mediaId": "media_audio_dojo_theme",
-    "externalUrl": null,
-    "name": "Dojo Ambience.mp3",
-    "volume": 0.5,
-    "loop": true,
-    "isPlaying": false
-  },
-  "grid": {
-    "enabled": true,
-    "snapToGrid": true,
-    "cellSizePx": 64,
-    "color": "#ffffff",
-    "opacity": 0.22
-  },
-  "fogOfWar": {
-    "enabled": true,
-    "defaultOpaque": true,
-    "color": "#050b14"
-  },
-  "isDeleted": false,
-  "deletedAt": null,
-  "deletedBy": null,
-  "createdAt": "2026-11-12T15:00:00Z",
-  "updatedAt": "2026-11-12T15:00:00Z"
-}
+- No máximo **um** entre `mediaId` e `url` preenchido; `{ "mediaId": null, "url": null }` significa "sem imagem".
+- `url`, quando presente, deve ser `http(s)://...` com menos de `2048` caracteres.
+
+### 4.2. Cloud Firestore
+
+Campos transversais em coleções de campanha: `campaignId` (igual ao `{campaignId}` do caminho), `createdAt` e `updatedAt` (tempo do servidor). Nas coleções com soft delete (`characters`, `folders`, `notes`, `scenes`, `compendium`, `messages`): `isDeleted` (`false` por padrão), `deletedAt` (`null`) e `deletedBy` (`null`).
+
+| Caminho | Campos principais (Schema v2) | Autoridade / Observações |
+| :--- | :--- | :--- |
+| `platformAdmins/{uid}` | `uid`, `createdAt` | Escrita exclusiva via Admin SDK (`scripts/ops/set-platform-admin.mjs`), espelhada na raiz do RTDB. |
+| `appConfig/runtime` | `minClientVersion`, `schemaVersion`, `updatedAt` | Escrita exclusiva via Admin SDK (`scripts/ops/set-runtime-config.mjs`). Leitura por autenticados; força recarga protegida se cliente < `minClientVersion`. |
+| `campaigns/{c}` | `campaignId`, `name`, `gmId`, `activeSceneId`, `schemaVersion`, `createdAt`, `updatedAt` | Sem `players`, `authorizedUsers`, `authorizedEmails` ou `combatState`. |
+| `campaigns/{c}/members/{uid}` | `uid`, `campaignId`, `displayName`, `avatar: ImageRef`, `activeCharacterId`, `joinedAt`, `updatedAt` | Sem `role`, `email` ou campos legados de avatar. O Mestre é `campaign.gmId`. |
+| `campaigns/{c}/invites/{emailLower}` | `campaignId`, `email`, `defaultDisplayName`, `acceptedBy`, `createdAt`, `updatedAt` | Chave em minúsculas. `acceptedBy` passa de `null` → `uid` no lote atômico de entrada. |
+| `campaigns/{c}/characters/{id}` | Ver §4.2.1 | Mapas indexados por ID + `rev` + `recentOps`. |
+| `campaigns/{c}/folders/{id}` | `campaignId`, `domain` (`"character" \| "journal"`), `name` (sem `/`), `parentId`, `ownerId`, `scope`* (`"gm" \| "player" \| "party"`), `noteType`*, `visibleTo`, `editableBy`, `order`, soft delete (*apenas `journal`) | Hierarquia única por ID (U4). `domain` e `noteType` imutáveis. |
+| `campaigns/{c}/notes/{id}` | Ver §4.2.2 | Campos derivados (`content`, `aliasesNormalized`, `mentionedNoteIds`) nunca persistidos. |
+| `campaigns/{c}/scenes/{id}` | `campaignId`, `name`, `visibleTo`, `mapImage: { image: ImageRef, mimeType, widthPx, heightPx }`, `grid: { enabled, snapToGrid, cellSizePx (>=8), offsetX, offsetY, color, opacity }`, `fogDefaults: { enabled, defaultOpaque }`, `ambientAudio?`, soft delete | Sem `visibleToPlayers` nem `fogOfWar`. `mimeType` é `null` quando `mapImage.image.mediaId == null`. |
+| `campaigns/{c}/compendium/{id}` | `campaignId`, `type` (`"ability" \| "spell" \| "skill" \| "item"`), `name`, `category`, `icon`, `elementColor`, `visibleTo`, `cost: { resource, amount }`, `hitFormula`, `effectFormula`, `rollKind`, `trigger`, `effectType`, `range`, `aoe`, `savingThrow`, `bonus`, `attributeKey`, `description`, soft delete | Estruturas aninhadas canônicas; sem `visibleToPlayers` nem chaves planas legadas. |
+| `campaigns/{c}/messages/{id}` | Ver §4.2.3 | `seq` sequencial ligado atomicamente a `state/chat`. |
+| `campaigns/{c}/media/{id}` | `campaignId`, `category` (`"scene" \| "token" \| "avatar"`), `mimeType`, `widthPx`, `heightPx`, `byteLength`, `dataUrl` (`data:...`, `< 800000` bytes), `uploadedBy`, `visibleTo`, `createdAt` | Imutável após criação, exceto ampliação estritamente monotônica de `visibleTo`. Sem soft delete e sem subcoleção `chunks`. |
+| `campaigns/{c}/state/turn` | `campaignId`, `active`, `round` (>=1), `activeTurnIndex`, `lockMovementOutsideTurn`, `lockActionsOutsideTurn`, `turnOrder[]`, `updatedAt` | Módulo isolado (U1). |
+| `campaigns/{c}/state/chat` | `campaignId`, `lastSeq`, `lastMessageId` | Contador sequencial do chat (U5). Nunca assinado em tempo real; lido uma vez (`getDoc`) na entrada. |
+| `campaigns/{c}/pendingCosts/{opId}` | `opId`, `campaignId`, `characterId`, `sourceMessageId`, `costs: { hp?, mp? }`, `itemId`, `createdBy`, `status` (`"pending" \| "applied"`), `appliedBy`, `appliedAt`, `createdAt` | Fila de custos de assistências de aliados (D-DER-3 / INT-13). |
+
+#### 4.2.1. Ficha (`campaigns/{c}/characters/{id}`)
+
+```text
+campaignId, type ("pc" | "npc"), ownerId, folderId|null, visibleTo[], editableBy[]
+name, cardColor, level, xp, coins, defense, movementBudgetMeters
+avatar: ImageRef
+token: { image: ImageRef, sizeInCells, showName }
+resources: { hp: { current, max }, mp: { current, max } }
+attributes: { [key]: { key, label, value, order } }
+skills:     { [key]: { key, name, attributeKey, bonus, order } }
+abilities:  { [id]:  { id, name, icon, elementColor, cost: { resource, amount }, hitFormula, effectFormula,
+                       trigger, effectType, rollKind, range: { type, distanceMeters },
+                       aoe: { type, radiusMeters, coneAngleDeg },
+                       savingThrow: { enabled, dcFormula, attributeKey, effectDescription }, description, order } }
+inventory:  { [id]:  { id, name, icon, qty, elementColor, rollFormula, trigger, effectType, rollKind,
+                       consumeOnUse, savingThrow, description, order } }
+rollGroups: { [id]:  { id, name, order, rolls: { [rollId]: { id, order,
+                       source: { type: "ability"|"skill"|"item"|"attribute"|"custom", id|null },
+                       overrides: { name?, icon?, color? },
+                       custom?: { hitFormula, effectFormula, rollKind, effectType, cost, savingThrow } } } } }
+hotbar:     { "1".."9": { rollGroupId, rollId } | null }
+biography, notes, rev (int), recentOps: { [opId]: timestampMs }
+isDeleted, deletedAt, deletedBy, createdAt, updatedAt
 ```
 
-#### C. Fichas de Personagem e NPCs: `campaigns/{campaignId}/characters/{characterId}`
-```json
-{
-  "id": "char_01",
-  "campaignId": "main-table",
-  "name": "Agente Puffle",
-  "type": "pc",
-  "ownerId": "uid_player_1",
-  "folderId": "fld_aliados_01",
-  "visibleTo": ["ALL"],
-  "editableBy": ["uid_do_mestre", "uid_player_1"],
-  "cardColor": "#008be3",
-  "level": 3,
-  "xp": 450,
-  "coins": 120,
-  "defense": 14,
-  "avatarMediaId": "media_avatar_char_01",
-  "avatarExternalUrl": null,
-  "defaultToken": {
-    "mediaId": "media_token_char_01",
-    "externalUrl": null,
-    "sizeInCells": 1,
-    "showName": true
-  },
-  "resources": {
-    "hp": { "label": "Vida", "current": 28, "max": 28, "color": "#e53935" },
-    "mp": { "label": "Energia", "current": 15, "max": 15, "color": "#1e88e5" }
-  },
-  "attributes": [
-    { "key": "forca", "label": "Força", "value": 3 },
-    { "key": "agilidade", "label": "Agilidade", "value": 4 },
-    { "key": "intelecto", "label": "Intelecto", "value": 2 },
-    { "key": "vigor", "label": "Vigor", "value": 3 },
-    { "key": "espirito", "label": "Espírito", "value": 2 }
-  ],
-  "skills": [
-    {
-      "id": "sk_01",
-      "name": "Furtividade",
-      "attribute": "agilidade",
-      "bonus": 4,
-      "formula": "1d20 + @agilidade + @furtividade"
-    }
-  ],
-  "abilities": [
-    {
-      "id": "ab_01",
-      "name": "Bomba de Fumaça EPF",
-      "elementColor": "#00838f",
-      "icon": "bomb",
-      "cost": { "resource": "mp", "amount": 3 },
-      "hitFormula": "1d20 + @agilidade",
-      "effectFormula": "2d6 + @intelecto",
-      "trigger": "active",
-      "effectType": "damage",
-      "range": { "type": "ranged", "distanceMeters": 9 },
-      "aoe": { "type": "circle", "radiusMeters": 6, "coneAngleDeg": 45 },
-      "savingThrow": {
-        "enabled": true,
-        "dcFormula": "12 + @intelecto",
-        "attribute": "resistencia",
-        "effectDescription": "Cego por 1 rodada na falha"
-      },
-      "description": "Dispara uma granada tática que cobre a área de fumaça."
-    }
-  ],
-  "inventory": [
-    {
-      "id": "inv_01",
-      "name": "Peixe Fluffy Assado",
-      "qty": 3,
-      "icon": "fluffy_fish",
-      "elementColor": "#38c172",
-      "rollFormula": "2d4 + 2",
-      "trigger": "active",
-      "effectType": "heal",
-      "consumeOnUse": true,
-      "savingThrow": { "enabled": false, "dcFormula": "12", "attribute": "resistencia", "effectDescription": "" },
-      "description": "Recupera vida instantaneamente."
-    }
-  ],
-  "rollGroups": [
-    {
-      "id": "grp_combate",
-      "name": "Ações Rápidas",
-      "rolls": [
-        {
-          "id": "r_01",
-          "sourceType": "ability",
-          "sourceId": "ab_01",
-          "name": "Bomba de Fumaça EPF",
-          "color": "#00838f",
-          "icon": "bomb",
-          "hitFormula": "1d20 + @agilidade",
-          "effectFormula": "2d6 + @intelecto",
-          "effectType": "damage",
-          "savingThrow": null,
-          "costResource": "mp",
-          "costAmount": 3
-        }
-      ]
-    }
-  ],
-  "hotbar": [
-    {
-      "rollId": "r_01",
-      "sourceType": "ability",
-      "sourceId": "ab_01",
-      "name": "Bomba de Fumaça EPF",
-      "icon": "bomb",
-      "color": "#00838f"
-    },
-    null, null, null, null, null, null, null, null
-  ],
-  "biography": "Recrutado pela EPF após o incidente do Herbert.",
-  "notes": "Investigar a caverna submarina.",
-  "isDeleted": false,
-  "deletedAt": null,
-  "deletedBy": null,
-  "createdAt": "2026-11-12T15:00:00Z",
-  "updatedAt": "2026-11-12T15:00:00Z"
-}
-```
-> **Vínculo Dinâmico em `rollGroups` e `hotbar`**:
-> Quando um item de `rollGroups` ou slot da `hotbar` possui `sourceType` (`"ability" | "skill" | "item"`) e `sourceId`, a resolução da rolagem busca em tempo real os dados atualizados (fórmula, custo, alcance, AoE e CD) diretamente na Habilidade, Perícia ou Item correspondente da ficha. Se o usuário editar a Habilidade na aba *Skills*, o atalho na aba *Rolagens* e na *Hotbar* reflete a mudança imediatamente.
+- Chaves de `attributes` e `skills` são únicas entre si e não podem colidir com `RESERVED_FORMULA_KEYS` (`defesa`, `defense`, `hp`, `vida`, `mp`, `energia`, `nivel`).
 
-#### D. Pastas e Subpastas Unificadas: `campaigns/{campaignId}/folders/{folderId}`
-Subcoleção dedicada que organiza tanto a árvore de **Fichas (`domain: "characters"`)** quanto a árvore do **Diário (`domain: "notes"`)**, sem poluir as coleções de entidades com documentos polimórficos.
-```json
-{
-  "id": "fld_01",
-  "campaignId": "main-table",
-  "domain": "notes",
-  "name": "Ato 1",
-  "parentId": null,
-  "path": "Ato 1",
-  "noteType": "lore",
-  "scope": "party",
-  "ownerId": "uid_do_mestre",
-  "visibleTo": ["ALL"],
-  "editableBy": ["ALL"],
-  "isDeleted": false,
-  "deletedAt": null,
-  "deletedBy": null,
-  "createdAt": "2026-11-12T15:00:00Z",
-  "updatedAt": "2026-11-12T15:00:00Z"
-}
+#### 4.2.2. Nota do Diário (`campaigns/{c}/notes/{id}`)
+
+```text
+campaignId, scope ("gm" | "player" | "party"), ownerId, visibleTo[], editableBy[]
+noteType ("character" | "lore" | "location" | "event" | "quest"), folderId|null
+title, aliases[], ignoredAliases[], relatedNoteIds[], linkedCharacterId|null
+sections: { [id]: { id, title, content, order } }
+image: ImageRef, graphPosition: { x, y, pinned }, clonedFromNoteId|null, rev
+isDeleted, deletedAt, deletedBy, createdAt, updatedAt
 ```
 
-#### E. Compêndio Global do Sistema: `campaigns/{campaignId}/compendium/{entryId}`
-```json
-{
-  "id": "comp_01",
-  "campaignId": "main-table",
-  "type": "ability",
-  "name": "Jato de Água Pressurizado",
-  "category": "Card-Jitsu Água",
-  "icon": "watergem",
-  "elementColor": "#1e88e5",
-  "visibleToPlayers": true,
-  "visibleTo": ["ALL"],
-  "cost": { "resource": "mp", "amount": 2 },
-  "hitFormula": "1d20 + @espirito",
-  "effectFormula": "2d8 + @espirito",
-  "trigger": "active",
-  "effectType": "damage",
-  "savingThrow": {
-    "enabled": true,
-    "dcFormula": "13",
-    "attribute": "reflexo",
-    "effectDescription": "Empurrado 3m para trás"
-  },
-  "description": "Dispara uma torrente de água gelada contra o alvo.",
-  "isDeleted": false,
-  "deletedAt": null,
-  "deletedBy": null,
-  "updatedAt": "2026-11-12T15:00:00Z"
+#### 4.2.3. Mensagem do Chat (`campaigns/{c}/messages/{id}`)
+
+```text
+campaignId, type ("text" | "emote" | "skill_ping" | "roll"), seq (int >= 1)
+visibility ("public" | "gm_only"), visibleTo[]
+sender: { uid, characterId|null, displayName, image: ImageRef }
+status ("committed" | "pending" | "failed"), opId|null
+content?, emote?: { icon, label? }, skillPing?: { ... }
+roll?: {
+  kind (ROLL_KINDS), title, icon, color, rolls[], costs[],
+  targets: [{ tokenId, sceneId, characterId|null, label }],          // SEM defense
+  hitEvaluation: { status: "pending"|"done"|"none", results: [{ tokenId, hit, crit, fumble }] },
+  savingThrowRequest?: { id, targetCharacterId|null, targetTokenId, targetSceneId, dc, attributeKey, effectDescription, sourceName },
+  respondsTo?: { messageId, saveId },
+  secondary?: { formula, critFormula?, label, effectType, deferred, rolled },
+  allyCostOps: [opId...],
+  appliedEffects: { [opId]: { effectType, scaleMode, finalValue, targetTokenId, targetLabel, appliedBy, at } }
 }
+isDeleted, deletedAt, deletedBy, createdAt, updatedAt
 ```
 
-#### F. Mensagens do Chat e Rolagens Táticas: `campaigns/{campaignId}/messages/{messageId}`
-```json
-{
-  "id": "msg_991",
-  "campaignId": "main-table",
-  "senderId": "uid_player_1",
-  "senderName": "Agente Puffle",
-  "senderAvatarMediaId": "media_avatar_user_1",
-  "senderPhotoURL": null,
-  "characterMediaId": "media_avatar_char_01",
-  "characterId": "char_01",
-  "type": "roll",
-  "visibility": "public",
-  "visibleTo": ["ALL"],
-  "content": "",
-  "rollData": {
-    "title": "Bomba de Fumaça EPF",
-    "rollKind": "attack",
-    "_rollKindValores": "attack | damage | heal | mp_damage | mp_heal | saving_throw | check | utility (ROLL_KINDS em combatEngine.js; não existem CUSTOM nem SAVE)",
-    "categoryColor": "#00838f",
-    "icon": "bomb",
-    "costPaid": { "resource": "mp", "amount": 3 },
-    "deferSecondaryDamage": true,
-    "damageRolled": false,
-    "secondaryFormula": "2d6 + @intelecto",
-    "secondaryLabel": "Dano / Efeito",
-    "effectType": "damage",
-    "savingThrow": {
-      "enabled": true,
-      "dcFormula": "12 + @intelecto",
-      "dcResolved": 14,
-      "attribute": "resistencia",
-      "effectDescription": "Cego por 1 rodada na falha"
-    },
-    "targets": [
-      {
-        "tokenId": "tok_npc_1",
-        "characterId": "char_npc_robo",
-        "name": "Robô de Herbert",
-        "defense": 13,
-        "ownerId": "uid_do_mestre"
-      }
-    ],
-    "hitEvaluation": {
-      "attackTotal": 19,
-      "isCrit": false,
-      "isFumble": false,
-      "anyHit": true,
-      "allHit": true,
-      "results": [
-        { "tokenId": "tok_npc_1", "name": "Robô de Herbert", "defense": 13, "hit": true }
-      ]
-    },
-    "rolls": [
-      {
-        "label": "Acerto",
-        "formulaOriginal": "1d20 + @agilidade",
-        "formulaResolved": "1d20 + 4",
-        "rolls": [{ "notation": "1d20", "rawRolls": [15], "keptRolls": [15], "subtotal": 15 }],
-        "total": 19,
-        "isCrit": false,
-        "isFumble": false
-      }
-    ],
-    "appliedTargets": {}
-  },
-  "isDeleted": false,
-  "createdAt": "2026-11-12T15:05:00Z"
-}
-```
+### 4.3. Firebase Realtime Database (`vtt_realtime/{campaignId}`)
 
-#### G. Diários, Cards em Blocos e Grafo Relacional: `campaigns/{campaignId}/notes/{noteId}`
-```json
-{
-  "id": "note_herbert_01",
-  "campaignId": "main-table",
-  "scope": "gm",
-  "ownerId": "uid_do_mestre",
-  "visibleTo": ["uid_do_mestre"],
-  "editableBy": ["uid_do_mestre"],
-  "clonedFromNoteId": null,
-  "noteType": "character",
-  "folder": "Vilões/EPF",
-  "folderId": "fld_viloes_epf",
-  "linkedCharacterSheetId": "char_npc_herbert",
-  "title": "Herbert P. Bear",
-  "aliases": ["Herbert", "Urso Polar", "Inimigo Número 1"],
-  "ignoredAliases": [],
-  "imageMediaId": "media_note_herbert",
-  "sections": [
-    {
-      "id": "sec_1",
-      "title": "RESUMO TÁTICO",
-      "content": "Planeja aquecer a ilha usando o refletor solar roubado da Mina."
-    },
-    {
-      "id": "sec_2",
-      "title": "CONEXÕES",
-      "content": "Trabalha ao lado de Klutzy no esconderijo subterrâneo."
-    }
-  ],
-  "content": "## RESUMO TÁTICO\nPlaneja aquecer a ilha...\n\n## CONEXÕES\nTrabalha ao lado de Klutzy...",
-  "relatedNoteIds": ["note_klutzy_01", "note_mina_01"],
-  "graphPosition": { "x": 420, "y": 260 },
-  "isDeleted": false,
-  "deletedAt": null,
-  "deletedBy": null,
-  "createdAt": "2026-11-12T15:00:00Z",
-  "updatedAt": "2026-11-12T15:00:00Z"
-}
-```
+Nenhum nó do RTDB grava `campaignId` ou `sceneId` no payload (ambos vêm do caminho).
 
-#### H. Repositório Imutável de Mídia: `campaigns/{campaignId}/media/{mediaId}`
-Cada mídia é **um único documento** com o conteúdo em `dataUrl` (WebP comprimido no cliente). A rule de criação exige `sizeBytes < 800000`.
+| Nó | Payload canônico | Observações |
+| :--- | :--- | :--- |
+| `platformAdmins/{uid}` *(raiz RTDB)* | `true` | Espelho Admin SDK usado no bootstrap de `meta/gmId`. |
+| `meta/gmId` | `uid` | Autoridade do Mestre no RTDB. |
+| `meta/pendingGm` | `uid` (ou ausente) | Handshake temporário do protocolo `assignGM`. |
+| `meta/members/{uid}` | `true` | Espelho de associação. |
+| `meta/invites/{emailKey}` | `true` | `.read: false`; `emailKey` = e-mail minúsculo com `.` → `,`. |
+| `presence/{uid}/{connId}` | `{ kind: "main" \| "sheet", sheetId?, connectedAt }` | Uma entrada por aba/janela com `onDisconnect().remove()`. |
+| `tokens/{sceneId}/{tokenId}` | `id`, `kind` (`"pc"\|"npc"\|"free"`), `characterId?`, `ownerId`, `controlledBy: { [uid\|"ALL"]: true }`, `layer` (`"map"\|"objects"\|"tokens"`), `hidden: false`, `label?`, `image?: ImageRef`, `x`, `y`, `sizeInCells` (`1..8`), `rotation`, `ringColor`, `showName`, `bars?: { hpCurrent?, hpMax?, mpCurrent?, mpMax? }`, `rev`, `updatedAt`, `updatedBy` | Visível a membros; nunca contém `defense` nem segredos de NPC. |
+| `hiddenTokens/{sceneId}/{tokenId}` | Mesmo formato de `tokens/*` (`hidden` booleano) | Leitura e escrita **exclusivas do Mestre** (tokens ocultos manualmente ou NPCs/livres não controlados por jogadores sob a névoa). |
+| `tokenSecrets/{sceneId}/{tokenId}` | `defense`, `showBarsToPlayers`, `hp?: { current, max }`, `mp?: { current, max }`, `recentOps?: { [opId]: ts }` | Autoridade de NPC e token livre. Leitura apenas pelo Mestre ou dono/controlador de token público. |
+| `fog/{sceneId}` | `enabled`, `areas: { [areaId]: { id, op: "reveal"\|"hide", x, y, w, h, createdAt? } }`, `updatedAt` | Escrita exclusiva do Mestre. |
+| `drawings/{sceneId}/{id}` | `id`, `type` (`"stroke"\|"rect"\|"circle"\|"text"`), `layer`, `authorId`, `authorName?`, `createdAt?`, `updatedAt?`, `updatedBy?` + campos do tipo (`stroke`: `color, width, points`; `rect`/`circle`: `strokeColor, strokeWidth, hasFill, fillColor?, x, y, w, h, rotation`; `text`: `text, fontSize, fontFamily, color, x, y, rotation`) | `layer` e `type` imutáveis para não-GM; criação de não-GM restrita a `layer: "tokens"`. |
+| `pings/{sceneId}/{id}` | `id`, `authorId`, `kind` (`"ping"\|"snowball"`), `x`, `y`, `from?: { x, y }`, `color`, `createdAt` (`ServerValue.TIMESTAMP` == `now`) | Expira em `createdAt + PING_LIFETIME_MS` (`2200` ms). |
 
-> [!NOTE]
-> **Errata (Validação Pós-Fase 3 / Fase 3.1)**: versões anteriores deste documento descreviam fragmentação automática em `media/{mediaId}/chunks/{chunkIndex}` (`isChunked`, `chunkCount`) para mídias acima de 700 KB. **Essa fragmentação nunca foi implementada** (nem no `HEAD`). A regra `media/{mediaId}/chunks/{chunkIndex}` existe em `firestore.rules`, mas nenhum código a utiliza; fica reservada para uma eventual implementação futura.
-```json
-{
-  "id": "media_map_dojo_01",
-  "campaignId": "main-table",
-  "category": "scene",
-  "mimeType": "image/webp",
-  "widthPx": 2560,
-  "heightPx": 1440,
-  "sizeBytes": 342100,
-  "isDeleted": false,
-  "dataUrl": "data:image/webp;base64,UklGRv...",
-  "uploadedBy": "uid_do_mestre",
-  "createdAt": "2026-11-12T15:00:00Z"
-}
-```
+### 4.4. Consultas Compostas e Índices (`firestore.indexes.json`)
+
+O manifesto `src/infra/queries.manifest.js` declara todas as **23 consultas** do aplicativo (15 compostas + 8 simples), cobertas por **13 índices compostos** em `firestore.indexes.json` e verificados automaticamente por `npm run check:indexes`:
+- `characters`, `folders`, `notes`, `scenes`, `compendium`: `(isDeleted ASC, visibleTo CONTAINS)` (5 índices).
+- `messages`:
+  - `(visibleTo CONTAINS, isDeleted ASC, seq ASC)` e `(isDeleted ASC, seq ASC)` — chat paginado jogador e Mestre;
+  - `(roll.hitEvaluation.status ASC, seq ASC)` — fila do árbitro (`refereeService`);
+  - `(visibleTo CONTAINS, sender.uid ASC, status ASC, seq ASC)` — recuperação de sagas `pending`;
+  - `(visibleTo CONTAINS, isDeleted ASC, roll.savingThrowRequest.targetCharacterId ASC, seq ASC)` e `(isDeleted ASC, roll.savingThrowRequest.targetCharacterId ASC, seq ASC)` — pedidos de resistência na janela destacada;
+  - `(visibleTo CONTAINS, roll.respondsTo.saveId ASC)` — verificação de resposta já existente para não-GM.
+- `pendingCosts`: `(characterId ASC, status ASC)` — fila de custos de aliados por editor/dono.
+
+> Toda nova consulta composta adicionada em qualquer serviço **deve** ser registrada em `src/infra/queries.manifest.js` e ter índice correspondente em `firestore.indexes.json` antes do deploy.
 
 ---
 
-### 3.2. Firebase Realtime Database (`vtt_realtime/{campaignId}`)
+## 5. Invariantes de Dados e Domínio
 
-Os nós do RTDB são **estritamente separados por domínio** na raiz da campanha para que atualizações em `drawings` ou `pings` nunca disparem listeners de `fog` ou `tokens`:
-
-```json
-{
-  "vtt_realtime": {
-    "main-table": {
-      "tokens": {
-        "scene_dojo": {
-          "tok_01": {
-            "id": "tok_01",
-            "campaignId": "main-table",
-            "sceneId": "scene_dojo",
-            "characterId": "char_01",
-            "ownerId": "uid_player_1",
-            "isGmToken": false,
-            "name": "Agente Puffle",
-            "mediaId": "media_token_char_01",
-            "externalUrl": null,
-            "x": 320,
-            "y": 192,
-            "size": 1,
-            "hpCurrent": 28,
-            "hpMax": 28,
-            "mpCurrent": 15,
-            "mpMax": 15,
-            "defense": 14,
-            "ringColor": "#008be3",
-            "showName": true,
-            "visibleToPlayers": true,
-            "updatedAt": 1730646000000
-          }
-        }
-      },
-      "fog": {
-        "scene_dojo": {
-          "campaignId": "main-table",
-          "strokes": [
-            { "id": "fog_1", "op": "reveal", "shape": "rect", "x": 120, "y": 120, "w": 500, "h": 400 }
-          ],
-          "updatedAt": 1730646000000
-        }
-      },
-      "drawings": {
-        "scene_dojo": {
-          "drw_01": {
-            "id": "drw_01",
-            "campaignId": "main-table",
-            "sceneId": "scene_dojo",
-            "type": "stroke",
-            "authorId": "uid_player_1",
-            "authorName": "Pinguim Azul",
-            "color": "#ffcc00",
-            "size": 4,
-            "rotation": 0,
-            "points": [{ "x": 200, "y": 210 }, { "x": 240, "y": 250 }],
-            "createdAt": 1730646000000
-          }
-        }
-      },
-      "pings": {
-        "scene_dojo": {
-          "png_01": {
-            "id": "png_01",
-            "campaignId": "main-table",
-            "x": 384,
-            "y": 256,
-            "color": "#00f0ff",
-            "authorId": "uid_player_1",
-            "authorName": "Pinguim Azul",
-            "createdAt": 1730646000000
-          }
-        }
-      },
-      "presence": {
-        "uid_player_1": {
-          "uid": "uid_player_1",
-          "campaignId": "main-table",
-          "online": true,
-          "displayName": "Pinguim Azul",
-          "avatarMediaId": "media_avatar_user_1",
-          "role": "player",
-          "lastSeen": 1730646000000
-        }
-      }
-    }
-  }
-}
-```
+1. **Audiência canônica:** `ownerId` sempre presente em `visibleTo` e `editableBy` (exceto `scope == "gm"`, onde `computeAudience` gera `visibleTo: []` e `editableBy: []` e apenas `isGM(campaignId)` concede acesso, preservando sigilo após `assignGM`). `"ALL"` em `visibleTo` indica público entre membros; `scope == "party"` ⇔ `"ALL"` em `visibleTo` e `editableBy`.
+2. **Imutabilidade de propriedade e controle de acesso:** `ownerId` é obrigatório e imutável para não-GM (inclusive contra remoção). Alteração de `type`, `ownerId`, `visibleTo`, `editableBy` em fichas é exclusiva do Mestre; em notas/pastas, `visibleTo`/`editableBy`/`scope` pertencem apenas ao dono ou ao Mestre.
+3. **Hierarquia de pastas sem ciclos:** pasta e pai compartilham `domain`; em `character`, toda subárvore compartilha `ownerId`; em `journal`, compartilha `(scope, noteType)` (e `ownerId` em `player`); `name` não pode conter `/`; ciclos bloqueados em `engines/folders` e `folderService`.
+4. **Posicionamento compatível:** fichas e notas só podem referenciar `folderId` compatível com seu domínio, escopo, tipo e dono.
+5. **`ImageRef` exclusivo:** nunca `mediaId != null && url != null`.
+6. **Chaves de fórmula únicas:** `attributes.*.key` e `skills.*.key` não colidem entre si nem com `RESERVED_FORMULA_KEYS`.
+7. **Audiência prévia de mídia:** antes de referenciar uma `mediaId` em recurso mais amplo (mensagem pública, token público, cena liberada, nota compartilhada), chama-se `mediaService.grantMediaAudience` (expansão monotônica). Mídias de tokens ocultos permanecem privadas até o token ser revelado.
+8. **Convergência da projeção PC (`rev`):** projeções no RTDB exigem `newRev > oldRev` para não-GM; o cliente do Mestre reconcilia divergências no início da sessão e na ativação de cena.
+9. **Unicidade de resposta de resistência:** ID determinístico `save_${saveId}`, bloqueado contra squatting (`!messageId.matches('^save_.*')` nas demais mensagens) e restrito ao responsável pela ficha-alvo ou Mestre.
+10. **Idempotência de operações (`opId`):** toda mutação com `opId` já registrado em `recentOps` (podado em 50 entradas na mesma transação), `appliedEffects[opId]` ou `pendingCosts[opId].status == "applied"` é no-op seguro.
+11. **Sequência monotônica do chat (`seq`):** cada mensagem recebe `seq = state/chat.lastSeq + 1` na mesma transação atômica que atualiza `state/chat.lastMessageId = messageId`; `seq` é imutável após a criação.
 
 ---
 
-## 4. Pipeline de Mídia, Cache Local e Tratamento de Sprites
+## 6. Contrato de Segurança (Security Rules)
 
-1. **Compressão WebP Adaptativa (`imageCompressor.js`)**:
-   - **Mapas (`scene`)**: Máximo `2560px` (2K QHD), qualidade inicial `0.82` com redução adaptativa caso passe de `700 KB`.
-   - **Tokens (`token`)**: Máximo `384x384px`, WebP com canal alfa preservado (`<= 120 KB`).
-   - **Avatares de Perfil, Personagens e Notas (`avatar`)**: Máximo `512x512px`, WebP (`<= 200 KB`), **sempre armazenados na coleção `media/{mediaId}`** (nunca injetando strings Base64 diretamente nos documentos de `campaigns`, `presence` ou `auth.currentUser.photoURL`).
-2. **Cache Local Escopado por Campanha (`IndexedDB`)**:
-   - O `mediaService.js` armazena os blobs/dataUrls sob a chave `${campaignId}:${mediaId}` no banco `cpvtt_media_cache` (store `media`; nome mantido para não invalidar o cache já salvo nos navegadores — ressalva #1 da Fase 0).
-   - Leituras subsequentes têm custo zero de rede e zero leituras no Firestore.
-3. **Remoção Automática de Fundo de Tokens (`TokenSprite.jsx`)**:
-   - Tokens com fundo sólido (branco/chapado) passam por algoritmo de *Flood-Fill* iniciado nas 4 bordas da imagem em Canvas offscreen, convertendo os pixels de fundo conectados à borda em alfa transparente com suavização de transição (*anti-aliasing*) e cache em memória.
+Os arquivos normativos são [firestore.rules](firestore.rules) e [database.rules.json](database.rules.json), verificados continuamente pelos blocos adversariais **B1–B7** em `tests/rules/` (`npm run test:rules`).
 
----
+### 6.1. Matriz de Permissões do Firestore
 
-## 5. Sistema de Combate Tático, Tabuleiro Interativo e Modo de Turno
+| Recurso | Ler | Criar | Atualizar | Excluir (hard) |
+| :--- | :--- | :--- | :--- | :--- |
+| `platformAdmins/{uid}` | Próprio `uid` | Nunca (Admin SDK) | Nunca | Nunca |
+| `appConfig/runtime` | Autenticado | Nunca (Admin SDK) | Nunca | Nunca |
+| `campaigns/{c}` | Membro | `platformAdmin` (`gmId == uid`, lote com `members/{uid}`, sem legados) | Mestre (`gmId` só troca para membro existente, sem legados) | Nunca |
+| `members/{uid}` | Membro | Próprio: `platformAdmin` no bootstrap OU `email_verified` + convite pendente marcado `acceptedBy = uid` no mesmo lote | Próprio (só `displayName`, `avatar`, `activeCharacterId`, `updatedAt`) ou Mestre | Mestre (não pode apagar o próprio `gmId`) |
+| `invites/{emailLower}` | Mestre ou convidado verificado do próprio e-mail | Mestre (`acceptedBy == null`) | Mestre, ou convidado verificado marcando apenas `acceptedBy = uid` no lote com `members/{uid}` | Mestre |
+| `characters` | Mestre ou `visibleTo` | Membro (`ownerId == uid`, `type == "pc"`) ou Mestre | Dono/editor (domínio); `folderId` e soft delete só dono/Mestre; acesso/`type`/`ownerId` só Mestre | Mestre |
+| `folders`, `notes` | Mestre ou `visibleTo` (`scope == "gm"` só Mestre) | Membro (`ownerId == uid`, escopo permitido) ou Mestre | Editor (conteúdo; A4 renomeia pasta); dono/Mestre (acesso, `parentId`, soft delete); exceção `getAfter` p/ D-2; `ownerId` imutável | Mestre |
+| `scenes`, `compendium` | Mestre ou `visibleTo` | Mestre (validação v2 em `scenes`: `cellSizePx >= 8`, `ImageRef`, `fogDefaults`) | Mestre | Mestre |
+| `messages` | Mestre ou `visibleTo` | Membro (`sender.uid == uid`, formato v2, `appliedEffects` vazio, sem `defense`, vinculado a `state/chat`; `save_*` só responsável) | Remetente: `status` `pending → committed\|failed`; Mestre: `hitEvaluation` `pending → done`, `appliedEffects` monotônico, soft delete | Mestre |
+| `media` | `get`: Mestre ou `visibleTo`; `list`: só Mestre | Membro (`uploadedBy == uid`, `dataUrl` `data:...` `< 800000`, `byteLength` > 0) | Ampliação monotônica de `visibleTo` (Mestre, `uploadedBy` ou membro da audiência atual) | Nunca (`chunks`: tudo `false`) |
+| `state/chat` | Membro | Mestre/`platformAdmin` no bootstrap (`lastSeq == 0`) | Membro: `+1` em `lastSeq` e `lastMessageId` ligado à mensagem criada no mesmo lote/transação | Nunca |
+| `state/turn` | Membro | Mestre ou `platformAdmin` no bootstrap | Mestre | Mestre |
+| `pendingCosts/{opId}` | Mestre, criador ou editor/dono de `characterId` | Membro (`createdBy == uid`, `status == "pending"`) | Mestre ou editor/dono de `characterId`: `pending → applied` atomicamente com `characters/{characterId}.recentOps[opId]` | Mestre |
 
-### 5.1. Alvos, Hotbar de Bolas de Neve e Área de Efeito (AoE)
-1. **Seleção de Alvos no Tabuleiro**:
-   - O jogador ou Mestre seleciona um ou mais tokens como alvo (`targetedTokenIds`) clicando com atalho ou demarcando área no mapa.
-   - A seleção é compartilhada em tempo real com a janela destacada (`?campaignId=&sheetId=`) via `BroadcastChannel`.
-2. **Hotbar de Ações Rápidas / Bolas de Neve (`QuickActionsHotbar.jsx`)**:
-   - Possui 9 slots acionáveis por clique ou pelas teclas `1` a `9`.
-   - Quando uma ação ofensiva é disparada com alvo selecionado, o tabuleiro anima projéteis de bola de neve (`useSnowballProjectiles.js`) saindo do token atacante até o(s) token(s) alvo(s) antes de registrar o impacto.
-3. **Alcance e Demarcação Geométrica de Área (`1 célula = 1,5m`)**:
-   - Habilidades configuram `range` (`self`, `touch`, `ranged` em metros) e `aoe` (`single`, `circle` com raio em metros, ou `cone` de `45°` ou `60°`).
-   - O botão `"🎯 Demarcar Área"` projeta o alcance máximo ao redor do conjurador e desenha o círculo ou cone direcional no tabuleiro, selecionando automaticamente todos os tokens contidos na geometria ao confirmar o clique.
+### 6.2. Regras do Realtime Database
 
-### 5.2. Fluxo de Ataque em Duas Etapas, Gatilhos e Testes de Resistência
-1. **Etapa 1 — Rolagem de Acerto (`rollKind: "attack"`, `deferSecondaryDamage: true`)**:
-   - Desconta o custo base da habilidade (`mp` ou `hp`), rola a fórmula de acerto (`1d20 + ...`) e compara automaticamente o total contra a `defense` de cada token alvo (`hitEvaluation`), exibindo no card do chat quais alvos foram atingidos (`ACERTOU` / `ERROU` / `CRÍTICO`).
-2. **Etapa 2 — Modal de Dano, Gatilhos e Assistências (`DamageRollModal.jsx`)**:
-   - Ao clicar em `"⚔️ Rolar Dano / Efeito"` no card do chat, abre-se o modal listando:
-     - A fórmula base de dano/cura da habilidade (com opção de multiplicar dados em caso de crítico);
-     - **Habilidades de Gatilho (`on_hit`, `on_crit`)** e **Itens do Inventário** do próprio atacante;
-     - **Assistências / Buffs de Aliados** (habilidades e itens compatíveis de outros personagens da mesa);
-     - Modificador livre adicional.
-   - Ao confirmar, o serviço deduz automaticamente os custos de MP/HP e dá baixa na quantidade (`qty - 1`) dos itens consumíveis utilizados por cada personagem participante.
-3. **Etapa 3 — Teste de Resistência Automático (`SavingThrowModal.jsx`)**:
-   - Quando uma habilidade ou item possui `savingThrow.enabled === true`, o sistema calcula a CD (`dcFormula` resolvida com os atributos do conjurador) e gera a exigência de resistência para os alvos atingidos.
-   - O jogador dono do alvo (ou Mestre) rola o teste no `SavingThrowModal` (podendo ativar reações `on_save` / `reaction` e consumíveis), avaliando automaticamente `SUCESSO` (`total >= CD`) ou `FALHA` (`total < CD`).
-4. **Aplicação de Dano/Cura pelo Mestre**:
-   - Nos cards de dano/efeito do chat, o Mestre dispõe de controles rápidos (`1x`, `½`, `2x`, `+HP`, `MP` ou valor customizado) para aplicar o resultado nos alvos, respeitando a regra de sincronização (atualizando Ficha + Token para Players, e apenas o Token individual para NPCs do Mestre).
-
-### 5.3. Arquitetura do Futuro "Modo de Turno" (`combatState`)
-Quando `campaign.combatState.active === true`:
-- **Ordem de Iniciativa (`turnOrder`)**: Define o combatente ativo (`turnOrder[activeTurnIndex]`).
-- **Trava de Movimento e Deslocamento**:
-  - Fora do seu turno, jogadores ficam impedidos de arrastar seus tokens (`lockMovementOutsideTurn`).
-  - No turno ativo, o arraste do token calcula a distância percorrida em metros (`células * 1,5m`) e desconta de `movementBudgetMeters` (`movementUsedMeters`), bloqueando movimentos que excedam o deslocamento restante.
-- **Orçamento de Ações por Turno**:
-  - Cada habilidade/item consome `actionsRemaining` (quando `trigger === "active"`) ou `reactionsRemaining` (quando `trigger === "reaction"` ou `"on_save"`), travando novas ações ativas quando o limite do turno chega a zero (`lockActionsOutsideTurn`).
-- **Registro de ações e virada de rodada (decisão D-4, 2026-11-13)**:
-  - O sistema mantém um registro **temporário** das ações tomadas por cada jogador.
-  - Esse registro é apagado **na virada de RODADA**, e não ao fim do turno de cada jogador.
-  - Uma rodada termina quando todos os combatentes já agiram uma vez, e **a virada de rodada exige confirmação do Mestre**.
-  - A base estrutural da Fase 3 (`advanceTurnInState`) ainda zera o orçamento do próximo combatente a cada turno e incrementa `round` automaticamente, sem confirmação; deve ser adequada a esta especificação quando o Modo de Turno for implementado.
+- **Sem `.read` ancestral:** nenhuma leitura é concedida em `vtt_realtime/$campaignId`; cada nó filho valida `meta/members/$uid === true` (e `meta/gmId === auth.uid` para `hiddenTokens` e leitura de cena de `tokenSecrets`).
+- **Escritas granulares por campo em `tokens/$sceneId/$tokenId`:** controladores alteram `x`, `y`, `rotation`, `updatedAt`, `updatedBy`; campos de projeção (`label`, `image`, `bars`, `ringColor`, `showName`, `sizeInCells`, `rev`) exigem `newRev > oldRev`; campos administrativos (`controlledBy`, `kind`, `characterId`, `ownerId`, `layer`, `hidden`) são exclusivos do Mestre.
+- **Exceção de transação em `tokenSecrets/$sceneId/$tokenId`:** `.write` no nó do token para suportar `runTransaction`, com `.validate` nos filhos bloqueando alteração de `defense`, `hp.max`, `mp.max`, `showBarsToPlayers` e presença de `hp`/`mp` por não-GM.
+- **Validação total:** todo nó possui `.validate` de tipos, obrigatórios e `"$other": { ".validate": false }`.
 
 ---
 
-## 6. Sistema de Diários: Explorer em Árvore, Blocos e Visão de Teia
+## 7. Subsistemas e Contratos Arquiteturais
 
-1. **Menu Lateral Explorer (`JournalWorkspace.jsx`)**:
-   - Organizado nos escopos **Mestre (`gm`)**, **Player (`player`)**, **Grupo (`party`)** e **Todos (`unified`)**.
-   - Dentro de cada uma das 5 categorias (`Missões`, `Lugares`, `Personagens`, `Lore`, `Eventos`), exibe uma **Árvore Recursiva de Pastas e Subpastas** com suporte completo a *Drag & Drop* de cards e criação inline de subpastas.
-2. **Editor de Cards em Blocos e Modo Interativo (`NoteEditorModal.jsx`)**:
-   - O conteúdo de cada card é estruturado em múltiplos **Blocos Reordenáveis (`sections: [{ id, title, content }]`)**.
-   - **Modo Visualizar (Interativo)**: O `aliasEngine.js` analisa o texto de cada bloco confrontando-o **apenas com os cards que o usuário atual tem permissão de ver (`anti-spoiler`)** e respeitando a lista de termos negados (`ignoredAliases`). Nomes e aliases reconhecidos tornam-se chips interativos com popover em portal permitindo **abrir o card vinculado** ou **remover o vínculo (`✕`)**.
-   - **Seleção Rápida para Vínculo (`📎 Vincular card`)**: Selecionar qualquer trecho de texto permite vinculá-lo a outro card existente, adicionando automaticamente o termo selecionado aos `aliases` do card destino.
-   - **Compartilhamento Granular e Clonagem**: Permite conceder/revogar acesso de leitura ao Grupo ou a jogadores individuais (`visibleTo`), ou clonar o card para outro diário (`cloneNoteToTarget`).
-3. **Visão de Teia Interativa (`JournalGraphWebView.jsx`)**:
-   - Grafo 2D renderizado sobre o visor tático da EPF com câmera Pan/Zoom, arraste de nós com persistência de coordenadas (`graphPosition`), filtros por categoria e botão de **Isolar Conexões** (destacando apenas a vizinhança direta do card em foco).
+### 7.1. Identidade, Delegação do Mestre, Presença e Versão Mínima
+
+- **Protocolo `assignGM` em 4 passos (`memberService.js`):** (1) Mestre grava `meta/pendingGm = targetUid` no RTDB; (2) atualiza `campaigns/{c}.gmId = targetUid` no Firestore; (3) grava `meta/gmId = targetUid` e limpa `meta/pendingGm` no RTDB; (4) se o passo 3 falhar, o novo Mestre conclui automaticamente via `completePendingGmTransfer` ao iniciar a sessão.
+- **Reconciliação (`reconcileMirrors`):** executada pelo Mestre ao iniciar sessão para remover `meta/members`, `meta/invites` e `presence/{uid}` órfãos.
+- **Presença por conexão (`presenceService.js`):** cada aba grava `presence/{uid}/{connId}` (`kind: "main"` ou `"sheet"` com `sheetId`) usando `.info/connected` e `onDisconnect().remove()`. Fechar a janela destacada não desconecta a mesa principal.
+- **Controle de versão (`runtimeConfigService.js`):** assina `appConfig/runtime`; quando `CLIENT_VERSION < minClientVersion`, bloqueia novas escritas (`assertClientUpToDate()`) e exibe `RuntimeReloadGate` respeitando guardas de alterações não salvas (`registerUnsavedGuard`).
+
+### 7.2. Pipeline de Mídia, Compressão e Cache
+
+- **Presets WebP (`src/infra/imageCompression.js`):**
+  - `scene`: máx. `2560px`, qualidade `0.82 → 0.55`, teto `680 KB` (`680 * 1024`).
+  - `token`: máx. `256px`, qualidade `0.85 → 0.65`, teto `120 KB` (`120 * 1024`).
+  - `avatar`: máx. `512px`, qualidade `0.80 → 0.60`, teto `200 KB` (`200 * 1024`).
+  - A compressão roda uma única vez; prévia e upload reutilizam o mesmo objeto comprimido. Falha explicitamente com `AppError(OUT_OF_RANGE)` se exceder `maxBytes`.
+- **Cache local (`src/infra/mediaCache.js`):** conexão única no `IndexedDB` (`cpvtt_media_cache`), chave estrita `${campaignId}:${mediaId}` e deduplicação de leituras concorrentes em voo.
+- **Sprites (`TokenSprite.jsx`):** remoção de fundo sólido por *Flood-Fill* a partir das 4 bordas em Canvas offscreen com cache em memória.
+
+### 7.3. Pastas Unificadas (U4 / D-2 / D-3 / D-DER-5)
+
+- Fichas (`domain: "character"`) e Diário (`domain: "journal"`) compartilham a coleção `folders/`, o motor puro `src/engines/folders/` e o serviço atômico `src/services/folderService.js` (`writeBatch` limitado a 450 escritas).
+- `CharactersSidebarList` exibe ao jogador `"Suas Fichas"` + seções `"Compartilhado — <Dono>"` (D-DER-5), só expondo pastas alheias que também estejam compartilhadas.
+
+### 7.4. Diário v2 (`sections`, Aliases e Visão de Teia)
+
+- Conteúdo estruturado em `sections` (mapa por ID com `order`); busca e grafo derivam texto e menções em memória por leitor (`src/engines/journal/`), respeitando `ignoredAliases` e anti-spoiler.
+- `NoteEditorModal` opera sobre rascunho isolado (`useNoteDraft`); vínculos e negações ficam em staging e só persistem no save via `journalService.saveNoteDraft` em `writeBatch` atômico. Navegar com rascunho sujo exibe confirmação de 3 opções (*Salvar / Descartar / Cancelar* — D-DER-6).
+- `JournalGraphWebView` usa listener `wheel` nativo `{ passive: false }` com `shouldHandleWheelZoom` (preservando rolagem no Painel de Inspeção Rápida via `data-wheel-ignore="true"` e ignorando gestos horizontais `deltaY === 0`) e bloqueia arraste de nós sem `canEditNote`.
+
+### 7.5. Tabuleiro, Projeção U3 e Partição pela Névoa
+
+- **Projeção U3:** toda edição de PC na ficha (ou ajuste rápido no token via `onAdjustPcResource`/`onSyncTokenToCharacter`) grava no Firestore incrementando `rev` e projeta imediatamente nos tokens que o autor pode gravar; tokens restantes convergem pelo `useBoardReconciliation` do Mestre (no início da sessão e na ativação de cena via `sceneService.activateScene`).
+- **Partição pela Névoa (`reconcileSceneFogPartition`):** tokens com `hidden: true` (inclusive PCs) ou NPCs/livres sem controlador jogador sob área não revelada vivem em `hiddenTokens/` (invisíveis na rede para jogadores). Mover entre `tokens/` e `hiddenTokens/` é sempre atualização multi-caminho atômica.
+- **Câmera (`useBoardCamera.js`):** listener nativo `wheel` com `{ passive: false }` anexado via callback ref `bindViewport`, filtrado pelo utilitário único `shouldHandleWheelZoom` (`src/components/ui/wheelZoom.js`) — ignora `deltaY === 0`, nós de texto dentro de áreas ignoradas, `textarea`, `.vtt-tool-flyout` e qualquer elemento sob `[data-wheel-ignore="true"]` (`WindowModal`, `BoardLeftToolbar`, flyouts, `BoardTextEditor` e `TokenQuickMenu`).
+- **Desenhos e Pings:** transformações em grupo (`moveDrawings`, `rotateDrawings`) usam uma única atualização multi-caminho; pings expiram por `createdAt + PING_LIFETIME_MS` (`2200` ms) usando `.info/serverTimeOffset` e `onDisconnect().remove()`, sem `setTimeout` na aba emissora e com tick isolado em `BoardPingsLayer`.
+
+### 7.6. Combate, Sagas, Árbitro (D-DER-3) e Custos de Aliados
+
+- **Sagas (`operationRunner.js` + `combatService.js`):** rolagens com custo criam mensagem `pending` (`opId`) atomicamente com `state/chat`, aplicam custos/consumíveis em transação idempotente (`recentOps[opId]`) e marcam `committed`. `usePendingSagaRecovery` conclui sagas `pending` interrompidas ao reconectar sem cobrança dupla.
+- **Avaliação Híbrida de Acerto (D-DER-3):** se o atacante pode ler a Defesa autoritativa de todos os alvos (ficha de PC visível ou `tokenSecrets` de NPC/livre que controla), avalia na hora (`status: "done"`). Caso contrário, cria com `status: "pending"`, e o `useRefereeLoop` do Mestre (apenas na janela principal) avalia via `refereeService.evaluatePendingMessage` sem gravar `defense` numérica na mensagem.
+- **Custos de Assistências de Aliados (`allyCostService.js` + `useAllyCostsProcessor.js`):** quem rola o dano cria `pendingCosts/{opId}`; tanto o dono/editor da ficha aliada quanto o Mestre aplicam em transação única (`pendingCosts/{opId}` + `characters/{id}` com `recentOps`), vencendo quem executar primeiro sem desconto duplo.
+- **Testes de Resistência (`SavingThrowCoordinator.jsx`):** coordenação exclusivamente pelo estado do servidor (`respondsTo.saveId` + presença `kind: "sheet"` para decidir se a janela destacada ou a principal exibe o modal), sem protocolos em `localStorage`.
+
+### 7.7. Chat Paginado por `seq` (U5 / U5a)
+
+- Páginas fixas de `CHAT_PAGE_SIZE = 50` mensagens: página *p* cobre `seq ∈ [(p - 1) * 50 + 1, p * 50]`.
+- **Entrada:** `getDoc(state/chat)` calcula a página atual (`ceil(lastSeq / 50)` ou `1`), e um único listener assina `seq >= startSeq` dessa página (avançando automaticamente quando ela enche).
+- **Histórico:** navegar para qualquer página antiga *p* executa `getDocs` pontual pelo intervalo de `seq` — gera leituras apenas para quem abriu, sem listener (página congelada).
+- `useChatRolls` mantém `liveMessages` separado de `pageMessages` para que navegar no histórico não interrompa balões de fala nem pedidos automáticos de resistência.
+
+### 7.8. Modo de Turno Isolado (U1 — Pontos de Extensão e Defeitos Congelados)
+
+O Modo de Turno vive isolado em:
+- Modelo/Estado puro: `src/domain/models/turnState.js`, `src/engines/turn/turnState.js`;
+- Política injetável: `src/engines/turn/turnPolicy.js` (`createFrozenTurnPolicy`, `createPermissiveTurnPolicy`) e `src/contexts/TurnPolicyContext.js` / `TurnPolicyProvider.jsx`;
+- Persistência e UI: `campaigns/{c}/state/turn`, `src/services/turnService.js`, `src/hooks/useTurnState.js`, `src/components/layout/TurnTracker.jsx`.
+
+**Pontos de extensão para a futura reformulação:**
+1. Tabuleiro (`useTokenDrag`) e Combate (`CombatActionsProvider`) consultam **exclusivamente** a interface `TurnPolicyContext` (`canMove`, `canAct`, `shouldConsumeAction`, `consumeMovement`, `consumeAction`) — trocar a mecânica de turnos não exige alterar o tabuleiro nem o fluxo de combate.
+2. `TurnPolicyProvider` aceita uma `policy` customizada injetada (já coberto por teste de substituição).
+
+**Defeitos intencionalmente congelados (U1):**
+- Consumo de orçamento de movimento e ação ocorre somente no cliente do Mestre real (`isRealGM`).
+- Desconto de `actionsRemaining` dispara apenas quando o Mestre real está na Visão Player (`isRealGM && viewAsPlayer`).
+- `actionsMax: 0` é normalizado para `1` em `normalizeCombatant`.
+- `advanceTurnInState` zera o orçamento do próximo combatente a cada turno e incrementa `round` automaticamente, sem confirmação.
+
+**Insumo preservado para a reformulação futura (Decisão D-4):** manter registro temporário das ações tomadas por cada jogador durante a rodada, zerado apenas na **virada de rodada**, e exigir **confirmação explícita do Mestre** para encerrar/virar a rodada quando todos os combatentes tiverem agido.
+
+### 7.9. Janela Destacada (`StandaloneSheetApp`)
+
+- Acessada via `?campaignId=<id>&sheetId=<charId>`.
+- Registra presença `kind: "sheet"` com `sheetId` e assina **apenas** campanha, membros, a ficha alvo (`subscribeCharacterById`), compêndio, tokens da cena ativa e a consulta estreita de pedidos de resistência daquela ficha (`useCharacterSavingThrows`).
+- Não carrega Diário, Cenas, Chat paginado nem `DamageRollModal` (monta apenas `SavingThrowCoordinator` sob demanda).
 
 ---
 
-## 7. Design System e Regras de CSS (Baseado nos Estilos Inline Aprovados)
+## 8. Design System Atual, CSS e Escala de Camadas
 
-> **Diretriz Central de Estilo**: Os estilos abaixo refletem a implementação real consolidada nos estilos inline dos componentes, que prevalece sobre folhas de estilo legadas.
+### 8.1. Componentes Base Obrigatórios (`src/components/ui/`)
 
-### 7.1. Padrões Visuais por Módulo
-1. **Tela de Autenticação (`LoginScreen.jsx`)**:
-   - Fundo radial oceano profundo (`#004b94` -> `#001f44`).
-   - **Modo Login**: Painel azul arredondado (`border-radius: 28px`, gradiente `#0589de` -> `#005098`), campos alinhados à direita com borda `#000c24`, Post-it amarelo inclinado (`rotate(-6deg)`, `#fff275` -> `#f0cd17`) e botão principal glossy `"Entrar"`.
-   - **Modo Criar Pinguim**: Layout em 2 colunas (`max-width: 920px`, fundo `#0072cb`), moldura circular (`230x230px`) para upload de foto com balão amarelo `"Seu Pinguim necessita de um nome!"` à esquerda, e campos de senha (com toggle `"MOSTRAR SENHA: ON/OFF"`), e-mail e termos à direita.
-2. **Ficha de Personagem (`CharacterSheetModal.jsx`)**:
-   - **Lado Esquerdo (`cp-playercard-left`)**: Cartão clássico vertical com gradiente dinâmico baseado em `character.cardColor`, notch superior triplo, badge dourado `"⭐ NÍVEL X"`, moldura central quadrada do avatar, rodapé de Moedas (`coin.webp`) e Experiência (`stamp_book.png`) com edição inline e seletor de 10 cores de cartão.
-   - **Lado Direito (`cp-playercard-right`)**: Gaveta clara conectada ao cartão com barra superior de ações contextuais, área central rolável e dock inferior (`cp-inv-bottom-dock`) com botão cápsula que abre o menu popup de troca de abas (`Inventário`, `Atributos`, `Skills`, `História & Notas`, `Rolagens & Ações`).
-3. **Árvore de Fichas (`CharactersSidebarList.jsx`)**:
-   - Fundo claro limpo (`#ffffff`), botões superiores `"+ Personagem"` e `"+ Pasta"`, itens da raiz do Mestre seguidos pelas seções divisórias de cada Jogador (`- Nome do Jogador (N)`), subpastas indentadas com guia vertical (`border-left: 2px solid #e2e8f0`) e indicador luminoso verde/laranja de status online.
-4. **Workspace do Diário (`JournalWorkspace.jsx` + `JournalGraphWebView.jsx`)**:
-   - Sidebar esquerda escura (`linear-gradient(180deg, #0b1d33 0%, #071322 100%)`, `width: 290px`) com busca, seletores de escopo e árvore de categorias/pastas/cards; área principal direita ocupada pelo Visor EPF (`#07131e` com grade radial ciano e arestas luminosas `#00f0ff` para vínculos explícitos e `#ffcc00` tracejado para menções por alias).
+| Módulo | Uso obrigatório |
+| :--- | :--- |
+| `WindowModal.jsx` | Todos os overlays/modais (`variant`: `"light"`, `"cp"`, `"epf"`, `"bare"`, `portal` opcional, `data-wheel-ignore="true"`). |
+| `CPButton.jsx` | Todos os botões `.cp-btn` (`variant`: `"default"`, `"gold"`, `"green"`, `"orange"`, `"epf"`). |
+| `ConfirmDialog.jsx` | Confirmações destrutivas (U6/U6a) e diálogos de 2 ou 3 opções (ex.: D-DER-6). |
+| `ConfirmDeleteModal.jsx` | Confirmação de exclusão de pasta (D-2: mover para o pai vs. ocultar tudo), construído sobre `ConfirmDialog`. |
+| `DebouncedField.jsx` | Inputs/textareas com rascunho local, debounce de 400 ms, flush no `onBlur` e registro em `registerUnsavedGuard`. |
+| `SavingThrowFields.jsx` | Configuração de Teste de Resistência (`enabled`, `dcFormula`, `attributeKey`, `effectDescription`). |
+| `CpSpeechBubble.jsx` | Apresentação visual de balões de fala/emote (tempo gerenciado por `TokenSpeechBubble`). |
+| `Toast.jsx` | Exibição global das notificações de erro/sucesso do `notificationService`. |
+| `assetUrl.js` | `getAssetUrl(path)` obrigatório para qualquer asset em `public/` respeitando `BASE_URL`. |
+| `wheelZoom.js` | `shouldHandleWheelZoom(event)` / `shouldIgnoreWheelEvent(event)` — filtro único de `wheel` não-passivo (`data-wheel-ignore="true"`, `Text` nodes, `deltaY === 0`). |
+| `zLayers.js` | Constantes `Z_LAYERS` mapeadas para as variáveis `--z-*` de `src/index.css`. |
 
-### 7.2. Escala Oficial de Camadas (`z-index`)
-Para evitar sobreposições acidentais, todos os componentes devem respeitar a hierarquia de camadas abaixo:
+### 8.2. Escala Oficial de Camadas (`src/index.css` & `zLayers.js`)
+
 ```css
-:root {
-  --z-board-canvas: 1;          /* Mapa, Grid, Desenhos, Tokens e Fog of War */
-  --z-board-ui: 20;             /* Toolbar lateral do mapa, controles de mídia e régua */
-  --z-workspace-journal: 12;    /* Workspace do Diário quando aberto sobre o canvas */
-  --z-hud-bars: 40;             /* Barra superior, Sidebar direita e Dock inferior */
-  --z-hud-popovers: 120;        /* Menu de Emotes, Hotbar de Bolas de Neve e Flyouts da Toolbar */
-  --z-modal-base: 1000;         /* Modais principais (Ficha, Cena, Compêndio, Painel GM) */
-  --z-modal-nested: 1250;       /* Submodais da Ficha (Seletor de Ícone, Slots da Hotbar, Pastas) */
-  --z-modal-combat: 3500;       /* Modais prioritários de Combate (DamageRollModal, SavingThrowModal) */
-  --z-modal-note-editor: 5000;  /* Editor de Card do Diário e submodal de vínculo */
-  --z-portal-tooltip: 9000;     /* Popovers em Portal (LinkedCardSpan, Menu de Contexto) */
-}
+--z-board-canvas: 1;          /* Mapa, Grid, Desenhos, Tokens e Fog of War */
+--z-workspace-journal: 12;    /* Workspace do Diário sobre o canvas */
+--z-board-ui: 20;             /* Toolbar lateral do mapa, controles e régua */
+--z-hud-bars: 40;             /* Barra superior, Sidebar direita e Dock inferior */
+--z-hud-popovers: 120;        /* Menu de Emotes, Hotbar e Flyouts da Toolbar */
+--z-modal-base: 1000;         /* Modais principais (Ficha, Cena, Compêndio, Painel GM) */
+--z-modal-nested: 1250;       /* Submodais (Ícones, Hotbar, Pastas, Token) */
+--z-modal-combat: 3500;       /* Modais prioritários de Combate (Dano, Resistência) */
+--z-modal-note-editor: 5000;  /* Editor de Card do Diário e vínculo */
+--z-portal-tooltip: 9000;     /* Popovers em Portal e RuntimeReloadGate */
 ```
 
-**Regras de uso (implementadas na Fase 4)**:
-- Os tokens estão declarados em `src/index.css` (`:root`). Em CSS, use `z-index: var(--z-...)`; em JSX, use `Z_LAYERS` de `src/constants/zLayers.js` (ex.: `style={{ zIndex: Z_LAYERS.modalBase }}`).
-- Os tokens valem para **camadas globais** (shell, HUD, popovers, modais e portais). Valores **locais**, dentro de um elemento que já cria contexto de empilhamento (ex.: a superfície transformada do tabuleiro, o workspace do Diário, o overlay de um modal, o dock), continuam numéricos, porque só ordenam elementos dentro daquele contexto.
-- Exceção documentada: o visor de mapa (`ScenesManagerModal`, aba "map") usa `calc(var(--z-modal-base) + 1)` para continuar acima da Ficha, do Compêndio e do Painel GM, que são renderizados depois no DOM.
+Valores numéricos locais permanecem permitidos **apenas** dentro de contextos de empilhamento isolados (ex.: `BOARD_Z_LAYERS` dentro da superfície transformada do tabuleiro).
 
-### 7.3. Componentes Base (`src/components/ui/`)
-Extraídos na Fase 4 com **HTML idêntico** ao dos inlines que substituem (verificado por renderização estática comparativa). Estilos inline passados por `style` continuam prevalecendo.
-- **`WindowModal`** (`variant`, `onClose`, `zIndex = Z_LAYERS.modalBase`, `maxWidth`, `overlayStyle`, `panelStyle`, `portal = false`): overlay + painel; clique no overlay fecha, clique no painel não propaga.
-  - `"light"`: painel branco (`#ffffff`, borda `3px #008be3`, raio `14px`, sombra `0 10px 30px rgba(0,0,0,0.3)`) sobre overlay `rgba(0, 27, 58, 0.45)` com `blur(2px)`.
-  - `"cp"`: classes globais `.cp-modal-overlay` + `.cp-window`.
-  - `portal` é opcional porque o contexto de empilhamento de quem renderiza deve ser preservado.
-- **`CPButton`** (`variant`, `className`, `type = "button"`): gera exatamente `cp-btn` ou `cp-btn cp-btn-{gold|green|orange|epf}`.
-- **`ConfirmDeleteModal`** (`title`, `question`, `moveLabel`, `deleteLabel`, `onMove`, `onDelete`, `onCancel`, `zIndex`, `maxWidth = 350px`, `overlayBackground`, `panelShadow`): usa `WindowModal` "light" + 3 `CPButton`.
-- **`SavingThrowFields`** (`layout = "inline" | "grid"`, valores/handlers de `enabled`, `dcFormula`, `attribute`, `effectDescription`, rótulo, placeholders e larguras): opções de `SAVE_ATTRIBUTES`.
-- **`CpSpeechBubble`** (`text`, `icon`, `isFadingOut`, `bottomOffset`, `iconSize`): apresentação do balão (classes `.cp-speech-bubble-*`).
-- **Adoção**: novos componentes e os subcomponentes da decomposição da Fase 5 devem usar estes componentes base em vez de recriar overlays, botões e campos de resistência inline.
+### 8.3. Identidade Visual Consolidada por Módulo
 
----
-
-## 8. Segurança e Regras de Acesso (`firestore.rules` e `database.rules.json`)
-
-> [!IMPORTANT]
-> **Alinhamento Obrigatório entre Queries e Security Rules**:
-> No Firestore, uma query falha inteiramente se puder retornar qualquer documento que o usuário não tenha permissão de ler. Por isso:
-> 1. Todo documento criado/atualizado normaliza o campo `visibleTo` como array contendo `"ALL"` (se público) ou os UIDs autorizados (`[gmId, ownerId, ...sharedUids]`).
-> 2. Quando `isGM` for `false`, os hooks do cliente adicionam `where("visibleTo", "array-contains-any", ["ALL", currentUser.uid])` na query do Firestore e filtram `doc.isDeleted !== true`.
-
-### 8.1. Regras do Cloud Firestore (`firestore.rules`)
-
-> [!NOTE]
-> O bloco abaixo é a especificação de referência. A versão vigente é o arquivo `firestore.rules` (local, ainda sem deploy — decisão D-1). Pontos da versão vigente após a Fase 3.1:
-> - E-mail do Mestre: `erickteixeiractt@gmail.com` (o mesmo de `src/constants/authorizedUsers.js`); o Mestre também é reconhecido por `campaigns/{campaignId}.gmId`.
-> - **D-3**: em `characters`, `notes` e `folders`, quem não é Mestre só altera `isDeleted`/`deletedAt`/`deletedBy` se for o dono (`ownerId`); `allow delete` (exclusão física) é exclusivo do Mestre.
-> - `messages`: `update`/`delete` exclusivos do Mestre (D-3).
-> - `canSeeResource` aceita também `scope == 'party'`; o ramo `senderId` não é necessário porque `visibleTo` das mensagens sempre inclui o remetente.
-```javascript
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-
-    function isSignedIn() {
-      return request.auth != null;
-    }
-
-    function isGM(campaignId) {
-      return isSignedIn() && (
-        request.auth.token.email == 'erickteixeiractt@gmail.com' ||
-        get(/databases/$(database)/documents/campaigns/$(campaignId)).data.gmId == request.auth.uid
-      );
-    }
-
-    function canSeeResource(campaignId, resourceData) {
-      return isGM(campaignId) || (
-        isSignedIn() && (
-          resourceData.visibleToPlayers == true ||
-          resourceData.ownerId == request.auth.uid ||
-          resourceData.senderId == request.auth.uid ||
-          ('visibleTo' in resourceData && (
-            'ALL' in resourceData.visibleTo ||
-            request.auth.uid in resourceData.visibleTo
-          ))
-        )
-      );
-    }
-
-    match /campaigns/{campaignId} {
-      allow read: if isSignedIn();
-      allow create, delete: if isSignedIn();
-      // Mestre pode atualizar tudo; jogadores só podem atualizar seu próprio registro em players
-      allow update: if isGM(campaignId) || (
-        isSignedIn() &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['players', 'updatedAt'])
-      );
-
-      match /scenes/{sceneId} {
-        allow read: if canSeeResource(campaignId, resource.data);
-        allow write: if isGM(campaignId);
-      }
-
-      match /characters/{characterId} {
-        allow read: if canSeeResource(campaignId, resource.data);
-        allow create: if isSignedIn();
-        allow update: if isGM(campaignId) || (
-          isSignedIn() && (
-            resource.data.ownerId == request.auth.uid ||
-            ('editableBy' in resource.data && request.auth.uid in resource.data.editableBy)
-          )
-        );
-        // Exclusões são sempre Soft Delete (via update de isDeleted: true); hard delete restrito ao GM
-        allow delete: if isGM(campaignId);
-      }
-
-      match /folders/{folderId} {
-        allow read: if canSeeResource(campaignId, resource.data);
-        allow create: if isSignedIn();
-        allow update: if isGM(campaignId) || (
-          isSignedIn() && (
-            resource.data.ownerId == request.auth.uid ||
-            resource.data.scope == 'party' ||
-            ('editableBy' in resource.data && request.auth.uid in resource.data.editableBy)
-          )
-        );
-        allow delete: if isGM(campaignId);
-      }
-
-      match /compendium/{itemId} {
-        allow read: if canSeeResource(campaignId, resource.data);
-        allow write: if isGM(campaignId);
-      }
-
-      match /messages/{messageId} {
-        allow read: if canSeeResource(campaignId, resource.data);
-        allow create: if isSignedIn() && request.resource.data.senderId == request.auth.uid;
-        allow update: if isSignedIn();
-        allow delete: if isGM(campaignId);
-      }
-
-      match /notes/{noteId} {
-        allow read: if canSeeResource(campaignId, resource.data) || (
-          isSignedIn() && resource.data.scope == 'party'
-        );
-        allow create: if isSignedIn();
-        allow update: if isGM(campaignId) || (
-          isSignedIn() && (
-            resource.data.scope == 'party' ||
-            resource.data.ownerId == request.auth.uid ||
-            ('editableBy' in resource.data && request.auth.uid in resource.data.editableBy)
-          )
-        );
-        allow delete: if isGM(campaignId);
-      }
-
-      match /media/{mediaId} {
-        allow read: if isSignedIn();
-        allow create: if isSignedIn();
-        allow update, delete: if isGM(campaignId) || (
-          isSignedIn() && resource.data.uploadedBy == request.auth.uid
-        );
-
-        match /chunks/{chunkId} {
-          allow read: if isSignedIn();
-          allow create: if isSignedIn();
-          allow update, delete: if isGM(campaignId);
-        }
-      }
-    }
-  }
-}
-```
-
-### 8.2. Regras do Realtime Database (`database.rules.json`)
-- **Reconhecimento do Mestre (Fase 3.1)**: o RTDB não lê o Firestore, então o `gmId` da campanha é espelhado em `vtt_realtime/{campaignId}/meta/gmId`. Em `tokens`, `fog`, `drawings` e `pings`, o Mestre é quem tem o e-mail autorizado **ou** `auth.uid === meta/gmId`. `meta/gmId` só pode ser escrito pelo e-mail do Mestre ou pelo próprio `gmId` já espelhado (o cliente do Mestre grava ao abrir a mesa e em `assignGM`).
-- **`tokens/$sceneId/$tokenId`**: Leitura para autenticados; escrita permitida ao Mestre ou ao dono do token (`data.child('ownerId').val() == auth.uid`). Quem não é Mestre só cria token com `ownerId === auth.uid` e `layer === 'tokens'`; quem tem a ficha em `editableBy` vira dono da instância, e o dono da ficha mantém o controle via `controlledBy`. Só o Mestre marca `isGmToken: true`.
-- **`fog/$sceneId`**: Leitura para autenticados; escrita exclusiva do Mestre.
-- **`drawings/$sceneId/$drawingId`**: Leitura para autenticados; criação para autenticados (`newData.child('authorId').val() == auth.uid`); edição/exclusão permitida apenas ao próprio autor (`data.child('authorId').val() == auth.uid`) ou ao Mestre.
-- **`pings/$sceneId/$pingId`**: Leitura para autenticados; criação e remoção pelo autor (`authorId`/`senderId === auth.uid`) ou pelo Mestre.
-- **`presence/$uid`**: Leitura para autenticados; escrita apenas pelo próprio `$uid === auth.uid`.
-
----
-
-## 9. Plano Diretor de Refatoração e Evolução
-
-1. **Fase 1 — Saneamento de Dados, Multi-Campanha (`campaignId`), Soft Delete e Correções de Auth/Mídia**:
-   - Injetar `campaignId` explícito em todas as criações/atualizações de documentos e nós, URLs (`?campaignId=&sheetId=`) e chaves do `IndexedDB`.
-   - Executar rotina idempotente de migração/backfill (`migrationService.js`) que carimba `campaignId`, `isDeleted: false`, normaliza `visibleTo`, corrige em definitivo o ícone `"fluffy_fish"` no banco (removendo os 6 hacks de runtime) e migra pastas para `folders/{folderId}`.
-   - Substituir exclusões físicas no Firestore por **Soft Delete (`isDeleted: true`)** e adicionar o modal de decisão ao excluir pastas (mover itens para a pasta pai — D-2 — vs. ocultar tudo).
-   - Remover `btoa(password)` do `localStorage` em `LoginScreen.jsx` e migrar avatares de jogadores para `media/{mediaId}`.
-2. **Fase 2 — Isolamento no RTDB, Autoria, Sincronização Ficha ↔ Token e Ativação das Security Rules**:
-   - Mover `drawings` e `pings` para fora de `fog/{sceneId}` no RTDB.
-   - Remover todo o código morto da Borracha Parcial (`erasePortionAt` e helpers geométricos).
-   - Garantir isolamento de autoria em desenhos, tokens e fichas.
-   - Implementar a sincronização bidirecional Ficha ↔ Token para Players (`ownerId !== gmId`) e vida/recursos independentes por token para fichas do Mestre (`ownerId === gmId` / `type === "npc"`).
-   - Ajustar queries dos hooks (`visibleTo` com `array-contains-any`) e ativar as regras definitivas em `firestore.rules` e `database.rules.json`.
-3. **Fase 3 — Limpeza de `engines/`, Criação de `services/` de Domínio, Atalhos Dinâmicos e Base do Modo de Turno**:
-   - Substituir `localStorage` em `combatEngine.js` por `useCrossWindowSync.js` (`BroadcastChannel`) e unificar estado de alvos.
-   - Criar `combatService.js`, `rollService.js` e `journalService.js` eliminando código duplicado (custos/consumíveis, identidade do remetente, normalização NFD).
-   - Implementar vínculo dinâmico por referência (`sourceType` + `sourceId`) em `rollGroups` e `hotbar`.
-   - Estruturar o estado e seletores do futuro **Modo de Turno (`combatState`)**.
-4. **Fase 4 — Design System (`src/components/ui/`) e Padronização CSS (Fidelidade aos Inlines Atuais)**:
-   - Extrair componentes base (`WindowModal`, `CPButton`, `CpSpeechBubble`, `SavingThrowFields`, `ConfirmDeleteModal`) preservando 100% do visual atual dos estilos inline e padronizar a escala de `--z-*`.
-5. **Fase 5 — Decomposição dos "God Components" (SRP) e Otimização de Performance (Debounce)**:
-   - Adicionar *debounce* (400ms + flush em `onBlur`) nos campos de texto/números da ficha.
-   - Decompor `CharacterSheetModal.jsx`, `BoardViewport.jsx`, `VTTLayout.jsx` e `ChatSidebarPanel.jsx` nos módulos definidos na Seção 2, isolando `StandaloneSheetView.jsx` com suporte completo aos modais de combate.
+- **Autenticação (`LoginScreen` + forms):** fundo radial oceano `#004b94 → #001f44`, card azul `#0589de → #005098` (`border-radius: 28px`), bordas `#000c24`, Post-it inclinado (`rotate(-6deg)`, `#fff275 → #f0cd17`); cadastro em 2 colunas com moldura circular `230x230px`.
+- **Ficha (`CharacterSheetModal` + `PlayerCardLeftPanel`):** Player Card colorido por `character.cardColor`, notch triplo superior, badge de nível, rodapé de Moedas e XP, gaveta direita clara e dock inferior cápsula (`.cp-inv-bottom-dock`).
+- **Sidebar de Fichas (`CharactersSidebarList`):** fundo `#ffffff`, árvore recolhível por dono, indentação `border-left: 2px solid #e2e8f0` e indicador online.
+- **Diário e Teia (`JournalWorkspace` + `JournalGraphWebView`):** sidebar escura `290px` (`#0b1d33 → #071322`) + Visor EPF `#07131e` com arestas `#00f0ff` (diretas) e `#ffcc00` tracejado (aliases).
+- **Cursor da Bola de Neve:** `--cp-snowball-cursor` resolvido em runtime via `getAssetUrl` no `AppShell` (fallback `crosshair`).

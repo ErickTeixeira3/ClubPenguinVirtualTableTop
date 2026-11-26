@@ -87,7 +87,6 @@ export default function BoardViewport({
   onAdjustPcResource
 }) {
   const { user } = useAuth();
-  const containerRef = useRef(null);
   const boardSurfaceRef = useRef(null);
 
   const sceneId = activeScene?.id || null;
@@ -160,7 +159,7 @@ export default function BoardViewport({
   );
 
   const tools = useBoardTools({ isGM });
-  const camera = useBoardCamera({
+  const { bindViewport, ...camera } = useBoardCamera({
     boardSurfaceRef,
     widthPx,
     heightPx
@@ -1142,8 +1141,7 @@ export default function BoardViewport({
   return (
     <BoardToolsContext.Provider value={tools}>
       <div
-        ref={containerRef}
-        onWheel={camera.handleWheel}
+        ref={bindViewport}
         onMouseDown={handleBoardMouseDown}
         onMouseMove={handleBoardMouseMove}
         onMouseUp={handleBoardMouseUp}

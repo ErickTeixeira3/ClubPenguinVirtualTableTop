@@ -32,7 +32,7 @@
   --font-body: 'Nunito', system-ui, -apple-system, sans-serif;
   --font-epf: 'Share Tech Mono', ui-monospace, Consolas, monospace;
 
-  /* 6. Escala Oficial de Camadas (DIRETRIZES §7.2)
+  /* 6. Escala Oficial de Camadas (DIRETRIZES §8.2)
      Camadas GLOBAIS (shell, HUD, popovers, modais e portais). Valores locais dentro de um mesmo
      contexto de empilhamento (ex.: superfície transformada do tabuleiro) continuam numéricos.
      Em JSX, use as referências de src/components/ui/zLayers.js. */

@@ -73,6 +73,7 @@ export default function WindowModal({
   const overlay = (
     <div
       className={isThemedOverlay ? "cp-modal-overlay" : undefined}
+      data-wheel-ignore="true"
       style={
         isBare
           ? bareOverlayStyle

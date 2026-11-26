@@ -24,7 +24,7 @@ export default function DrawFlyout({ isGM = false, onRequestClearAllDrawings }) 
   return (
     <div
       className="vtt-tool-flyout vtt-tool-flyout-draw"
-      onWheel={(e) => e.stopPropagation()}
+      data-wheel-ignore="true"
       onMouseDown={(e) => e.stopPropagation()}
     >
       <FlyoutButton

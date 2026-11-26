@@ -3,6 +3,7 @@ import { canEditResource } from "../../domain/permissions.js";
 import { buildGraphForReader, extractNoteText } from "../../engines/journal/index.js";
 import { JOURNAL_NOTE_TYPES, getNoteTypeMeta } from "./noteTypesUi";
 import CPButton from "../ui/CPButton.jsx";
+import { shouldHandleWheelZoom } from "../ui/wheelZoom.js";
 
 export default function JournalGraphWebView({
   notes = [],
@@ -61,6 +62,7 @@ export default function JournalGraphWebView({
     if (!el) return undefined;
 
     const handleWheel = (e) => {
+      if (!shouldHandleWheelZoom(e)) return;
       e.preventDefault();
       const factor = e.deltaY < 0 ? 1.1 : 0.9;
       setCamera((prev) => ({
@@ -482,6 +484,7 @@ export default function JournalGraphWebView({
         {/* Painel de Inspeção Rápida do Nó Selecionado */}
         {selectedNode && (
           <div
+            data-wheel-ignore="true"
             style={{
               position: "absolute",
               right: "12px",

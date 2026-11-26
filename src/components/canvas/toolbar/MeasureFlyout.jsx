@@ -10,7 +10,7 @@ export default function MeasureFlyout() {
     <div
       className="vtt-tool-flyout"
       style={{ minWidth: "185px" }}
-      onWheel={(e) => e.stopPropagation()}
+      data-wheel-ignore="true"
       onMouseDown={(e) => e.stopPropagation()}
     >
       <FlyoutButton

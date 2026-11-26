@@ -12,7 +12,7 @@ export default function LayerFlyout() {
   return (
     <div
       className="vtt-tool-flyout"
-      onWheel={(e) => e.stopPropagation()}
+      data-wheel-ignore="true"
       onMouseDown={(e) => e.stopPropagation()}
     >
       {Object.values(LAYER_META).map((layerItem) => (

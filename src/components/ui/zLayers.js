@@ -1,5 +1,5 @@
 /**
- * Escala oficial de camadas (DIRETRIZES_ARQUITETURA.md §7.2), declarada em `:root` (src/index.css).
+ * Escala oficial de camadas (DIRETRIZES_ARQUITETURA.md §8.2), declarada em `:root` (src/index.css).
  * Use estas referências em estilos inline (`style={{ zIndex: Z_LAYERS.modalBase }}`) em vez de
  * números soltos para camadas globais. Valores locais dentro de um mesmo contexto de empilhamento
  * (ex.: camadas internas do tabuleiro transformado) continuam numéricos.
