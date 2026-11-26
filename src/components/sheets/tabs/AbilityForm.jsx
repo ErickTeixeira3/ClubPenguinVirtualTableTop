@@ -1,9 +1,9 @@
 import {
-  EFFECT_TYPES,
-  SKILL_AOE_TYPES,
-  SKILL_RANGE_TYPES,
-  TRIGGER_TYPES
-} from "../../../engines/combatEngine";
+  EFFECT_TYPE_OPTIONS as EFFECT_TYPES,
+  SKILL_AOE_TYPE_OPTIONS as SKILL_AOE_TYPES,
+  SKILL_RANGE_TYPE_OPTIONS as SKILL_RANGE_TYPES,
+  TRIGGER_TYPE_OPTIONS as TRIGGER_TYPES
+} from "../sheetConstants";
 import SavingThrowFields from "../../ui/SavingThrowFields";
 import { renderCpFlashIcon } from "../CpFlashIcons";
 import CpIconPicker from "../CpIconPicker";

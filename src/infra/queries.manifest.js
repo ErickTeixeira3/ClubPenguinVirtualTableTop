@@ -184,7 +184,7 @@ export const FIRESTORE_QUERIES_MANIFEST = deepFreeze([
   },
   {
     id: "messages.playerSavingThrowRequestsForCharacter",
-    source: "PLANO_REFATORACAO_2.md (Apêndice A / Fase 11)",
+    source: "src/services/chatMessageService.js",
     collectionGroup: "messages",
     queryScope: "COLLECTION",
     filters: [
@@ -196,7 +196,7 @@ export const FIRESTORE_QUERIES_MANIFEST = deepFreeze([
   },
   {
     id: "messages.gmSavingThrowRequestsForCharacter",
-    source: "PLANO_REFATORACAO_2.md (Apêndice A / Fase 11)",
+    source: "src/services/chatMessageService.js",
     collectionGroup: "messages",
     queryScope: "COLLECTION",
     filters: [

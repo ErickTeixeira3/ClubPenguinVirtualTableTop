@@ -1,25 +1,37 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import "./App.css";
-import LoginScreen from "./components/auth/LoginScreen.jsx";
-import VerifyEmailScreen from "./components/auth/VerifyEmailScreen.jsx";
-import VTTLayout from "./components/layout/VTTLayout.jsx";
-import CPButton from "./components/ui/CPButton.jsx";
-import ConfirmDialog from "./components/ui/ConfirmDialog.jsx";
-import Toast from "./components/ui/Toast.jsx";
-import WindowModal from "./components/ui/WindowModal.jsx";
-import { Z_LAYERS } from "./constants/zLayers.js";
-import { AuthProvider, useAuth } from "./contexts/AuthContext.jsx";
-import { CampaignProvider, useCampaign } from "./contexts/CampaignContext.jsx";
-import MembersProvider from "./contexts/MembersProvider.jsx";
-import PresenceProvider from "./contexts/PresenceProvider.jsx";
-import { useRuntimeConfig } from "./contexts/RuntimeConfigContext.js";
-import RuntimeConfigProvider from "./contexts/RuntimeConfigProvider.jsx";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import "../App.css";
+import LoginScreen from "../components/auth/LoginScreen.jsx";
+import VerifyEmailScreen from "../components/auth/VerifyEmailScreen.jsx";
+import CPButton from "../components/ui/CPButton.jsx";
+import ConfirmDialog from "../components/ui/ConfirmDialog.jsx";
+import Toast from "../components/ui/Toast.jsx";
+import WindowModal from "../components/ui/WindowModal.jsx";
+import { Z_LAYERS } from "../constants/zLayers.js";
+import { AuthProvider, useAuth } from "../contexts/AuthContext.jsx";
+import { CampaignProvider, useCampaign } from "../contexts/CampaignContext.jsx";
+import MembersProvider from "../contexts/MembersProvider.jsx";
+import PresenceProvider from "../contexts/PresenceProvider.jsx";
+import { useRuntimeConfig } from "../contexts/RuntimeConfigContext.js";
+import RuntimeConfigProvider from "../contexts/RuntimeConfigProvider.jsx";
 import {
   DEFAULT_CAMPAIGN_ID,
   resolveInitialCampaignId,
   saveActiveCampaignId
-} from "./services/campaignService.js";
-import { notifyError } from "./services/notificationService.js";
+} from "../services/campaignService.js";
+import { notifyError } from "../services/notificationService.js";
+import MainApp from "./MainApp.jsx";
+import StandaloneSheetApp from "./StandaloneSheetApp.jsx";
+
+function resolveStandaloneSheetId() {
+  if (typeof window === "undefined") return null;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const clean = params.get("sheetId")?.trim();
+    return clean || null;
+  } catch {
+    return null;
+  }
+}
 
 function FullscreenLoading() {
   return (
@@ -324,7 +336,7 @@ function RuntimeReloadGate() {
   );
 }
 
-function CampaignSessionGate() {
+function CampaignSessionGate({ standaloneSheetId = null }) {
   const { logout } = useAuth();
   const {
     campaignId,
@@ -362,11 +374,22 @@ function CampaignSessionGate() {
     );
   }
 
-  return <VTTLayout />;
+  if (standaloneSheetId) {
+    return <StandaloneSheetApp sheetId={standaloneSheetId} />;
+  }
+
+  return <MainApp />;
 }
 
-export function AppContent({ campaignId, onSwitchCampaign }) {
+export function AppContent({
+  campaignId,
+  onSwitchCampaign,
+  standaloneSheetId: controlledSheetId = undefined
+}) {
   const { user, loading } = useAuth();
+  const detectedSheetId = useMemo(() => resolveStandaloneSheetId(), []);
+  const standaloneSheetId =
+    controlledSheetId !== undefined ? controlledSheetId : detectedSheetId;
 
   if (loading) {
     return <FullscreenLoading />;
@@ -396,7 +419,7 @@ export function AppContent({ campaignId, onSwitchCampaign }) {
       >
         <MembersProvider key={sessionKey}>
           <PresenceProvider key={sessionKey}>
-            <CampaignSessionGate />
+            <CampaignSessionGate standaloneSheetId={standaloneSheetId} />
           </PresenceProvider>
         </MembersProvider>
       </CampaignProvider>

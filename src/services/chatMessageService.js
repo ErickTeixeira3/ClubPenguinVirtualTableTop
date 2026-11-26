@@ -389,8 +389,7 @@ function buildSenderFromLegacyOptions(options = {}) {
     character: options.character || null,
     user: options.user || null,
     member: options.member || null,
-    myPlayerProfile: options.myPlayerProfile || null,
-    playersMap: options.playersMap || options.campaign?.players || null,
+    membersByUid: options.membersByUid || null,
     senderName: options.senderName || null,
     image: options.senderImage || null,
     resolvedAvatarUrl: options.senderPhotoURL || null
@@ -830,5 +829,56 @@ export async function fetchChatPage({
     .filter((msg) => msg && !msg.isDeleted);
   list.sort(compareMessagesV2);
   return list;
+}
+
+export function buildCharacterSavingThrowRequestsQuery({
+  firestoreDb = db,
+  campaignId,
+  characterId,
+  isRealGM = false,
+  uid = null
+}) {
+  const cleanCampaignId = assertRequiredString(campaignId, "campaignId");
+  const cleanCharacterId = assertRequiredString(characterId, "characterId");
+  const colRef = collection(
+    firestoreDb,
+    messagesCollectionPath(cleanCampaignId)
+  ).withConverter(messageConverter);
+  return query(
+    colRef,
+    ...buildVisibilityConstraints({ isRealGM, uid }),
+    where("isDeleted", "==", false),
+    where("roll.savingThrowRequest.targetCharacterId", "==", cleanCharacterId),
+    orderBy("seq", "asc")
+  );
+}
+
+export function subscribeCharacterSavingThrowRequests({
+  firestoreDb = db,
+  campaignId,
+  characterId,
+  isRealGM = false,
+  uid = null,
+  onData,
+  onError
+}) {
+  const requestsQuery = buildCharacterSavingThrowRequestsQuery({
+    firestoreDb,
+    campaignId,
+    characterId,
+    isRealGM,
+    uid
+  });
+  return onSnapshot(
+    requestsQuery,
+    (snapshot) => {
+      const list = snapshot.docs
+        .map((docSnap) => docSnap.data())
+        .filter((msg) => msg && !msg.isDeleted);
+      list.sort(compareMessagesV2);
+      onData?.(list);
+    },
+    onError
+  );
 }
 

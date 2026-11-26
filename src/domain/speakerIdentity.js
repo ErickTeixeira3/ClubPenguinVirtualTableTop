@@ -4,11 +4,10 @@ function cleanText(value) {
   return typeof value === "string" ? value.trim() : "";
 }
 
-function resolveMember({ user, member, myPlayerProfile, playersMap }) {
+function resolveMember({ user, member, membersByUid }) {
   return (
     member ||
-    myPlayerProfile ||
-    (user?.uid && playersMap?.[user.uid]) ||
+    (user?.uid && membersByUid?.[user.uid]) ||
     null
   );
 }
@@ -29,14 +28,13 @@ export function resolveSpeakerIdentity({
   character = null,
   user = null,
   member = null,
-  myPlayerProfile = null,
-  playersMap = null,
+  membersByUid = null,
   displayName = null,
   senderName = null,
   image = null,
   resolvedAvatarUrl = null
 } = {}) {
-  const profile = resolveMember({ user, member, myPlayerProfile, playersMap });
+  const profile = resolveMember({ user, member, membersByUid });
   const fallbackName =
     cleanText(profile?.displayName) ||
     cleanText(user?.displayName) ||
@@ -59,8 +57,6 @@ export function resolveSpeakerIdentity({
     displayName: resolvedName,
     image: senderImage,
 
-    // Presentation aliases retained at the boundary until the Phase 10 chat
-    // renderer consumes `sender` directly. They are never persisted by v2.
     type: character ? "character" : "player",
     name: resolvedName,
     senderName: resolvedName,
@@ -77,4 +73,3 @@ export function toMessageSender(identity) {
     image: normalizeImageRef(identity?.image)
   };
 }
-

@@ -109,6 +109,7 @@ describe("Fase 8 — Domain helpers & TurnPolicy", () => {
 
     const frozen = createFrozenTurnPolicy({
       combatState,
+      isRealGM: true,
       isGM: false,
       onConsumeMovement: onMove,
       onConsumeAction: onAct

@@ -13,9 +13,9 @@ vi.mock("firebase/firestore", async () => (await import("../support/fakeFirebase
 vi.mock("firebase/database", async () => (await import("../support/fakeFirebase.js")).databaseModule);
 vi.mock("../../src/infra/firebase.js", async () => (await import("../support/fakeFirebase.js")).appModule);
 
-const { ROLL_KINDS, evaluateActorAct, normalizeCombatState, resolveTokenTargetData } = await import(
-  "../../src/engines/combatEngine.js"
-);
+const { ROLL_KINDS } = await import("../../src/domain/constants.js");
+const { evaluateActorAct, normalizeCombatState } = await import("../../src/engines/turn/index.js");
+const { resolveTokenTargetData } = await import("../../src/engines/combat/index.js");
 const rollService = {
   ...(await import("../../src/engines/rolls/index.js")),
   ...(await import("../../src/services/chatMessageService.js")),
@@ -201,7 +201,7 @@ describe("A24-A27: avatares e identidade do remetente", () => {
     const identity = rollService.resolveSpeakerIdentity({
       character: null,
       user: { uid: "player1", photoURL: "https://example.invalid/google.png" },
-      playersMap: { player1: { uid: "player1", avatar: { mediaId: "med_p1", url: null } } }
+      membersByUid: { player1: { uid: "player1", avatar: { mediaId: "med_p1", url: null } } }
     });
     expect(identity).toMatchObject({ characterId: null, image: { mediaId: "med_p1", url: null }, photoURL: null });
     expect(sourceContains("src/services/profileService.js", 'authProfileUpdates.photoURL = "";')).toBe(true);

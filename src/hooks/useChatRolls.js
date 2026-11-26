@@ -34,8 +34,7 @@ const EMPTY_CHAT_SESSION = Object.freeze({
 export function useChatRolls() {
   const { user } = useAuth();
   const { campaignId, campaign, isRealGM, isGM } = useCampaign();
-  // T1 permanece até a Fase 11: identidade de membro ainda expõe o mapa legado ao VTTLayout/composers.
-  const { playersMap } = useMembers();
+  const { myMember, membersByUid } = useMembers();
   const [chatState, setChatState] = useState(EMPTY_CHAT_SESSION);
   const pageRequestIdRef = useRef(0);
 
@@ -233,54 +232,57 @@ export function useChatRolls() {
   );
   const goToLatestPage = useCallback(() => goToPage(totalPages), [goToPage, totalPages]);
 
-  const campaignWithPlayers = useMemo(
-    () => (campaign ? { ...campaign, players: playersMap } : null),
-    [campaign, playersMap]
-  );
-
   const sendEmoteMessage = useCallback(
     async (params) =>
       sendEmoteChatMessage({
         campaignId,
-        campaign: campaignWithPlayers,
+        campaign,
         user,
+        member: myMember,
+        membersByUid,
         ...params
       }),
-    [campaignId, campaignWithPlayers, user]
+    [campaignId, campaign, user, myMember, membersByUid]
   );
 
   const sendTextMessage = useCallback(
     async (params) =>
       sendTextChatMessage({
         campaignId,
-        campaign: campaignWithPlayers,
+        campaign,
         user,
+        member: myMember,
+        membersByUid,
         ...params
       }),
-    [campaignId, campaignWithPlayers, user]
+    [campaignId, campaign, user, myMember, membersByUid]
   );
 
   const sendSkillPing = useCallback(
     async (params) =>
       sendSkillPingChatMessage({
         campaignId,
-        campaign: campaignWithPlayers,
+        campaign,
         user,
+        member: myMember,
+        membersByUid,
         ...params
       }),
-    [campaignId, campaignWithPlayers, user]
+    [campaignId, campaign, user, myMember, membersByUid]
   );
 
   const executeRoll = useCallback(
     async (params) =>
       executeChatRollMessage({
         campaignId,
-        campaign: campaignWithPlayers,
+        campaign,
         user,
+        member: myMember,
+        membersByUid,
         isGM,
         ...params
       }),
-    [campaignId, campaignWithPlayers, user, isGM]
+    [campaignId, campaign, user, myMember, membersByUid, isGM]
   );
 
   const deleteMessage = useCallback(

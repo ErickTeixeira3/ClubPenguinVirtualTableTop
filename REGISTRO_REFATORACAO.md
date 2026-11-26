@@ -2024,14 +2024,8 @@ Plano: `PLANO_REFATORACAO_2.md`. Cada fase registra o que foi feito, os IDs do c
 
 | ID | Arquivo | Motivo | Criado na | Remover na |
 | :--- | :--- | :--- | :--- | :--- |
-| T-ENG-3 | `src/engines/diceEngine.js` | Engine legado de dados (`window`, `Math.random`) sem consumidores no fluxo v2 de combate/chat; mantido apenas por dependência de `combatEngine.js` (`T-ENG-5`), `tests/characterization/dice.test.js` e `tests/tooling/dev-environment.test.js`. | Fase 1 (TRANSITION) | Fase 11 (junto com `T-ENG-5`) |
-| T-ENG-4 | `src/engines/formulaEngine.js` | Engine legado de fórmulas sem consumidores no fluxo v2 de combate/modais; mantido apenas por dependência de `combatEngine.js` (`T-ENG-5`) e `tests/characterization/formula.test.js`. | Fase 1 (TRANSITION) | Fase 11 (junto com `T-ENG-5`) |
-| T-ENG-5 | `src/engines/combatEngine.js` | Engine legado de combate/turno (`Date.now`, `Math.random`, registro global) mantido até a substituição dos consumidores de turno para `src/engines/turn/`. | Fase 1 (TRANSITION) | Fase 11 (máx. Fase 13) |
 | T-INFRA-3 | `src/components/scenes/ScenesManagerModal.jsx` | Importação direta de `infra/imageCompression.js` até a reescrita de cenas. | Fase 2 (TRANSITION) | Fase 12 |
 | T-INFRA-5 | `src/infra/rtdbPaths.js` | Constantes `RTDB_LAYOUT`/`IS_SPLIT_RTDB_LAYOUT` e caminhos `legacyDrawingsPath`/`legacyPingsPath` mantidos até limpeza final. | Fase 2 (TRANSITION) | Fase 13 |
-| T1 | `src/services/memberService.js`, `src/contexts/MembersProvider.jsx`, `src/contexts/PresenceProvider.jsx`, `src/services/presenceService.js`, `src/components/layout/VTTLayout.jsx`, `src/components/chat/ChatSidebarPanel.jsx`, `src/hooks/useChatRolls.js` | Adaptador de `members` + `presence` para `playersMap` / `onlineUsers` nos consumidores ainda v1. | Fase 3 (TRANSITION) | Fase 11 |
-| T-TURN-1 | `src/services/campaignService.js` | Preserva `raw.combatState` no documento assinado para manter o `CampaignContext` compatível até a extração para `state/turn` (`M009`). | Fase 3 (TRANSITION) | Fase 11 |
-| T2 | `src/services/combatService.js`, `src/engines/formulaEngine.js`, `src/engines/combatEngine.js`, `src/components/layout/QuickActionsHotbar.jsx` | Compatibilidade residual de leitura de mapas v2 com coleções legadas em consumidores de turno/hotbar ainda não migrados (`rollService.js`, `DamageRollModal.jsx` e `SavingThrowModal.jsx` migrados na Fase 9). | Fase 5 (TRANSITION) | Fase 11 |
 
 ## Fase 0 — Fundação e rede de segurança (2026-11-17)
 
@@ -2763,3 +2757,52 @@ Nenhuma dependência existente mudou de versão no lockfile (conferido pacote a 
 - **Commit local:** commit criado na branch `refatoracao2` sem `git push` e sem `firebase deploy`, conforme autorização explícita do usuário.
 
 **Aceite da Fase 10:** todos os critérios atendidos (`npm run check` verde após a última edição de código e testes, cobertura de `100%` de branches em `src/engines/chat/**`, suíte de 2.030 mensagens no emulador aprovada com contagem de leituras validada, `check:indexes` verde e remoção completa de **T5**). Observação: interação visual ao vivo no navegador não foi executada nesta sessão. **Gate G10:** informativo.
+
+---
+
+## Fase 11 — Casca da aplicação, janela destacada e Modo de Turno isolado (2026-11-26)
+
+### Instruções do usuário para esta fase
+- Executar a Fase 11 (`MOD-03`, `PERF-03`, `PERF-05 (VTTLayout)`, `FUN-04 (layout)`, `FUN-24`, `FUN-25`, `EST-04`, `EST-07`, `INT-10 (M009)`) mantendo a política congelada **U1** e preservar a UI sem textos explicativos em subheadings ou antes de botões.
+- Criar o commit local ao final da fase, sem `git push` e sem `firebase deploy`.
+
+### O que foi feito
+- **Modo de Turno isolado (`campaigns/{c}/state/turn`), Rules e Migração `M009`:**
+  - Atualizado `firestore.rules`: proibido `combatState` em atualizações de `campaigns/{campaignId}` (além de criação) e adicionadas regras explícitas para `campaigns/{campaignId}/state/turn` (`isValidTurnState(d)`, leitura por membro, criação pelo GM ou `platformAdmin` em lote inicial, atualização/exclusão apenas pelo GM).
+  - Criados `src/services/turnService.js` (`subscribeTurnState`, `persistTurnState`, `startTurnCombat`, `stopTurnCombat`, `advanceCampaignTurn`, `regressCampaignTurn`, `consumeCampaignTurnMovement`, `consumeCampaignTurnAction`) e `src/hooks/useTurnState.js`, removendo a lógica de turno de `src/services/combatService.js`, `src/services/campaignService.js` e `src/contexts/CampaignContext.jsx` (**T-TURN-1** eliminado).
+  - Atualizado `src/services/memberService.js` (`createCampaign`) para inicializar `state/turn` no mesmo lote atômico de `campaigns/{c}`, `members/{uid}` e `state/chat`.
+  - Estendidos `src/engines/turn/turnPolicy.js` (`createFrozenTurnPolicy`, `createPermissiveTurnPolicy`, `shouldConsumeAction`, `consumeMovement`, `consumeAction`) e `src/contexts/TurnPolicyProvider.jsx` para encapsular **U1** e permitir injeção de política falsa via prop `policy`.
+  - Criado `scripts/migrations/M009-turn-state.mjs`, registrado em `scripts/migrations/registry.mjs`, e adicionado `turnStateV2Validator` (`id: "turn-state-v2"`) em `scripts/migrations/lib/auditValidators.mjs`.
+- **Remoção dos motores legados e adaptadores `T1`, `T2`, `T-ENG-3/4/5`:**
+  - Excluídos `src/engines/diceEngine.js`, `src/engines/formulaEngine.js` e `src/engines/combatEngine.js`; movidas as listas de opções de interface para `src/components/sheets/sheetConstants.js` (`TRIGGER_TYPE_OPTIONS`, `EFFECT_TYPE_OPTIONS`, `SKILL_RANGE_TYPE_OPTIONS`, `SKILL_AOE_TYPE_OPTIONS`) e atualizados `CompendiumModal.jsx` e abas de ficha.
+  - Removido o ramo legado **T2** (`Array.isArray(character?.hotbar)`) de `src/components/layout/QuickActionsHotbar.jsx`.
+  - Removido **T1** (`buildPlayersMapFromMembers`, `buildOnlineUsersMap`, `playersMap`, `myPlayerProfile`, `onlineUsers`): atualizados `memberService.js`, `MembersProvider.jsx`, `presenceService.js` (`isUserOnline`, `buildOnlineByUidMap`), `PresenceProvider.jsx` (sem dependência circular com `useMembers`), `speakerIdentity.js`, `chatMessageService.js`, `useChatRolls.js` e componentes de Chat, GM, Canvas, Journal e Fichas.
+- **Consultas estreitas na janela destacada (**PERF-03**) e decomposição da casca:**
+  - Adicionados `subscribeCharacterById` (`src/services/characterService.js`), `buildCharacterSavingThrowRequestsQuery` / `subscribeCharacterSavingThrowRequests` (`src/services/chatMessageService.js`, atualizado `source` no `src/infra/queries.manifest.js`), e hooks `useStandaloneCharacter.js`, `useCharacterSavingThrows.js` e `useStandaloneChatActions.js`.
+  - Criados `src/contexts/CombatActionsContext.js`, `src/contexts/CombatActionsProvider.jsx` (corrigindo **FUN-04** ao remover fallback por nome e fallback automático para `characters[0]` no GM, e envolvendo todas as ações assíncronas com `try/catch` + `notifyError`) e `src/components/combat/SavingThrowCoordinator.jsx` (isolando `SavingThrowModal` com `showDamageModal={false}` para nunca montar `DamageRollModal` na janela destacada — **FUN-25**).
+  - Decomposto `VTTLayout.jsx` e `StandaloneSheetView.jsx` em `src/components/layout/{AppShell,TopBar,TurnTracker,Dock,SidebarJournalList,Sidebar}.jsx` e `src/app/{App,MainApp,StandaloneSheetApp}.jsx`, atualizando `src/main.jsx` e removendo `src/App.jsx`, `src/components/layout/VTTLayout.jsx` e `src/components/layout/StandaloneSheetView.jsx` (**FUN-24**).
+- **Testes adicionados/atualizados:**
+  - Atualizados os testes de caracterização (`dice`, `formula`, `effects`, `rolls`, `turn`), regressão (`rolls-combat`, `phase4-callers-ui`, `scenes-sidebar`), regras (`phase3-identity-gm`), serviço/UI (`profileAndCampaignService`, `memberService`, `presenceService`, `phase8BoardServices`, `phase10ChatPagination`, `phase3-ui`, `phase6-folders-tree-ui`, `phase9-combat-ui`, `phase10-chat-ui`, `phase3-app-gate`) e ferramental (`dev-environment`).
+  - Criados `tests/unit/services/phase11TurnAndStandalone.test.js`, `tests/unit/components/phase11-shell-standalone-ui.test.jsx`, `tests/rules/phase11-turn-state-rules.test.js` (`4` testes) e `tests/emulator/phase11-m009-migration.test.js` (`2` testes, incluindo cadeia completa `M001 -> M009` no snapshot real de produção).
+
+### Verificações executadas
+| Check | Resultado observado |
+| :--- | :--- |
+| `oxlint` | `0` erros, `3` avisos pré-existentes (`418` arquivos; `0` avisos novos) |
+| `lint:layers` | `282` arquivos analisados; `30` violações totais (`36 → 30`), `0` violações de pureza em `domain/` e `engines/` |
+| `check:indexes` | `15` consultas compostas cobertas por `13` índices (`23` consultas no manifesto) |
+| `npm run test` | `89` arquivos, `677` testes aprovados |
+| `npm run test:rules` | `17` arquivos, `108` testes aprovados nos emuladores reais (`phase11-turn-state-rules`, `phase11-m009-migration` com cadeia `M001 → M009` no snapshot local de produção, além das Fases 0–10) |
+| Cobertura módulos puros (`--coverage`) | `src/domain/speakerIdentity.js`: `100%` Stmts, `95.65%` Branch; `src/domain/models/turnState.js`: `100%` Stmts, `96.96%` Branch; `src/engines/turn/turnPolicy.js`: `91.42%` Stmts, `94.44%` Branch; `src/engines/turn/turnState.js`: `100%` Stmts, `100%` Branch (todos `>= 90%` de branches) |
+| `npm run build` | `vite build` ok (`316` módulos transformados em `1.48s`) |
+| Varredura de legado em `src/` | `0` ocorrências de `TRANSITION(T1)`, `TRANSITION(T-TURN-1)`, `TRANSITION(T2)`, `combatEngine`, `diceEngine`, `formulaEngine`, `playersMap`, `myPlayerProfile` e `onlineUsers` |
+
+### IDs do catálogo resolvidos na fase
+- **MOD-03 / PERF-03 / PERF-05 (`VTTLayout`) / FUN-04 (layout) / FUN-24 / FUN-25 / EST-04 (`VTTLayout`, `StandaloneSheetView`) / EST-07 (`VTTLayout`) / INT-10 (`M009`):** Modo de Turno isolado em `state/turn` atrás de `TurnPolicyProvider`, janela destacada restrita à ficha alvo e seus pedidos de resistência sem `DamageRollModal` nem listeners globais de cena/diário/chat paginado, decomposição de `VTTLayout` e `src/App.jsx` para `src/app/` e `src/components/layout/`, correção do fallback indevido de personagem ativo e aposentadoria definitiva de **T1**, **T-TURN-1**, **T2** e **T-ENG-3/4/5**.
+
+### Decisões e desvios
+- **Compatibilidade retroativa segura em `turnStateV2Validator`:** o validador `turn-state-v2` sinaliza `LEGACY_FIELD_combatState` para campanhas que já possuem `state/turn` (migradas via `M009`), evitando que suítes antigas de emulador (`M001–M008`) que auditam o banco antes da etapa `M009` falhem com falsos positivos.
+- **Comportamento congelado U1 preservado:** mantidos intencionalmente o desconto de ação/movimento exclusivamente no cliente do Mestre real (`isRealGM`), o desconto em `actionsRemaining` apenas na Visão Player (`isRealGM && viewAsPlayer`) e a coerção `actionsMax: 0 -> 1`, todos encapsulados por `TurnPolicyProvider`.
+- **Commit local:** commit criado na branch `refatoracao2` sem `git push` e sem `firebase deploy`, conforme autorização explícita do usuário.
+
+**Aceite da Fase 11:** todos os critérios atendidos (`npm run check` verde após a última edição, cobertura `>= 90%` de branches nos módulos puros tocados, emuladores aprovando regras e migração `M001 → M009`, `0` vestígios dos adaptadores retirados em `src/`). **Gate G11:** informativo.

@@ -3,11 +3,11 @@ import { Z_LAYERS } from "../../constants/zLayers";
 import { RESERVED_FORMULA_KEYS } from "../../domain/constants.js";
 import { isReleasedToPlayers } from "../../domain/permissions.js";
 import {
-  EFFECT_TYPES,
-  SKILL_AOE_TYPES,
-  SKILL_RANGE_TYPES,
-  TRIGGER_TYPES
-} from "../../engines/combatEngine";
+  EFFECT_TYPE_OPTIONS as EFFECT_TYPES,
+  SKILL_AOE_TYPE_OPTIONS as SKILL_AOE_TYPES,
+  SKILL_RANGE_TYPE_OPTIONS as SKILL_RANGE_TYPES,
+  TRIGGER_TYPE_OPTIONS as TRIGGER_TYPES
+} from "../sheets/sheetConstants";
 import { mapCompendiumEntryToCharacterEntry } from "../../engines/compendium";
 import { inferAbilityRollKind } from "../../engines/rolls";
 import { renderCpFlashIcon } from "../sheets/CpFlashIcons";

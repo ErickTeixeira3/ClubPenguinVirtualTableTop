@@ -7,7 +7,7 @@ import { Z_LAYERS } from "../../constants/zLayers";
  */
 export default function SheetPermissionsPanel({
   character,
-  playersMap = {},
+  members = [],
   onShareCharacter = null,
   onTransferCharacter = null,
   onUpdateCharacter
@@ -16,7 +16,7 @@ export default function SheetPermissionsPanel({
 
   const visibleList = Array.isArray(character.visibleTo) ? character.visibleTo : [];
   const editableList = Array.isArray(character.editableBy) ? character.editableBy : [];
-  const players = Object.values(playersMap || {}).filter((p) => p && p.uid);
+  const players = (Array.isArray(members) ? members : []).filter((p) => p && p.uid);
 
   const applyAudienceUpdate = async (nextVisible, nextEditable) => {
     try {

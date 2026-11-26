@@ -19,7 +19,7 @@ export default function JournalWorkspace({
   campaignId,
   currentUserId,
   isGM,
-  playersMap = {},
+  members = [],
   characters = [],
   accessibleNotes = [],
   accessibleFolders = [],
@@ -221,9 +221,9 @@ export default function JournalWorkspace({
   };
 
   const playersList = useMemo(() => {
-    const entries = Object.entries(playersMap || {}).map(([uid, data]) => ({
-      uid,
-      displayName: data?.displayName || uid.slice(0, 6)
+    const entries = (Array.isArray(members) ? members : []).map((member) => ({
+      uid: member.uid,
+      displayName: member?.displayName || member.uid.slice(0, 6)
     }));
     if (
       currentUserId &&
@@ -232,7 +232,7 @@ export default function JournalWorkspace({
       entries.unshift({ uid: currentUserId, displayName: "Meu Usuário" });
     }
     return entries;
-  }, [playersMap, currentUserId]);
+  }, [members, currentUserId]);
 
   const scopeFilterContext = useMemo(
     () => ({ activeScopeTab, isGM, selectedPlayerUid, currentUserId }),

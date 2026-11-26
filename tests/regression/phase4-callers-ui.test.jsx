@@ -267,8 +267,10 @@ describe("combatService & rollService — grantMediaAudience antes de publicar",
   it("rollService propaga audiência da mídia do remetente/personagem em emote, text, skill_ping e roll", async () => {
     const campaign = {
       id: "camp1",
-      gmId: "gm1",
-      players: { p1: { avatar: { mediaId: "med_avatar_p1", url: null } } }
+      gmId: "gm1"
+    };
+    const membersByUid = {
+      p1: { uid: "p1", avatar: { mediaId: "med_avatar_p1", url: null } }
     };
     const sender = { uid: "p1", displayName: "Pinguim Um" };
     const char = { id: "ch1", name: "Agente", avatar: { mediaId: "med_char_1", url: null } };
@@ -282,6 +284,7 @@ describe("combatService & rollService — grantMediaAudience antes de publicar",
     await sendEmoteChatMessage({
       campaignId: "camp1",
       campaign,
+      membersByUid,
       user: sender,
       icon: "wave",
       visibility: "public"
@@ -297,6 +300,7 @@ describe("combatService & rollService — grantMediaAudience antes de publicar",
     await sendTextChatMessage({
       campaignId: "camp1",
       campaign,
+      membersByUid,
       user: sender,
       content: "segredo",
       visibility: "gm_only"
@@ -311,6 +315,7 @@ describe("combatService & rollService — grantMediaAudience antes de publicar",
     await sendSkillPingChatMessage({
       campaignId: "camp1",
       campaign,
+      membersByUid,
       user: sender,
       character: char,
       skill: { name: "Furtividade", total: 5 },
@@ -326,6 +331,7 @@ describe("combatService & rollService — grantMediaAudience antes de publicar",
     await executeChatRollMessage({
       campaignId: "camp1",
       campaign,
+      membersByUid,
       user: sender,
       character: char,
       title: "Ataque",

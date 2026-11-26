@@ -35,9 +35,13 @@ const spies = vi.hoisted(() => ({
       { email: "convite@example.com", defaultDisplayName: "Convidado", acceptedBy: null },
       { email: "p1@example.com", defaultDisplayName: "Pinguim Um", acceptedBy: "p1" }
     ],
-    playersMap: {
-      gm1: { uid: "gm1", displayName: "Mestre", photoURL: null },
-      p1: { uid: "p1", displayName: "Pinguim Um", photoURL: null }
+    membersByUid: {
+      gm1: { uid: "gm1", displayName: "Mestre", avatar: { mediaId: null, url: null } },
+      p1: { uid: "p1", displayName: "Pinguim Um", avatar: { mediaId: null, url: null } }
+    },
+    memberAvatarsByUid: {
+      gm1: null,
+      p1: null
     },
     myMember: { uid: "gm1", displayName: "Mestre", avatar: { mediaId: null, url: "https://example.invalid/a.png" } },
     inviteMember: vi.fn(async () => {}),
@@ -46,9 +50,8 @@ const spies = vi.hoisted(() => ({
     updateMyProfile: vi.fn(async () => {})
   },
   presence: {
-    onlineUsers: {
-      gm1: { online: true }
-    }
+    onlineByUid: { gm1: true },
+    isUserOnline: (uid) => uid === "gm1"
   },
   compressAvatar: vi.fn(async () => ({ dataUrl: "data:image/webp;base64,AAA" }))
 }));

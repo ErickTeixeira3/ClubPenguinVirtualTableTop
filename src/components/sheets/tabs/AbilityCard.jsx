@@ -1,4 +1,4 @@
-import { TRIGGER_TYPES } from "../../../engines/combatEngine";
+import { TRIGGER_TYPE_OPTIONS as TRIGGER_TYPES } from "../sheetConstants";
 import { inferAbilityRollKind } from "../../../engines/rolls";
 
 /**

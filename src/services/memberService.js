@@ -33,6 +33,7 @@ import {
   toInviteEmailKey
 } from "../domain/models/invite.js";
 import { normalizeMember, toMemberDoc } from "../domain/models/member.js";
+import { normalizeTurnState } from "../domain/models/turnState.js";
 import { inviteConverter, memberConverter } from "../infra/converters/index.js";
 import { db, rtdb } from "../infra/firebase.js";
 import {
@@ -42,7 +43,8 @@ import {
   invitesCollectionPath,
   memberDocPath,
   membersCollectionPath,
-  platformAdminDocPath
+  platformAdminDocPath,
+  turnStateDocPath
 } from "../infra/firestorePaths.js";
 import { createId } from "../infra/ids.js";
 import {
@@ -376,6 +378,11 @@ export async function createCampaign({
     campaignId: targetCampaignId,
     lastSeq: 0,
     lastMessageId: null
+  });
+  batch.set(doc(firestoreDb, turnStateDocPath(targetCampaignId)), {
+    campaignId: targetCampaignId,
+    ...normalizeTurnState(null),
+    updatedAt: serverTimestamp()
   });
   try {
     await batch.commit();
@@ -771,35 +778,4 @@ export function subscribeInvites({
       onError?.(err);
     }
   );
-}
-
-// TRANSITION(T1): adaptador de members -> playersMap para consumidores ainda v1 (remover na Fase 11)
-export function buildPlayersMapFromMembers(
-  members = [],
-  gmId = null,
-  resolvedAvatars = {}
-) {
-  const map = {};
-  for (const member of members) {
-    if (!member?.uid) continue;
-    const avatarMediaId = member.avatar?.mediaId || null;
-    const externalUrl = member.avatar?.url || null;
-    const resolvedMediaUrl = avatarMediaId
-      ? resolvedAvatars[avatarMediaId] || null
-      : null;
-    const photoURL = resolvedMediaUrl || externalUrl || null;
-    const avatarRemoved = !avatarMediaId && !externalUrl;
-    map[member.uid] = {
-      uid: member.uid,
-      displayName: member.displayName || "Pinguim",
-      avatar: member.avatar || { mediaId: null, url: null },
-      avatarMediaId,
-      photoURL,
-      avatarRemoved,
-      activeCharacterId: member.activeCharacterId ?? null,
-      joinedAt: member.joinedAt ?? null,
-      role: gmId && member.uid === gmId ? "gm" : "player"
-    };
-  }
-  return map;
 }

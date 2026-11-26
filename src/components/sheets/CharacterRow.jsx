@@ -9,7 +9,7 @@ export default function CharacterRow({
   canEditCharacter = null,
   canDeleteCharacter = null,
   currentUserId = null,
-  onlineUsers = {},
+  onlineByUid = {},
   onOpenSheet,
   onOpenSpawnModal,
   onDeleteCharacter,
@@ -56,7 +56,7 @@ export default function CharacterRow({
     );
   };
 
-  const isOnline = Boolean(character.ownerId && onlineUsers[character.ownerId]);
+  const isOnline = Boolean(character.ownerId && onlineByUid[character.ownerId]);
 
   return (
     <div

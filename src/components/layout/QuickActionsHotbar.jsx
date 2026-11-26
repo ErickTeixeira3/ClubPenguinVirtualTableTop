@@ -131,22 +131,12 @@ export default function QuickActionsHotbar({
           rollId: roll.id || resolvedRoll.id
         });
       } else if (onUpdateCharacter) {
-        if (Array.isArray(character?.hotbar)) {
-          const next = [...character.hotbar];
-          while (next.length < 9) next.push(null);
-          next[slotIdx] = buildHotbarSlotFromRoll(
+        await onUpdateCharacter(character.id, {
+          [`hotbar.${slotKey}`]: buildHotbarSlotFromRoll(
             resolvedRoll,
             roll.rollGroupId || resolvedRoll.rollGroupId
-          );
-          await onUpdateCharacter(character.id, { hotbar: next });
-        } else {
-          await onUpdateCharacter(character.id, {
-            [`hotbar.${slotKey}`]: buildHotbarSlotFromRoll(
-              resolvedRoll,
-              roll.rollGroupId || resolvedRoll.rollGroupId
-            )
-          });
-        }
+          )
+        });
       }
       setPickingSlotIndex(null);
     } catch {
@@ -163,20 +153,12 @@ export default function QuickActionsHotbar({
   const confirmClearSlot = async () => {
     if (!character || confirmClearSlotIdx === null) return;
     const slotKey = String(confirmClearSlotIdx + 1);
-    const idx = confirmClearSlotIdx;
     setConfirmClearSlotIdx(null);
     try {
       if (onSetHotbarSlot) {
         await onSetHotbarSlot(character.id, slotKey, null);
       } else if (onUpdateCharacter) {
-        if (Array.isArray(character?.hotbar)) {
-          const next = [...character.hotbar];
-          while (next.length < 9) next.push(null);
-          next[idx] = null;
-          await onUpdateCharacter(character.id, { hotbar: next });
-        } else {
-          await onUpdateCharacter(character.id, { [`hotbar.${slotKey}`]: null });
-        }
+        await onUpdateCharacter(character.id, { [`hotbar.${slotKey}`]: null });
       }
     } catch {
       // Erro já notificado pelo hook

@@ -177,16 +177,31 @@ export default function MembersProvider({ children }) {
     return out;
   }, [campaignId, resolvedAvatars, members]);
 
-  // TRANSITION(T1): playersMap derivado de members para consumidores ainda v1 (remover na Fase 11)
-  const playersMap = useMemo(
-    () => memberService.buildPlayersMapFromMembers(members, gmId, scopedResolvedAvatars),
-    [members, gmId, scopedResolvedAvatars]
-  );
+  const membersByUid = useMemo(() => {
+    const map = {};
+    for (const member of members) {
+      if (member?.uid) {
+        map[member.uid] = member;
+      }
+    }
+    return map;
+  }, [members]);
 
-  const myPlayerProfile = useMemo(
-    () => (uid && playersMap[uid]) || null,
-    [uid, playersMap]
-  );
+  const memberAvatarsByUid = useMemo(() => {
+    const map = {};
+    for (const member of members) {
+      if (!member?.uid) continue;
+      const mediaId = member.avatar?.mediaId || null;
+      const externalUrl = member.avatar?.url || null;
+      map[member.uid] =
+        (mediaId ? scopedResolvedAvatars[mediaId] || null : null) ||
+        externalUrl ||
+        null;
+    }
+    return map;
+  }, [members, scopedResolvedAvatars]);
+
+  const myAvatarUrl = uid ? memberAvatarsByUid[uid] || null : null;
 
   const inviteMember = useCallback(
     async ({ email, defaultDisplayName }) => {
@@ -276,11 +291,13 @@ export default function MembersProvider({ children }) {
   const value = useMemo(
     () => ({
       members,
+      membersByUid,
+      resolvedAvatars: scopedResolvedAvatars,
+      memberAvatarsByUid,
       invites,
       membersError,
       myMember,
-      playersMap,
-      myPlayerProfile,
+      myAvatarUrl,
       inviteMember,
       revokeMember,
       revokeInvite,
@@ -289,11 +306,13 @@ export default function MembersProvider({ children }) {
     }),
     [
       members,
+      membersByUid,
+      scopedResolvedAvatars,
+      memberAvatarsByUid,
       invites,
       membersError,
       myMember,
-      playersMap,
-      myPlayerProfile,
+      myAvatarUrl,
       inviteMember,
       revokeMember,
       revokeInvite,

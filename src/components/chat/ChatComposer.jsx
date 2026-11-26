@@ -24,8 +24,7 @@ export default function ChatComposer({
   onAfterTextSent = null
 }) {
   const { user } = useAuth();
-  // T1 permanece até a Fase 11.
-  const { playersMap, myPlayerProfile } = useMembers();
+  const { myMember, membersByUid } = useMembers();
   const { notifyError } = useNotifications();
   const [text, setText] = useState("");
   const [internalSpeakerId, setInternalSpeakerId] = useState(null);
@@ -75,11 +74,11 @@ export default function ChatComposer({
       resolveSpeakerIdentity({
         character: currentCharacter,
         user,
-        myPlayerProfile,
-        playersMap,
+        member: myMember,
+        membersByUid,
         resolvedAvatarUrl: selectedCharAvatarUrl
       }),
-    [currentCharacter, user, myPlayerProfile, playersMap, selectedCharAvatarUrl]
+    [currentCharacter, user, myMember, membersByUid, selectedCharAvatarUrl]
   );
 
   const handleSubmit = async (e) => {
@@ -221,7 +220,7 @@ export default function ChatComposer({
           }}
         >
           <option value="player">
-            {myPlayerProfile?.displayName || user?.displayName || "Você"}
+            {myMember?.displayName || user?.displayName || "Você"}
           </option>
           {accessibleCharacters.map((char) => (
             <option key={char.id} value={char.id}>

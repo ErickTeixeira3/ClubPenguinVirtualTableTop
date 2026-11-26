@@ -9,26 +9,22 @@ function hasExplicitUserAccess(resource, uid) {
   return visibleTo.includes(uid) || editableBy.includes(uid);
 }
 
-function resolveOwnerLabel(ownerId, gmId, playersMap = {}) {
+function resolveOwnerLabel(ownerId, gmId, membersByUid = {}) {
   if (!ownerId) return "Sem Dono";
   if (gmId && ownerId === gmId) return "Mestre";
-  const player = playersMap[ownerId];
+  const member = membersByUid[ownerId];
   return (
-    player?.displayName ||
-    player?.name ||
-    player?.email?.split("@")[0] ||
+    member?.displayName ||
     ownerId
   );
 }
 
-export function buildPlayerList(playersMap = {}, gmId = null) {
-  return Object.entries(playersMap || {})
+export function buildPlayerList(membersByUid = {}, gmId = null) {
+  return Object.entries(membersByUid || {})
     .filter(([uid]) => uid !== gmId)
-    .map(([uid, p]) => ({
+    .map(([uid, m]) => ({
       uid,
-      displayName:
-        p?.displayName || p?.name || p?.email?.split("@")[0] || "Jogador",
-      photoURL: p?.photoURL || null
+      displayName: m?.displayName || "Jogador"
     }));
 }
 
@@ -44,12 +40,12 @@ export function buildCharacterTreeSections({
   currentUserUid = null,
   isGM = false,
   gmId = null,
-  playersMap = {},
+  membersByUid = {},
   canEditFolder = null
 }) {
   const safeChars = Array.isArray(characters) ? characters : [];
   const safeFolders = Array.isArray(folders) ? folders : [];
-  const playerList = buildPlayerList(playersMap, gmId);
+  const playerList = buildPlayerList(membersByUid, gmId);
   const playerUidSet = new Set(playerList.map((p) => p.uid));
   const sections = [];
 
@@ -224,8 +220,8 @@ export function buildCharacterTreeSections({
   ownerOrder.sort((a, b) => {
     if (a === gmId && b !== gmId) return -1;
     if (b === gmId && a !== gmId) return 1;
-    return resolveOwnerLabel(a === "__unowned__" ? null : a, gmId, playersMap).localeCompare(
-      resolveOwnerLabel(b === "__unowned__" ? null : b, gmId, playersMap)
+    return resolveOwnerLabel(a === "__unowned__" ? null : a, gmId, membersByUid).localeCompare(
+      resolveOwnerLabel(b === "__unowned__" ? null : b, gmId, membersByUid)
     );
   });
 
@@ -238,7 +234,7 @@ export function buildCharacterTreeSections({
     sections.push({
       id: `shared_${ownerKey}`,
       kind: "shared",
-      title: `Compartilhado — ${resolveOwnerLabel(realOwnerId, gmId, playersMap)}`,
+      title: `Compartilhado — ${resolveOwnerLabel(realOwnerId, gmId, membersByUid)}`,
       ownerId: realOwnerId,
       collapsible: true,
       allowCreate: false,
@@ -257,7 +253,7 @@ export function useCharacterTree({
   currentUserUid = null,
   isGM = false,
   gmId = null,
-  playersMap = {},
+  membersByUid = {},
   canEditFolder = null
 }) {
   return useMemo(
@@ -268,9 +264,9 @@ export function useCharacterTree({
         currentUserUid,
         isGM,
         gmId,
-        playersMap,
+        membersByUid,
         canEditFolder
       }),
-    [characters, folders, currentUserUid, isGM, gmId, playersMap, canEditFolder]
+    [characters, folders, currentUserUid, isGM, gmId, membersByUid, canEditFolder]
   );
 }

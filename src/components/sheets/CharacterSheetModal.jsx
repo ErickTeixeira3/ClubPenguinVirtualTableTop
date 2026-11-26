@@ -31,7 +31,7 @@ import SheetSkillsToolbar from "./tabs/SheetSkillsToolbar";
 export default function CharacterSheetModal({
   character,
   campaignId,
-  playersMap = {},
+  members = [],
   compendiumEntries = [],
   canEdit,
   isGM,
@@ -527,7 +527,7 @@ export default function CharacterSheetModal({
         {showPermissions && isGM && (
           <SheetPermissionsPanel
             character={character}
-            playersMap={playersMap}
+            members={members}
             onShareCharacter={onShareCharacter}
             onTransferCharacter={onTransferCharacter}
             onUpdateCharacter={onUpdateCharacter}

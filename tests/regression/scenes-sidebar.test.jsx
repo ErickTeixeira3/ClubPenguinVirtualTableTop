@@ -52,7 +52,7 @@ describe("A11: lista lateral de fichas do jogador", () => {
         isGM={false}
         currentUser={{ uid: "player1" }}
         gmId="gm1"
-        playersMap={{
+        membersByUid={{
           gm1: { uid: "gm1", displayName: "GM" },
           player1: { uid: "player1", displayName: "P1" },
           player2: { uid: "player2", displayName: "P2" }

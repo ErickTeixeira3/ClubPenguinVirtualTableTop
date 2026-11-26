@@ -49,9 +49,9 @@ import {
   revokeMember
 } from "../../src/services/memberService.js";
 import {
-  buildOnlineUsersMap,
   connectPresence,
-  hasSheetConnectionOpen
+  hasSheetConnectionOpen,
+  isUserOnline
 } from "../../src/services/presenceService.js";
 
 vi.mock("../../src/infra/firebase.js", () => ({
@@ -836,21 +836,13 @@ describe("Presença (RTDB + duas conexões)", () => {
 
     const bothSnap = (await rtdbGet(rtdbRef(p2Rt, rt("presence")))).val();
     expect(hasSheetConnectionOpen(bothSnap, "player_1", "char_p1")).toBe(true);
-    let onlineMap = buildOnlineUsersMap({
-      presenceByUid: bothSnap,
-      playersMap: { player_1: { uid: "player_1", displayName: "Pinguim 1" } }
-    });
-    expect(onlineMap.player_1.online).toBe(true);
+    expect(isUserOnline(bothSnap, "player_1")).toBe(true);
 
     // Fecha a ficha destacada mantendo a janela principal conectada
     await assertSucceeds(rtdbUpdate(rtdbRef(p1Rt, rt("presence/player_1")), { conn_sheet: null }));
     const mainOnlySnap = (await rtdbGet(rtdbRef(p2Rt, rt("presence")))).val();
     expect(hasSheetConnectionOpen(mainOnlySnap, "player_1", "char_p1")).toBe(false);
-    onlineMap = buildOnlineUsersMap({
-      presenceByUid: mainOnlySnap,
-      playersMap: { player_1: { uid: "player_1", displayName: "Pinguim 1" } }
-    });
-    expect(onlineMap.player_1.online).toBe(true);
+    expect(isUserOnline(mainOnlySnap, "player_1")).toBe(true);
 
     // Também valida o fluxo real com .info/connected via connectPresence
     let connectedFlag = false;

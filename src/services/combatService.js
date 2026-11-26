@@ -15,15 +15,6 @@ import {
   adjustTokenResource,
   spawnCharacterToken
 } from "./tokenService.js";
-import {
-  advanceTurnInState,
-  consumeActionInState,
-  consumeMovementInState,
-  createCombatantEntry,
-  normalizeCombatState,
-  regressTurnInState,
-  sortTurnOrder,
-} from "../engines/combatEngine";
 
 /**
  * Fase 3.1 / Fase 8: regra única "matriz GM/NPC vs. PC" (Princípio 6). Uma ficha é matriz quando é NPC
@@ -705,97 +696,4 @@ export async function syncTokenUpdatesToCharacter({
   if (Object.keys(charUpdates).length > 0) {
     await updateCharacter(char.id, charUpdates);
   }
-}
-
-// ============================================================================
-// ORQUESTRAÇÃO DO MODO DE TURNO (combatState no Firestore da campanha)
-// ============================================================================
-
-export async function persistCombatState(campaignId, combatState) {
-  if (!campaignId) return null;
-  const normalized = normalizeCombatState(combatState);
-  await updateDoc(doc(db, "campaigns", campaignId), {
-    combatState: normalized,
-    updatedAt: serverTimestamp(),
-  });
-  return normalized;
-}
-
-export async function startTurnCombat({
-  campaignId,
-  tokens = [],
-  allCharacters = [],
-  initialTurnOrder = null,
-}) {
-  if (!campaignId) return null;
-
-  const builtOrder =
-    Array.isArray(initialTurnOrder) && initialTurnOrder.length > 0
-      ? sortTurnOrder(initialTurnOrder)
-      : sortTurnOrder(
-          tokens
-            .filter((t) => (t?.layer || "tokens") === "tokens")
-            .map((tok) => {
-              const linkedChar = tok.characterId
-                ? allCharacters.find((c) => c.id === tok.characterId) || null
-                : null;
-              return createCombatantEntry({
-                token: tok,
-                character: linkedChar,
-                initiative: 0,
-              });
-            })
-        );
-
-  const nextState = normalizeCombatState({
-    active: true,
-    round: 1,
-    activeTurnIndex: 0,
-    lockMovementOutsideTurn: true,
-    lockActionsOutsideTurn: true,
-    turnOrder: builtOrder,
-  });
-
-  return persistCombatState(campaignId, nextState);
-}
-
-export async function stopTurnCombat(campaignId, currentCombatState = null) {
-  const current = normalizeCombatState(currentCombatState);
-  return persistCombatState(campaignId, {
-    ...current,
-    active: false,
-    round: 1,
-    activeTurnIndex: 0,
-    turnOrder: [],
-  });
-}
-
-export async function advanceCampaignTurn(campaignId, currentCombatState) {
-  const next = advanceTurnInState(currentCombatState);
-  return persistCombatState(campaignId, next);
-}
-
-export async function regressCampaignTurn(campaignId, currentCombatState) {
-  const next = regressTurnInState(currentCombatState);
-  return persistCombatState(campaignId, next);
-}
-
-export async function consumeCampaignTurnMovement(
-  campaignId,
-  currentCombatState,
-  actorRef,
-  distanceMeters
-) {
-  const next = consumeMovementInState(currentCombatState, actorRef, distanceMeters);
-  return persistCombatState(campaignId, next);
-}
-
-export async function consumeCampaignTurnAction(
-  campaignId,
-  currentCombatState,
-  actorRef,
-  actionKind
-) {
-  const next = consumeActionInState(currentCombatState, actorRef, actionKind);
-  return persistCombatState(campaignId, next);
 }

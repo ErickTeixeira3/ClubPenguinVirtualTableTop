@@ -1,7 +1,6 @@
-// Caracterização (Fase 0): pipeline de efeitos (computeModifiedEffectValue em src/engines/combatEngine.js).
-// O registro global de hooks (registerCombatModifierHook) sai na Fase 1 e não tem uso no app; não é fixado.
+// Caracterização (Fase 0 / migrado para engine puro na Fase 11): pipeline de efeitos (computeModifiedEffectValue em src/engines/combat).
 import { describe, expect, it } from "vitest";
-import { computeModifiedEffectValue } from "../../src/engines/combatEngine.js";
+import { computeModifiedEffectValue } from "../../src/engines/combat/index.js";
 
 const shieldBearer = {
   abilities: [

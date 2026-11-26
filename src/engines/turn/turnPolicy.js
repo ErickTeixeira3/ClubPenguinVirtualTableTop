@@ -10,30 +10,47 @@ import {
 
 /**
  * Interface de politica de Modo de Turno (U1 — comportamento congelado).
- * Isola o tabuleiro e acoes de combate de `combatState`, permitindo trocar a
+ * Isola o tabuleiro e acoes de combate de `state/turn`, permitindo trocar a
  * implementacao futura sem reescrever componentes.
  */
 export function createFrozenTurnPolicy({
+  turnState = null,
   combatState = null,
-  isGM = false,
+  isRealGM = undefined,
+  viewAsPlayer = false,
+  isGM = undefined,
   onConsumeMovement = null,
   onConsumeAction = null
 } = {}) {
-  const state = normalizeCombatState(combatState);
+  const state = normalizeCombatState(turnState ?? combatState);
+  const effectiveIsGM =
+    isGM !== undefined
+      ? Boolean(isGM)
+      : Boolean(isRealGM) && !viewAsPlayer;
+  const realGM = isRealGM !== undefined ? Boolean(isRealGM) : effectiveIsGM;
   const activeCombatant = getActiveCombatant(state);
 
   const canMove = (actorRef, distanceMeters = 0, options = {}) =>
     evaluateActorMove(state, actorRef, distanceMeters, {
-      isGM: options.isGM ?? isGM
+      isGM: options.isGM ?? effectiveIsGM
     });
   const canAct = (actorRef, actionKind = "active", options = {}) =>
     evaluateActorAct(state, actorRef, actionKind, {
-      isGM: options.isGM ?? isGM,
+      isGM: options.isGM ?? effectiveIsGM,
       isFollowUp: options.isFollowUp ?? false
     });
+  const shouldConsumeAction = (actorRef, actCheck, options = {}) =>
+    Boolean(
+      state.active &&
+        realGM &&
+        actorRef &&
+        actCheck?.budgetField &&
+        !options?.isFollowUp
+    );
 
   return Object.freeze({
     isActive: state.active,
+    turnState: state,
     combatState: state,
     activeCombatant,
     canMove,
@@ -46,17 +63,30 @@ export function createFrozenTurnPolicy({
     findCombatant(actorRef) {
       return findCombatantByActor(state, actorRef);
     },
+    shouldConsumeAction,
     consumeMovement(actorRef, distanceMeters) {
-      if (typeof onConsumeMovement === "function" && distanceMeters > 0) {
+      if (
+        state.active &&
+        realGM &&
+        typeof onConsumeMovement === "function" &&
+        distanceMeters > 0
+      ) {
         return onConsumeMovement(actorRef, distanceMeters);
       }
       return null;
     },
-    consumeAction(actorRef, actionKind = "active") {
-      if (typeof onConsumeAction === "function") {
-        return onConsumeAction(actorRef, actionKind);
+    consumeAction(actorRef, actionKind = "active", options = {}) {
+      if (typeof onConsumeAction !== "function") {
+        return null;
       }
-      return null;
+      if (options?.actCheck !== undefined) {
+        if (!shouldConsumeAction(actorRef, options.actCheck, options)) {
+          return null;
+        }
+      } else if (!state.active || !realGM || options?.isFollowUp) {
+        return null;
+      }
+      return onConsumeAction(actorRef, actionKind);
     }
   });
 }
@@ -79,6 +109,7 @@ export function createPermissiveTurnPolicy() {
 
   return Object.freeze({
     isActive: false,
+    turnState: state,
     combatState: state,
     activeCombatant: null,
     canMove,
@@ -90,6 +121,9 @@ export function createPermissiveTurnPolicy() {
     },
     findCombatant() {
       return null;
+    },
+    shouldConsumeAction() {
+      return false;
     },
     consumeMovement() {
       return null;

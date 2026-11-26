@@ -10,7 +10,7 @@ export default function CharacterTreeView({
   canEditFolder = null,
   canDeleteFolder = null,
   currentUserId = null,
-  onlineUsers = {},
+  onlineByUid = {},
   collapsedMap = {},
   onToggleCollapse,
   onOpenSheet,
@@ -148,7 +148,7 @@ export default function CharacterTreeView({
               canEditCharacter={canEditCharacter}
               canDeleteCharacter={canDeleteCharacter}
               currentUserId={currentUserId}
-              onlineUsers={onlineUsers}
+              onlineByUid={onlineByUid}
               onOpenSheet={onOpenSheet}
               onOpenSpawnModal={onOpenSpawnModal}
               onDeleteCharacter={onDeleteCharacter}
@@ -167,7 +167,7 @@ export default function CharacterTreeView({
               canEditFolder={canEditFolder}
               canDeleteFolder={canDeleteFolder}
               currentUserId={currentUserId}
-              onlineUsers={onlineUsers}
+              onlineByUid={onlineByUid}
               collapsedMap={collapsedMap}
               onToggleCollapse={onToggleCollapse}
               onOpenSheet={onOpenSheet}

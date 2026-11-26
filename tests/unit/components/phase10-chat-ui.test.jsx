@@ -15,14 +15,14 @@ vi.mock("../../../src/contexts/AuthContext", () => ({
 }));
 vi.mock("../../../src/contexts/MembersContext", () => ({
   useMembers: () => ({
-    playersMap: {
+    membersByUid: {
       p1: {
         uid: "p1",
         displayName: "Jogador Um",
         avatar: { mediaId: null, url: null }
       }
     },
-    myPlayerProfile: {
+    myMember: {
       uid: "p1",
       displayName: "Jogador Um",
       avatar: { mediaId: null, url: null }

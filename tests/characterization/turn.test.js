@@ -1,14 +1,14 @@
-// Caracterização (Fase 0): Modo de Turno com comportamento CONGELADO (Decisão U1).
-// Cobre o estado puro (combatEngine), a persistência (combatService, Firestore simulado) e a regra de
-// desconto que vive inline no VTTLayout/BoardViewport (fixada por source pin):
+// Caracterização (Fase 0, atualizada na Fase 11): Modo de Turno com comportamento CONGELADO (Decisão U1).
+// Cobre o estado puro (src/engines/turn), a persistência em state/turn (turnService, Firestore simulado)
+// e a regra de desconto entre TurnPolicy / CombatActionsProvider / useTokenDrag (fixada por source pin):
 // - "Mestre na Visão Player rola ação ativa no turno do ator e actionsRemaining é descontado";
 // - "Mestre fora da Visão Player rola e nada é descontado";
 // - "movimento descontado só quando o Mestre real arrasta".
 // Defeitos congelados de propósito: consumo só pelo cliente do Mestre real e `actionsMax: 0` virando 1.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_MOVEMENT_BUDGET_METERS } from "../../src/domain/constants.js";
+import { DEFAULT_COMBAT_STATE } from "../../src/domain/defaults.js";
 import {
-  DEFAULT_COMBAT_STATE,
-  DEFAULT_MOVEMENT_BUDGET_METERS,
   advanceTurnInState,
   consumeActionInState,
   consumeMovementInState,
@@ -22,7 +22,7 @@ import {
   normalizeCombatant,
   regressTurnInState,
   sortTurnOrder
-} from "../../src/engines/combatEngine.js";
+} from "../../src/engines/turn/index.js";
 import { sourceContains } from "../support/sourcePin.js";
 
 const firestoreWrites = vi.hoisted(() => []);
@@ -30,14 +30,18 @@ const firestoreWrites = vi.hoisted(() => []);
 vi.mock("../../src/infra/firebase.js", () => ({ db: {}, rtdb: {} }));
 vi.mock("firebase/firestore", () => ({
   doc: (_db, ...parts) => ({ path: parts.join("/") }),
+  onSnapshot: () => () => {},
   serverTimestamp: () => "__SERVER_TIMESTAMP__",
+  setDoc: async (ref, payload) => {
+    firestoreWrites.push({ path: ref.path, payload });
+  },
   updateDoc: async (ref, payload) => {
     firestoreWrites.push({ path: ref.path, payload });
   }
 }));
 vi.mock("firebase/database", () => ({ ref: () => ({}), set: async () => {}, update: async () => {} }));
 
-const combatService = await import("../../src/services/combatService.js");
+const turnService = await import("../../src/services/turnService.js");
 
 const combatant = (id, extra = {}) => ({ combatantId: id, tokenId: id, characterId: `c_${id}`, name: id, ...extra });
 const activeState = (extra = {}) =>
@@ -136,8 +140,8 @@ describe("estado: identificação do ator e da vez", () => {
 });
 
 describe("estado: iniciar, avançar, regredir, encerrar", () => {
-  it("startTurnCombat ordena os tokens da camada de tokens e persiste no documento da campanha", async () => {
-    await combatService.startTurnCombat({
+  it("startTurnCombat ordena os tokens da camada de tokens e persiste em state/turn", async () => {
+    await turnService.startTurnCombat({
       campaignId: "camp1",
       tokens: [
         { id: "t1", name: "Zed", layer: "tokens" },
@@ -148,16 +152,17 @@ describe("estado: iniciar, avançar, regredir, encerrar", () => {
     });
     expect(firestoreWrites).toHaveLength(1);
     const { path, payload } = firestoreWrites[0];
-    expect(path).toBe("campaigns/camp1");
+    expect(path).toBe("campaigns/camp1/state/turn");
+    expect(payload.campaignId).toBe("camp1");
     expect(payload.updatedAt).toBe("__SERVER_TIMESTAMP__");
-    expect(payload.combatState).toMatchObject({
+    expect(payload).toMatchObject({
       active: true,
       round: 1,
       activeTurnIndex: 0,
       lockMovementOutsideTurn: true,
       lockActionsOutsideTurn: true
     });
-    expect(payload.combatState.turnOrder.map((c) => c.name)).toEqual(["Ana", "Zed"]);
+    expect(payload.turnOrder.map((c) => c.name)).toEqual(["Ana", "Zed"]);
   });
 
   it("avançar passa a vez, renova o orçamento de quem entra e vira a rodada no fim da ordem", () => {
@@ -184,8 +189,10 @@ describe("estado: iniciar, avançar, regredir, encerrar", () => {
   });
 
   it("encerrar desativa, zera a rodada e esvazia a ordem, mantendo as travas", async () => {
-    await combatService.stopTurnCombat("camp1", activeState({ round: 3, lockActionsOutsideTurn: false }));
-    expect(firestoreWrites[0].payload.combatState).toEqual({
+    await turnService.stopTurnCombat("camp1", activeState({ round: 3, lockActionsOutsideTurn: false }));
+    expect(firestoreWrites[0].path).toBe("campaigns/camp1/state/turn");
+    expect(firestoreWrites[0].payload).toMatchObject({
+      campaignId: "camp1",
       active: false,
       round: 1,
       activeTurnIndex: 0,
@@ -196,9 +203,9 @@ describe("estado: iniciar, avançar, regredir, encerrar", () => {
   });
 
   it("avançar e regredir persistem o próximo estado", async () => {
-    await combatService.advanceCampaignTurn("camp1", activeState());
-    await combatService.regressCampaignTurn("camp1", activeState({ activeTurnIndex: 2 }));
-    expect(firestoreWrites.map((w) => w.payload.combatState.activeTurnIndex)).toEqual([1, 1]);
+    await turnService.advanceCampaignTurn("camp1", activeState());
+    await turnService.regressCampaignTurn("camp1", activeState({ activeTurnIndex: 2 }));
+    expect(firestoreWrites.map((w) => w.payload.activeTurnIndex)).toEqual([1, 1]);
   });
 });
 
@@ -281,26 +288,39 @@ describe("travas: ações", () => {
   });
 });
 
-describe("desconto pelo cliente do Mestre real (VTTLayout/TurnPolicy/useTokenDrag)", () => {
-  const VTT = "src/components/layout/VTTLayout.jsx";
+describe("desconto pelo cliente do Mestre real (CombatActionsProvider/TurnPolicy/useTurnState/useTokenDrag)", () => {
+  const ACTIONS = "src/contexts/CombatActionsProvider.jsx";
+  const POLICY = "src/engines/turn/turnPolicy.js";
+  const HOOK = "src/hooks/useTurnState.js";
   const DRAG = "src/components/canvas/useTokenDrag.js";
 
-  it("o código do desconto continua o mesmo (via TurnPolicyContext na Fase 8)", () => {
+  it("o código do desconto continua o mesmo (via TurnPolicy + state/turn na Fase 11)", () => {
     expect(sourceContains("src/contexts/CampaignContext.jsx", "const isGM = isRealGM && !viewAsPlayer;")).toBe(true);
     expect(
       sourceContains(
-        VTT,
-        "const actCheck = turnPolicy.canActorAct(actor, resolvedActionKind, { isGM, isFollowUp: Boolean(rollParams.isFollowUp || rollParams.parentMessageId) });"
+        ACTIONS,
+        "const actCheck = turnPolicy.canActorAct(actor, resolvedActionKind, { isGM, isFollowUp });"
       )
     ).toBe(true);
     expect(
       sourceContains(
-        VTT,
-        "if ( combatState?.active && isRealGM && actor && actCheck.budgetField && !rollParams.isFollowUp && !rollParams.parentMessageId ) { await consumeCampaignTurnAction(campaignId, combatState, actor, resolvedActionKind); }"
+        ACTIONS,
+        "await turnPolicy.consumeAction(actor, resolvedActionKind, { actCheck, isFollowUp });"
       )
     ).toBe(true);
-    expect(sourceContains(VTT, "if (!combatState?.active || !isRealGM) return; await consumeCampaignTurnMovement(campaignId, combatState, tokenObj, distanceMeters);")).toBe(true);
-    expect(sourceContains(VTT, "onConsumeMovement={isRealGM ? handleConsumeTurnMovement : null}")).toBe(true);
+    expect(
+      sourceContains(
+        POLICY,
+        "const shouldConsumeAction = (actorRef, actCheck, options = {}) => Boolean( state.active && realGM && actorRef && actCheck?.budgetField && !options?.isFollowUp );"
+      )
+    ).toBe(true);
+    expect(
+      sourceContains(
+        POLICY,
+        'if ( state.active && realGM && typeof onConsumeMovement === "function" && distanceMeters > 0 ) { return onConsumeMovement(actorRef, distanceMeters); }'
+      )
+    ).toBe(true);
+    expect(sourceContains(HOOK, "if (!turnState?.active || !isRealGM || !campaignId) return null;")).toBe(true);
     expect(sourceContains(DRAG, "const moveCheck = turnPolicy.canActorMove(tokenObj, distanceMeters, { isGM });")).toBe(true);
     expect(
       sourceContains(
@@ -316,18 +336,18 @@ describe("desconto pelo cliente do Mestre real (VTTLayout/TurnPolicy/useTokenDra
     const actCheck = evaluateActorAct(combatState, actor, kind, { isGM, isFollowUp });
     if (!actCheck.allowed) return { allowed: false };
     if (combatState?.active && isRealGM && actor && actCheck.budgetField && !isFollowUp) {
-      await combatService.consumeCampaignTurnAction("camp1", combatState, actor, kind);
+      await turnService.consumeCampaignTurnAction("camp1", combatState, actor, kind);
     }
     return { allowed: true };
   }
 
-  // Réplica fiel do fim do arraste (BoardViewport) + handleConsumeTurnMovement (VTTLayout).
+  // Réplica fiel do fim do arraste (useTokenDrag) + consumeMovement (useTurnState).
   async function dragAndMaybeDiscount({ combatState, token, meters, isRealGM, viewAsPlayer }) {
     const isGM = isRealGM && !viewAsPlayer;
     const onConsumeTurnMovement = isRealGM
       ? async (tok, dist) => {
           if (!combatState?.active || !isRealGM) return;
-          await combatService.consumeCampaignTurnMovement("camp1", combatState, tok, dist);
+          await turnService.consumeCampaignTurnMovement("camp1", combatState, tok, dist);
         }
       : null;
     if (combatState?.active && meters > 0.05) {
@@ -348,7 +368,7 @@ describe("desconto pelo cliente do Mestre real (VTTLayout/TurnPolicy/useTokenDra
     });
     expect(result.allowed).toBe(true);
     expect(firestoreWrites).toHaveLength(1);
-    expect(firestoreWrites[0].payload.combatState.turnOrder[0].actionsRemaining).toBe(0);
+    expect(firestoreWrites[0].payload.turnOrder[0].actionsRemaining).toBe(0);
   });
 
   it("Mestre fora da Visão Player rola e nada é descontado", async () => {
@@ -380,7 +400,7 @@ describe("desconto pelo cliente do Mestre real (VTTLayout/TurnPolicy/useTokenDra
 
     await dragAndMaybeDiscount({ combatState: activeState(), token: { id: "a", sceneId: "s1" }, meters: 3, isRealGM: true, viewAsPlayer: false });
     expect(firestoreWrites).toHaveLength(1);
-    expect(firestoreWrites[0].payload.combatState.turnOrder[0].movementUsedMeters).toBe(3);
+    expect(firestoreWrites[0].payload.turnOrder[0].movementUsedMeters).toBe(3);
 
     firestoreWrites.length = 0;
     const blocked = await dragAndMaybeDiscount({

@@ -17,7 +17,7 @@ export default function TokenModal({
   initialSecret = null,
   linkedCharacter = null,
   defaultLayer = "tokens",
-  playersMap = {},
+  members = [],
   isGM = false,
   canDelete = isGM,
   onSave,
@@ -31,7 +31,7 @@ export default function TokenModal({
   );
   const { compressing, compressFile } = useTokenImageCompression();
 
-  const playersList = Object.values(playersMap || {});
+  const playersList = Array.isArray(members) ? members : Object.values(members || {});
   const isEditing = Boolean(initialToken);
   const isPcToken = initialToken?.kind === TOKEN_KINDS.PC;
   const canEditStats = isGM || !isEditing || isPcToken;

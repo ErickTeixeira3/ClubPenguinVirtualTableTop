@@ -1,5 +1,8 @@
 import { DEFAULT_COLORS } from "../../../domain/defaults.js";
-import { EFFECT_TYPES, TRIGGER_TYPES } from "../../../engines/combatEngine";
+import {
+  EFFECT_TYPE_OPTIONS as EFFECT_TYPES,
+  TRIGGER_TYPE_OPTIONS as TRIGGER_TYPES
+} from "../sheetConstants";
 import { inferAbilityRollKind } from "../../../engines/rolls";
 import SavingThrowFields from "../../ui/SavingThrowFields";
 import { renderCpFlashIcon } from "../CpFlashIcons";

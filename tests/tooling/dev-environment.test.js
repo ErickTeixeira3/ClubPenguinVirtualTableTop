@@ -118,13 +118,12 @@ describe("scripts/check-layers.mjs", () => {
     const report = JSON.parse(execFileSync(process.execPath, [script, "--json"], { encoding: "utf8" }));
     const has = (rule, file, detail) =>
       report.violations.some((v) => v.rule === rule && v.file === file && v.detail.includes(detail));
-    expect(has("pureza", "src/engines/diceEngine.js", "window")).toBe(true);
-    expect(has("pureza", "src/engines/diceEngine.js", "Math.random")).toBe(true);
+    expect(report.counts.pureza).toBe(0);
     expect(has("sdk-fora-de-services-infra", "src/hooks/useScenes.js", "firebase/firestore")).toBe(true);
     expect(has("sdk-fora-de-services-infra", "src/hooks/useScenes.js", "../infra/firebase.js")).toBe(true);
     expect(has("camadas", "src/components/chat/RollMessageCard.jsx", "components → services")).toBe(false);
     expect(has("fora-da-arquitetura", "src/utils/stringUtils.js", "utils/")).toBe(true);
     expect(report.violations.some((v) => v.file === "src/services/rollService.js" && v.rule !== "camadas")).toBe(false);
     expect(report.total).toBe(report.violations.length);
-  });
+  }, 15000);
 });

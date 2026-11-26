@@ -204,27 +204,22 @@ export function subscribePresence({
   );
 }
 
-// TRANSITION(T1): constrói onlineUsers compatível com UI v1 a partir de presence/{uid}/{connId} + playersMap
-export function buildOnlineUsersMap({
-  presenceByUid = {},
-  playersMap = {}
-}) {
-  const onlineUsers = {};
+export function isUserOnline(presenceByUid = {}, uid) {
+  if (!uid) return false;
+  const userConns = presenceByUid?.[uid];
+  return Boolean(
+    userConns && typeof userConns === "object" && Object.keys(userConns).length > 0
+  );
+}
+
+export function buildOnlineByUidMap(presenceByUid = {}) {
+  const onlineByUid = {};
   for (const [uid, connections] of Object.entries(presenceByUid || {})) {
-    const connList = Object.values(connections || {});
-    if (connList.length === 0) continue;
-    const memberProfile = playersMap?.[uid];
-    if (!memberProfile) continue;
-    onlineUsers[uid] = {
-      uid,
-      displayName: memberProfile.displayName || "Pinguim",
-      photoURL: memberProfile.photoURL || null,
-      avatarMediaId: memberProfile.avatarMediaId || null,
-      online: true,
-      connections
-    };
+    if (connections && typeof connections === "object" && Object.keys(connections).length > 0) {
+      onlineByUid[uid] = true;
+    }
   }
-  return onlineUsers;
+  return onlineByUid;
 }
 
 export function hasSheetConnectionOpen(presenceByUid = {}, uid, sheetId) {

@@ -4,7 +4,6 @@ import { notifyError } from "../services/notificationService.js";
 import * as presenceService from "../services/presenceService.js";
 import { useAuth } from "./AuthContext.jsx";
 import { useCampaign } from "./CampaignContext.jsx";
-import { useMembers } from "./MembersContext.js";
 import { PresenceContext } from "./PresenceContext.js";
 
 function resolveWindowPresenceTarget() {
@@ -26,7 +25,6 @@ function resolveWindowPresenceTarget() {
 export default function PresenceProvider({ children }) {
   const { user } = useAuth();
   const { campaignId, campaign } = useCampaign();
-  const { playersMap } = useMembers();
 
   const [connId] = useState(presenceService.generatePresenceConnectionId);
   const windowTarget = useMemo(() => resolveWindowPresenceTarget(), []);
@@ -81,14 +79,14 @@ export default function PresenceProvider({ children }) {
     [activeKey, presenceState]
   );
 
-  // TRANSITION(T1): onlineUsers compatível com a UI v1 (somente usuários com >= 1 conexão ativa)
-  const onlineUsers = useMemo(
-    () =>
-      presenceService.buildOnlineUsersMap({
-        presenceByUid,
-        playersMap
-      }),
-    [presenceByUid, playersMap]
+  const onlineByUid = useMemo(
+    () => presenceService.buildOnlineByUidMap(presenceByUid),
+    [presenceByUid]
+  );
+
+  const isUserOnline = useCallback(
+    (targetUid) => presenceService.isUserOnline(presenceByUid, targetUid),
+    [presenceByUid]
   );
 
   const hasSheetOpen = useCallback(
@@ -102,10 +100,11 @@ export default function PresenceProvider({ children }) {
       connId,
       rtdbConnected: Boolean(activeKey && rtdbConnected),
       presenceByUid,
-      onlineUsers,
+      onlineByUid,
+      isUserOnline,
       hasSheetOpen
     }),
-    [connId, activeKey, rtdbConnected, presenceByUid, onlineUsers, hasSheetOpen]
+    [connId, activeKey, rtdbConnected, presenceByUid, onlineByUid, isUserOnline, hasSheetOpen]
   );
 
   return (

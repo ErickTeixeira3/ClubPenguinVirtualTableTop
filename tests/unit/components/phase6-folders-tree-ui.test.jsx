@@ -60,7 +60,7 @@ describe("Fase 6 UI — CharactersSidebarList (decomposição, D-DER-5, A11, cic
         isGM={false}
         currentUser={{ uid: "p1" }}
         gmId="gm1"
-        playersMap={{
+        membersByUid={{
           gm1: { uid: "gm1", displayName: "Mestre" },
           p1: { uid: "p1", displayName: "Jogador 1" },
           p2: { uid: "p2", displayName: "Jogador 2" }
@@ -172,7 +172,7 @@ describe("Fase 6 UI — CharactersSidebarList (decomposição, D-DER-5, A11, cic
         isGM
         currentUser={{ uid: "gm1" }}
         gmId="gm1"
-        playersMap={{}}
+        membersByUid={{}}
         folders={[
           {
             id: "f_root",
@@ -226,7 +226,7 @@ describe("Fase 6 UI — CharactersSidebarList (decomposição, D-DER-5, A11, cic
         isGM
         currentUser={{ uid: "gm1" }}
         gmId="gm1"
-        playersMap={{
+        membersByUid={{
           gm1: { uid: "gm1", displayName: "Mestre" },
           p1: { uid: "p1", displayName: "P1" },
           p2: { uid: "p2", displayName: "P2" }
@@ -295,7 +295,7 @@ describe("Fase 6 UI — CharactersSidebarList (decomposição, D-DER-5, A11, cic
         isGM
         currentUser={{ uid: "gm1" }}
         gmId="gm1"
-        playersMap={{
+        membersByUid={{
           gm1: { uid: "gm1", displayName: "Mestre" },
           p1: { uid: "p1", displayName: "P1" }
         }}

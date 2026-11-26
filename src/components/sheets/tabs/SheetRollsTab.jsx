@@ -1,7 +1,7 @@
 import { Z_LAYERS } from "../../../constants/zLayers";
 import { ROLL_KINDS } from "../../../domain/constants.js";
 import { DEFAULT_COLORS } from "../../../domain/defaults.js";
-import { EFFECT_TYPES } from "../../../engines/combatEngine";
+import { EFFECT_TYPE_OPTIONS as EFFECT_TYPES } from "../sheetConstants";
 import {
   buildShortcutRollParams,
   buildSkillFormula,

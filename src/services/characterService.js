@@ -3,6 +3,7 @@ import {
   deleteField,
   doc,
   increment,
+  onSnapshot,
   runTransaction,
   serverTimestamp,
   setDoc,
@@ -1501,6 +1502,41 @@ export function subscribeCharacters({
       onError?.(err);
     }
   });
+}
+
+export function subscribeCharacterById({
+  campaignId,
+  characterId,
+  gmId = null,
+  firestoreDb = db,
+  onData,
+  onError
+}) {
+  if (!campaignId || !characterId) return () => {};
+  const charRef = doc(firestoreDb, characterDocPath(campaignId, characterId));
+  return onSnapshot(
+    charRef,
+    (snapshot) => {
+      if (!snapshot.exists()) {
+        onData?.(null);
+        return;
+      }
+      const raw = snapshot.data() || {};
+      if (raw.isDeleted || raw.isFolder || raw.migratedToFoldersCollection) {
+        onData?.(null);
+        return;
+      }
+      onData?.(
+        fromCharacterDoc(raw, snapshot.id, {
+          campaignId,
+          gmId: gmId || undefined
+        })
+      );
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
 }
 
 export async function pullCompendiumEntry({

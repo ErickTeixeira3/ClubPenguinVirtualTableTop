@@ -80,7 +80,7 @@ describe("presenceService", () => {
     expect(rtdbSpies.set).toHaveBeenCalledTimes(2);
   });
 
-  it("buildOnlineUsersMap e hasSheetConnectionOpen derivam estado correto a partir das conexões", () => {
+  it("isUserOnline, buildOnlineByUidMap e hasSheetConnectionOpen derivam estado correto a partir das conexões", () => {
     const presenceByUid = {
       u1: {
         conn_a: { kind: PRESENCE_KINDS.MAIN, sheetId: null, connectedAt: 10 },
@@ -88,14 +88,12 @@ describe("presenceService", () => {
       },
       u_empty: {}
     };
-    const playersMap = {
-      u1: { uid: "u1", displayName: "P1", photoURL: null, avatarMediaId: null },
-      u_empty: { uid: "u_empty", displayName: "P2" }
-    };
 
-    const online = presenceService.buildOnlineUsersMap({ presenceByUid, playersMap });
-    expect(Object.keys(online)).toEqual(["u1"]);
-    expect(online.u1.online).toBe(true);
+    expect(presenceService.buildOnlineUsersMap).toBeUndefined();
+    const online = presenceService.buildOnlineByUidMap(presenceByUid);
+    expect(online).toEqual({ u1: true });
+    expect(presenceService.isUserOnline(presenceByUid, "u1")).toBe(true);
+    expect(presenceService.isUserOnline(presenceByUid, "u_empty")).toBe(false);
     expect(presenceService.hasSheetConnectionOpen(presenceByUid, "u1", "char_9")).toBe(true);
     expect(presenceService.hasSheetConnectionOpen(presenceByUid, "u1", "char_other")).toBe(false);
   });

@@ -13,7 +13,8 @@ const mockCampaignState = vi.hoisted(() => ({
   isGM: true
 }));
 const mockMembersState = vi.hoisted(() => ({
-  playersMap: { gm1: { uid: "gm1", displayName: "Mestre" } }
+  membersByUid: { gm1: { uid: "gm1", displayName: "Mestre", avatar: { mediaId: null, url: null } } },
+  myMember: { uid: "gm1", displayName: "Mestre", avatar: { mediaId: null, url: null } }
 }));
 const mockNotifications = vi.hoisted(() => ({
   notifyError: vi.fn()

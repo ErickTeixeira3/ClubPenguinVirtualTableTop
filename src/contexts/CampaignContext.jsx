@@ -7,16 +7,12 @@ import {
   useRef,
   useState
 } from "react";
-import { DEFAULT_COMBAT_STATE } from "../domain/defaults.js";
-import { normalizeCombatState } from "../engines/combatEngine.js";
 import * as campaignService from "../services/campaignService.js";
 
 const DEFAULT_CAMPAIGN_ID = campaignService.DEFAULT_CAMPAIGN_ID;
-import { persistCombatState } from "../services/combatService.js";
 import * as memberService from "../services/memberService.js";
 import { runCampaignMigrations } from "../services/migrationService.js";
 import { notifyError } from "../services/notificationService.js";
-import { assertClientUpToDate } from "../services/runtimeConfigService.js";
 import { useAuth } from "./AuthContext.jsx";
 
 const CampaignContext = createContext(null);
@@ -210,10 +206,7 @@ export function CampaignProvider({
 
   const campaign = useMemo(() => {
     if (!userUid || !activeSession?.campaignData) return null;
-    return {
-      ...activeSession.campaignData,
-      combatState: normalizeCombatState(activeSession.campaignData.combatState)
-    };
+    return activeSession.campaignData;
   }, [userUid, activeSession]);
 
   const gmId = campaign?.gmId || null;
@@ -293,21 +286,6 @@ export function CampaignProvider({
     [isRealGM, campaignId]
   );
 
-  const updateCombatState = useCallback(
-    async (nextCombatState) => {
-      if (!isRealGM || !campaignId) return null;
-      try {
-        assertClientUpToDate();
-        return await persistCombatState(campaignId, nextCombatState);
-      } catch (err) {
-        notifyError(err?.message || "Erro ao atualizar estado de turnos.");
-        throw err;
-      }
-    },
-    [isRealGM, campaignId]
-  );
-
-  const combatState = campaign?.combatState || DEFAULT_COMBAT_STATE;
   const firestoreError = activeSession?.firestoreError || "";
   const membershipDenied = Boolean(activeSession?.membershipDenied);
   const canCreateCampaign = Boolean(activeSession?.canCreateCampaign);
@@ -327,12 +305,10 @@ export function CampaignProvider({
       isGM,
       viewAsPlayer: isRealGM && viewAsPlayer,
       setViewAsPlayer,
-      combatState,
       createCampaign,
       assignGM,
       updateCampaignName,
-      setActiveScene,
-      updateCombatState
+      setActiveScene
     }),
     [
       campaignId,
@@ -347,12 +323,10 @@ export function CampaignProvider({
       isRealGM,
       isGM,
       viewAsPlayer,
-      combatState,
       createCampaign,
       assignGM,
       updateCampaignName,
-      setActiveScene,
-      updateCombatState
+      setActiveScene
     ]
   );
 

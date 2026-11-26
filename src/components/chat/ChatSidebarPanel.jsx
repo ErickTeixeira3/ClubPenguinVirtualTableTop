@@ -42,7 +42,7 @@ export default function ChatSidebarPanel({
   isGM = false
 }) {
   const { user } = useAuth();
-  const { playersMap, myPlayerProfile } = useMembers();
+  const { myMember, membersByUid } = useMembers();
   const { notifyError } = useNotifications();
   const [pendingDeleteMsg, setPendingDeleteMsg] = useState(null);
   const [selectedSpeakerId, setSelectedSpeakerId] = useState(null);
@@ -121,8 +121,8 @@ export default function ChatSidebarPanel({
     const speaker = resolveSpeakerIdentity({
       character: quickRollCharacter,
       user,
-      myPlayerProfile,
-      playersMap
+      member: myMember,
+      membersByUid
     });
     try {
       await onExecuteRoll?.({

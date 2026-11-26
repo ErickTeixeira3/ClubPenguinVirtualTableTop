@@ -67,7 +67,7 @@ const EMPTY_FOG_API = Object.freeze({
 export default function BoardViewport({
   activeScene,
   campaignId,
-  playersMap,
+  members = [],
   isGM,
   messages = [],
   activeCharacter = null,
@@ -1469,7 +1469,7 @@ export default function BoardViewport({
             }
             linkedCharacter={editingTokenLinkedChar}
             defaultLayer={tools.effectiveLayer}
-            playersMap={playersMap}
+            members={members}
             isGM={isGM}
             canDelete={canDeleteToken(tokenModalState.editingToken)}
             onSave={handleSaveTokenModal}

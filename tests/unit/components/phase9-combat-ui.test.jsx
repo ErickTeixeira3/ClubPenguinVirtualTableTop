@@ -20,8 +20,8 @@ vi.mock("../../../src/contexts/AuthContext", () => ({
 }));
 vi.mock("../../../src/contexts/MembersContext", () => ({
   useMembers: () => ({
-    playersMap: { p1: { uid: "p1", displayName: "Player 1", avatar: { mediaId: null, url: null } } },
-    myPlayerProfile: { uid: "p1", displayName: "Player 1", avatar: { mediaId: null, url: null } }
+    membersByUid: { p1: { uid: "p1", displayName: "Player 1", avatar: { mediaId: null, url: null } } },
+    myMember: { uid: "p1", displayName: "Player 1", avatar: { mediaId: null, url: null } }
   })
 }));
 vi.mock("../../../src/services/refereeService.js", () => refereeMocks);

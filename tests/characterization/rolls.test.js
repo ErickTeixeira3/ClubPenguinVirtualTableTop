@@ -7,7 +7,7 @@
 // Inconsistência registrada (resolvida na Fase 1): effectRollKind("mp_damage") = DAMAGE e
 // classifyRollKind({ effectType: "mp_damage" }) = MP_DAMAGE; "mp_heal" vira HEAL nos dois.
 import { describe, expect, it, vi } from "vitest";
-import { ROLL_KINDS } from "../../src/engines/combatEngine.js";
+import { ROLL_KINDS } from "../../src/domain/constants.js";
 import { normalizeCharacter } from "../../src/domain/models/character.js";
 import { sourceContains } from "../support/sourcePin.js";
 

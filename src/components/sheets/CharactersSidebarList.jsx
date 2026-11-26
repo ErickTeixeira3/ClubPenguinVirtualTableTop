@@ -14,15 +14,13 @@ import MoveCharacterModal from "./MoveCharacterModal";
 import SpawnTokenModal from "./SpawnTokenModal";
 import { useCharacterTree } from "./useCharacterTree";
 
-function resolveOwnerName(ownerId, gmId, playersMap = {}, currentUserId = null) {
+function resolveOwnerName(ownerId, gmId, membersByUid = {}, currentUserId = null) {
   if (!ownerId) return "Sem Dono";
   if (gmId && ownerId === gmId) return "Mestre";
   if (currentUserId && ownerId === currentUserId) return "Você";
-  const player = playersMap?.[ownerId];
+  const member = membersByUid?.[ownerId];
   return (
-    player?.displayName ||
-    player?.name ||
-    player?.email?.split("@")[0] ||
+    member?.displayName ||
     ownerId
   );
 }
@@ -37,9 +35,9 @@ export default function CharactersSidebarList({
   canEditFolder = null,
   canDeleteFolder = null,
   currentUser,
-  playersMap = {},
+  membersByUid = {},
   gmId,
-  onlineUsers = {},
+  onlineByUid = {},
   onCreateCharacter,
   onOpenSheet,
   onSpawnToken,
@@ -67,7 +65,7 @@ export default function CharactersSidebarList({
     currentUserUid: currentUser?.uid || null,
     isGM: Boolean(isGM),
     gmId: gmId || null,
-    playersMap,
+    membersByUid,
     canEditFolder
   });
 
@@ -192,7 +190,7 @@ export default function CharactersSidebarList({
       const targetLabel = resolveOwnerName(
         nextOwnerId,
         gmId,
-        playersMap,
+        membersByUid,
         currentUser?.uid
       );
       setTransferConfirmation({
@@ -284,7 +282,7 @@ export default function CharactersSidebarList({
       const targetLabel = resolveOwnerName(
         nextOwnerId,
         gmId,
-        playersMap,
+        membersByUid,
         currentUser?.uid
       );
       setTransferConfirmation({
@@ -403,7 +401,7 @@ export default function CharactersSidebarList({
             canEditFolder={canEditFolder}
             canDeleteFolder={canDeleteFolder}
             currentUserId={currentUser?.uid || null}
-            onlineUsers={onlineUsers}
+            onlineByUid={onlineByUid}
             collapsedMap={collapsedMap}
             onToggleCollapse={toggleCollapse}
             onOpenSheet={onOpenSheet}

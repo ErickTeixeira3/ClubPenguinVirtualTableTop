@@ -69,14 +69,17 @@ vi.mock("../../../src/components/auth/LoginScreen.jsx", () => ({
 vi.mock("../../../src/components/auth/VerifyEmailScreen.jsx", () => ({
   default: () => <div>VERIFY_EMAIL_SCREEN</div>
 }));
-vi.mock("../../../src/components/layout/VTTLayout.jsx", () => ({
-  default: () => <div>VTT_LAYOUT</div>
+vi.mock("../../../src/app/MainApp.jsx", () => ({
+  default: () => <div>MAIN_APP</div>
+}));
+vi.mock("../../../src/app/StandaloneSheetApp.jsx", () => ({
+  default: () => <div>STANDALONE_SHEET_APP</div>
 }));
 vi.mock("../../../src/components/ui/Toast.jsx", () => ({
   default: () => null
 }));
 
-const { AppContent } = await import("../../../src/App.jsx");
+const { AppContent } = await import("../../../src/app/App.jsx");
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -141,7 +144,7 @@ describe("AppContent gates (Fase 3)", () => {
     state.runtime.updateRequired = true;
 
     const { rerender } = render(<AppContent campaignId="camp1" onSwitchCampaign={vi.fn()} />);
-    expect(screen.getByText("VTT_LAYOUT")).toBeTruthy();
+    expect(screen.getByText("MAIN_APP")).toBeTruthy();
     expect(screen.getByText("ATUALIZAÇÃO NECESSÁRIA")).toBeTruthy();
     expect(screen.getByText("v2.0.0 → v2.1.0")).toBeTruthy();
 
@@ -154,5 +157,13 @@ describe("AppContent gates (Fase 3)", () => {
     rerender(<AppContent campaignId="camp2" onSwitchCampaign={vi.fn()} />);
     expect(state.unmounts).toEqual(["camp1"]);
     expect(state.mounts).toEqual(["camp1", "camp2"]);
+  });
+
+  it("roteia para StandaloneSheetApp quando standaloneSheetId está presente", () => {
+    state.auth.user = { uid: "u1", email: "u1@example.com", emailVerified: true };
+
+    render(<AppContent campaignId="camp1" onSwitchCampaign={vi.fn()} standaloneSheetId="char_42" />);
+    expect(screen.getByText("STANDALONE_SHEET_APP")).toBeTruthy();
+    expect(screen.queryByText("MAIN_APP")).toBeNull();
   });
 });

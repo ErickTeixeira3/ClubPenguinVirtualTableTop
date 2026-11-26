@@ -151,7 +151,8 @@ service cloud.firestore {
           exists(/databases/$(database)/documents/campaigns/$(campaignId)/members/$(request.resource.data.gmId))) &&
         !('players' in request.resource.data) &&
         !('authorizedUsers' in request.resource.data) &&
-        !('authorizedEmails' in request.resource.data);
+        !('authorizedEmails' in request.resource.data) &&
+        !('combatState' in request.resource.data);
       allow delete: if false;
 
       // Membros da campanha (sem papel gravado; Mestre é campaign.gmId)
@@ -264,6 +265,36 @@ service cloud.firestore {
           existsAfter(/databases/$(database)/documents/campaigns/$(campaignId)/messages/$(request.resource.data.lastMessageId)) &&
           getAfter(/databases/$(database)/documents/campaigns/$(campaignId)/messages/$(request.resource.data.lastMessageId)).data.seq == request.resource.data.lastSeq;
         allow delete: if false;
+      }
+
+      // Modo de Turno isolado (U1 / Fase 11)
+      match /state/turn {
+        function isValidTurnState(d) {
+          return d.keys().hasOnly([
+              'campaignId', 'active', 'round', 'activeTurnIndex',
+              'lockMovementOutsideTurn', 'lockActionsOutsideTurn',
+              'turnOrder', 'updatedAt'
+            ]) &&
+            d.campaignId == campaignId &&
+            d.active is bool &&
+            d.lockMovementOutsideTurn is bool &&
+            d.lockActionsOutsideTurn is bool &&
+            d.round is int && d.round >= 1 &&
+            d.activeTurnIndex is int && d.activeTurnIndex >= 0 &&
+            d.turnOrder is list &&
+            ((d.turnOrder.size() == 0 && d.activeTurnIndex == 0) ||
+              (d.turnOrder.size() > 0 && d.activeTurnIndex < d.turnOrder.size()));
+        }
+
+        allow read: if isMember(campaignId);
+        allow create: if (
+          isGM(campaignId) ||
+          (isPlatformAdmin() &&
+            !exists(/databases/$(database)/documents/campaigns/$(campaignId)) &&
+            getAfter(/databases/$(database)/documents/campaigns/$(campaignId)).data.gmId == request.auth.uid)
+        ) && isValidTurnState(request.resource.data);
+        allow update: if isGM(campaignId) && isValidTurnState(request.resource.data);
+        allow delete: if isGM(campaignId);
       }
 
       // Mapas / Cenas

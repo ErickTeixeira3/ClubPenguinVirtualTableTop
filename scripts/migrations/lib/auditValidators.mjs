@@ -44,6 +44,7 @@ import {
   validateToken,
   validateTokenSecret
 } from "../../../src/domain/models/token.js";
+import { validateTurnState } from "../../../src/domain/models/turnState.js";
 
 const LEGACY_CHAR_TOP_FIELDS = [
   "avatarMediaId",
@@ -890,11 +891,81 @@ const rtdbV2Validator = {
   }
 };
 
+const TURN_STATE_ALLOWED_KEYS = new Set([
+  "campaignId",
+  "active",
+  "round",
+  "activeTurnIndex",
+  "lockMovementOutsideTurn",
+  "lockActionsOutsideTurn",
+  "turnOrder",
+  "updatedAt"
+]);
+
+const turnStateV2Validator = {
+  id: "turn-state-v2",
+  check({ documents }) {
+    const violations = [];
+    const turnStateCampaigns = new Set();
+
+    for (const [docPath, rawDoc] of Object.entries(documents || {})) {
+      const turnMatch = /^campaigns\/([^/]+)\/state\/turn$/.exec(docPath);
+      if (!turnMatch || !rawDoc || typeof rawDoc !== "object") continue;
+
+      const campaignId = turnMatch[1];
+      turnStateCampaigns.add(campaignId);
+
+      for (const key of Object.keys(rawDoc)) {
+        if (!TURN_STATE_ALLOWED_KEYS.has(key)) {
+          violations.push({
+            path: docPath,
+            code: `EXTRA_FIELD_${key}`
+          });
+        }
+      }
+
+      const decoded = decodeSnapshotValue(rawDoc);
+      if (decoded.campaignId !== campaignId) {
+        violations.push({
+          path: docPath,
+          code: "TURN_STATE_CAMPAIGN_MISMATCH"
+        });
+      }
+
+      const res = validateTurnState(decoded);
+      if (!res.ok) {
+        for (const err of res.errors) {
+          violations.push({
+            path: docPath,
+            code: err.code || "INVALID_TURN_STATE_V2"
+          });
+        }
+      }
+    }
+
+    for (const [docPath, rawDoc] of Object.entries(documents || {})) {
+      const campMatch = /^campaigns\/([^/]+)$/.exec(docPath);
+      if (!campMatch || !rawDoc || typeof rawDoc !== "object") continue;
+      const campaignId = campMatch[1];
+      if (!turnStateCampaigns.has(campaignId)) continue;
+      if (Object.hasOwn(rawDoc, "combatState")) {
+        violations.push({
+          path: docPath,
+          code: "LEGACY_FIELD_combatState"
+        });
+      }
+    }
+
+    return violations;
+  }
+};
+
 export const AUDIT_VALIDATORS = [
   characterV2Validator,
   compendiumEntryV2Validator,
   folderV2Validator,
   noteV2Validator,
   messagesV2Validator,
-  rtdbV2Validator
+  rtdbV2Validator,
+  turnStateV2Validator
 ];

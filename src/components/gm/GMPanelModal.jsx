@@ -18,12 +18,12 @@ export default function GMPanelModal({ onClose }) {
   const {
     members,
     invites,
-    playersMap,
+    memberAvatarsByUid,
     inviteMember,
     revokeMember,
     revokeInvite
   } = useMembers();
-  const { onlineUsers } = usePresence();
+  const { isUserOnline } = usePresence();
 
   const [campaignName, setCampaignName] = useState(campaign?.name || "");
   const [saving, setSaving] = useState(false);
@@ -46,13 +46,12 @@ export default function GMPanelModal({ onClose }) {
 
   const agentsList = useMemo(() => {
     const list = (members || []).map((member) => {
-      const profile = playersMap?.[member.uid];
-      const isOnline = Boolean(onlineUsers?.[member.uid]?.online);
+      const isOnline = isUserOnline(member.uid);
       const isThisGM = Boolean(gmId && member.uid === gmId);
       return {
         uid: member.uid,
-        displayName: member.displayName || profile?.displayName || "Agente",
-        photoURL: profile?.photoURL || member.avatar?.url || null,
+        displayName: member.displayName || "Agente",
+        photoURL: memberAvatarsByUid?.[member.uid] || member.avatar?.url || null,
         isGM: isThisGM,
         isOnline
       };
@@ -64,7 +63,7 @@ export default function GMPanelModal({ onClose }) {
       return a.displayName.localeCompare(b.displayName);
     });
     return list;
-  }, [members, playersMap, onlineUsers, gmId]);
+  }, [members, memberAvatarsByUid, isUserOnline, gmId]);
 
   if (!campaign) return null;
 

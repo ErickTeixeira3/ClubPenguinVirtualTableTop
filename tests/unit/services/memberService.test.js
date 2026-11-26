@@ -43,56 +43,8 @@ beforeEach(() => {
 });
 
 describe("memberService", () => {
-  it("buildPlayersMapFromMembers constrói mapa compatível respeitando avatarRemoved e gmId", () => {
-    const map = memberService.buildPlayersMapFromMembers(
-      [
-        {
-          uid: "gm1",
-          displayName: "Mestre",
-          avatar: { mediaId: "med_gm", url: null },
-          activeCharacterId: null,
-          joinedAt: 100
-        },
-        {
-          uid: "p1",
-          displayName: "P1",
-          avatar: { mediaId: null, url: null },
-          activeCharacterId: "c1",
-          joinedAt: 200
-        },
-        {
-          uid: "p2",
-          displayName: "P2",
-          avatar: { mediaId: null, url: "https://example.invalid/p2.png" },
-          activeCharacterId: null,
-          joinedAt: 300
-        }
-      ],
-      "gm1",
-      { med_gm: "blob:gm-avatar" }
-    );
-
-    expect(map.gm1).toMatchObject({
-      uid: "gm1",
-      role: "gm",
-      avatarMediaId: "med_gm",
-      photoURL: "blob:gm-avatar",
-      avatarRemoved: false
-    });
-    expect(map.p1).toMatchObject({
-      uid: "p1",
-      role: "player",
-      avatarMediaId: null,
-      photoURL: null,
-      avatarRemoved: true,
-      activeCharacterId: "c1"
-    });
-    expect(map.p2).toMatchObject({
-      uid: "p2",
-      role: "player",
-      photoURL: "https://example.invalid/p2.png",
-      avatarRemoved: false
-    });
+  it("removeu o adaptador legado buildPlayersMapFromMembers (T1)", () => {
+    expect(memberService.buildPlayersMapFromMembers).toBeUndefined();
   });
 
   it("assignGM executa protocolo em 4 passos, valida membro, trata corrida do Passo 3 e limpa pendingGm", async () => {

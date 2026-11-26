@@ -44,12 +44,7 @@ export function subscribeCampaign({
         return;
       }
       const raw = snapshot.data() || {};
-      const normalized = fromCampaignDoc(raw, snapshot.id);
-      // TRANSITION(T-TURN-1): remover na Fase 11 quando combatState migrar para state/turn
-      onData?.({
-        ...normalized,
-        ...(raw.combatState ? { combatState: raw.combatState } : {})
-      });
+      onData?.(fromCampaignDoc(raw, snapshot.id));
     },
     (err) => {
       onError?.(err);

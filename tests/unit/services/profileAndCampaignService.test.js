@@ -188,7 +188,7 @@ describe("profileService", () => {
 });
 
 describe("campaignService", () => {
-  it("subscribeCampaign normaliza campanha e preserva T-TURN-1 combatState", () => {
+  it("subscribeCampaign normaliza campanha sem incluir combatState legado", () => {
     let cb;
     firestoreSpies.onSnapshot.mockImplementation((_ref, onNext) => {
       cb = onNext;
@@ -209,15 +209,14 @@ describe("campaignService", () => {
         combatState: { active: true, round: 2 }
       })
     });
-    expect(onData).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        id: "camp1",
-        campaignId: "camp1",
-        name: "Mesa",
-        gmId: "gm1",
-        combatState: { active: true, round: 2 }
-      })
-    );
+    const received = onData.mock.calls.at(-1)?.[0];
+    expect(received).toMatchObject({
+      id: "camp1",
+      campaignId: "camp1",
+      name: "Mesa",
+      gmId: "gm1"
+    });
+    expect(received).not.toHaveProperty("combatState");
   });
 
   it("updateCampaignName e setActiveScene respeitam CLIENT_OUTDATED", async () => {

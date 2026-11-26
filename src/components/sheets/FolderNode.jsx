@@ -12,7 +12,7 @@ export default function FolderNode({
   canEditFolder = null,
   canDeleteFolder = null,
   currentUserId = null,
-  onlineUsers = {},
+  onlineByUid = {},
   collapsedMap = {},
   onToggleCollapse,
   onOpenSheet,
@@ -243,7 +243,7 @@ export default function FolderNode({
               canEditFolder={canEditFolder}
               canDeleteFolder={canDeleteFolder}
               currentUserId={currentUserId}
-              onlineUsers={onlineUsers}
+              onlineByUid={onlineByUid}
               collapsedMap={collapsedMap}
               onToggleCollapse={onToggleCollapse}
               onOpenSheet={onOpenSheet}
@@ -268,7 +268,7 @@ export default function FolderNode({
               canEditCharacter={canEditCharacter}
               canDeleteCharacter={canDeleteCharacter}
               currentUserId={currentUserId}
-              onlineUsers={onlineUsers}
+              onlineByUid={onlineByUid}
               onOpenSheet={onOpenSheet}
               onOpenSpawnModal={onOpenSpawnModal}
               onDeleteCharacter={onDeleteCharacter}
