@@ -1,117 +1,319 @@
-import { useEffect, useMemo, useState } from "react";
-import { collection, onSnapshot, query, where } from "firebase/firestore";
-import { db } from "../services/firebase";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useAuth } from "../contexts/AuthContext";
+import { useCampaign } from "../contexts/CampaignContext";
+import { useMembers } from "../contexts/MembersContext";
+import { CHAT_PAGE_SIZE } from "../domain/constants.js";
+import {
+  clampPageNumber,
+  filterMessagesForPage,
+  getMaxMessageSeq,
+  getPageSeqBounds,
+  getTotalPages
+} from "../engines/chat/index.js";
 import {
   executeChatRollMessage,
+  fetchChatPage,
+  readChatState,
   sendEmoteChatMessage,
   sendSkillPingChatMessage,
   sendTextChatMessage,
   softDeleteChatMessage,
-  updateChatMessageRollData
-} from "../services/rollService";
-import { useAuth } from "../contexts/AuthContext";
-import { useCampaign } from "../contexts/CampaignContext";
+  subscribeLiveChatMessages
+} from "../services/chatMessageService.js";
+import { notifyError } from "../services/notificationService.js";
+
+const EMPTY_CHAT_SESSION = Object.freeze({
+  sessionKey: null,
+  initialLastSeq: 0,
+  liveMessages: [],
+  selectedPage: null,
+  frozenPageMessages: [],
+  loadingPage: false
+});
 
 export function useChatRolls() {
   const { user } = useAuth();
   const { campaignId, campaign, isRealGM, isGM } = useCampaign();
-  const [rawMessages, setRawMessages] = useState([]);
+  const { myMember, membersByUid } = useMembers();
+  const [chatState, setChatState] = useState(EMPTY_CHAT_SESSION);
+  const pageRequestIdRef = useRef(0);
 
-  // Fase 3.1 (V-13): listeners dependem só de uid/campaignId/prontidão da campanha/papel,
-  // não do objeto `campaign` (recriado a cada snapshot da campanha ou resolução de avatar).
   const listenerUid = user?.uid || null;
   const campaignReady = Boolean(campaign);
+  const activeSessionKey =
+    listenerUid && campaignId && campaignReady
+      ? `${listenerUid}:${campaignId}:${isRealGM ? "gm" : "player"}`
+      : null;
 
   useEffect(() => {
-    if (!listenerUid || !campaignId || !campaignReady) return;
+    if (!activeSessionKey || !listenerUid || !campaignId) {
+      return undefined;
+    }
 
-    const msgCol = collection(db, "campaigns", campaignId, "messages");
-    const msgQuery = isRealGM
-      ? query(msgCol)
-      : query(msgCol, where("visibleTo", "array-contains-any", ["ALL", listenerUid]));
+    let cancelled = false;
+    let unsubscribeLive = null;
 
-    const unsubscribe = onSnapshot(
-      msgQuery,
-      (snapshot) => {
-        const list = snapshot.docs
-          .map((d) => ({
-            id: d.id,
-            ...d.data()
-          }))
-          .filter((m) => !m.isDeleted);
-        list.sort((a, b) => (a.timestampMs || 0) - (b.timestampMs || 0));
-        setRawMessages(list.slice(-100));
-      },
-      (err) => {
-        console.error("Erro ao carregar mensagens:", err);
+    readChatState({ campaignId })
+      .then((counter) => {
+        if (cancelled) return;
+        const initialLastSeq = Number.isInteger(Number(counter?.lastSeq))
+          ? Math.max(0, Number(counter.lastSeq))
+          : 0;
+        const initialPage = getTotalPages(initialLastSeq, CHAT_PAGE_SIZE);
+        const { startSeq } = getPageSeqBounds(initialPage, CHAT_PAGE_SIZE);
+
+        setChatState({
+          sessionKey: activeSessionKey,
+          initialLastSeq,
+          liveMessages: [],
+          selectedPage: null,
+          frozenPageMessages: [],
+          loadingPage: true
+        });
+
+        unsubscribeLive = subscribeLiveChatMessages({
+          campaignId,
+          startSeq,
+          isRealGM,
+          uid: listenerUid,
+          onData: (list) => {
+            if (cancelled) return;
+            setChatState((prev) => {
+              if (prev.sessionKey !== activeSessionKey) return prev;
+              return {
+                ...prev,
+                liveMessages: list,
+                loadingPage: prev.selectedPage === null ? false : prev.loadingPage
+              };
+            });
+          },
+          onError: (err) => {
+            if (cancelled) return;
+            notifyError(err, "Erro ao carregar mensagens do chat.");
+            setChatState((prev) => {
+              if (prev.sessionKey !== activeSessionKey) return prev;
+              return { ...prev, loadingPage: false };
+            });
+          }
+        });
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        notifyError(err, "Erro ao inicializar o histórico do chat.");
+        setChatState({
+          sessionKey: activeSessionKey,
+          initialLastSeq: 0,
+          liveMessages: [],
+          selectedPage: null,
+          frozenPageMessages: [],
+          loadingPage: false
+        });
+      });
+
+    return () => {
+      cancelled = true;
+      unsubscribeLive?.();
+    };
+  }, [activeSessionKey, listenerUid, campaignId, isRealGM]);
+
+  const activeState = useMemo(() => {
+    if (!activeSessionKey) {
+      return EMPTY_CHAT_SESSION;
+    }
+    if (chatState.sessionKey !== activeSessionKey) {
+      return { ...EMPTY_CHAT_SESSION, sessionKey: activeSessionKey, loadingPage: true };
+    }
+    return chatState;
+  }, [activeSessionKey, chatState]);
+
+  const effectiveLastSeq = useMemo(
+    () => getMaxMessageSeq(activeState.liveMessages, activeState.initialLastSeq),
+    [activeState.liveMessages, activeState.initialLastSeq]
+  );
+
+  const totalPages = useMemo(
+    () => getTotalPages(effectiveLastSeq, CHAT_PAGE_SIZE),
+    [effectiveLastSeq]
+  );
+
+  const isLivePage = activeState.selectedPage === null;
+  const currentPage = isLivePage
+    ? totalPages
+    : Math.min(activeState.selectedPage, totalPages);
+
+  // Filtro de UI quando o Mestre liga a Visão Player (segurança real vem das Rules + consulta isRealGM).
+  const visibleLiveMessages = useMemo(() => {
+    if (isGM) return activeState.liveMessages;
+    return activeState.liveMessages.filter((msg) => {
+      const vis = Array.isArray(msg.visibleTo) ? msg.visibleTo : [];
+      return vis.includes("ALL") || (listenerUid && vis.includes(listenerUid));
+    });
+  }, [activeState.liveMessages, isGM, listenerUid]);
+
+  const pageMessages = useMemo(() => {
+    if (isLivePage) {
+      return filterMessagesForPage(visibleLiveMessages, totalPages, CHAT_PAGE_SIZE);
+    }
+    if (isGM) return activeState.frozenPageMessages;
+    return activeState.frozenPageMessages.filter((msg) => {
+      const vis = Array.isArray(msg.visibleTo) ? msg.visibleTo : [];
+      return vis.includes("ALL") || (listenerUid && vis.includes(listenerUid));
+    });
+  }, [isLivePage, visibleLiveMessages, totalPages, isGM, activeState.frozenPageMessages, listenerUid]);
+
+  const goToPage = useCallback(
+    async (requestedPage) => {
+      if (!activeSessionKey || !campaignId || !listenerUid) return;
+      const targetPage = clampPageNumber(requestedPage, totalPages);
+      if (targetPage === null) return;
+
+      if (targetPage >= totalPages) {
+        pageRequestIdRef.current += 1;
+        setChatState((prev) => {
+          if (prev.sessionKey !== activeSessionKey) return prev;
+          return {
+            ...prev,
+            selectedPage: null,
+            frozenPageMessages: [],
+            loadingPage: false
+          };
+        });
+        return;
       }
-    );
 
-    return () => unsubscribe();
-  }, [listenerUid, campaignId, campaignReady, isRealGM]);
+      const requestId = ++pageRequestIdRef.current;
+      setChatState((prev) => {
+        if (prev.sessionKey !== activeSessionKey) return prev;
+        return {
+          ...prev,
+          selectedPage: targetPage,
+          loadingPage: true
+        };
+      });
 
-  const messages = useMemo(() => {
-    if (isGM) return rawMessages;
-    return rawMessages.filter((m) => {
-      const vis = Array.isArray(m.visibleTo) ? m.visibleTo : [];
-      return vis.includes("ALL") || (user && vis.includes(user.uid));
-    });
-  }, [rawMessages, isGM, user]);
+      try {
+        const fetched = await fetchChatPage({
+          campaignId,
+          page: targetPage,
+          pageSize: CHAT_PAGE_SIZE,
+          isRealGM,
+          uid: listenerUid
+        });
+        if (pageRequestIdRef.current !== requestId) return;
+        setChatState((prev) => {
+          if (prev.sessionKey !== activeSessionKey) return prev;
+          return {
+            ...prev,
+            selectedPage: targetPage,
+            frozenPageMessages: fetched,
+            loadingPage: false
+          };
+        });
+      } catch (err) {
+        if (pageRequestIdRef.current !== requestId) return;
+        notifyError(err, "Erro ao carregar página do chat.");
+        setChatState((prev) => {
+          if (prev.sessionKey !== activeSessionKey) return prev;
+          return { ...prev, loadingPage: false };
+        });
+      }
+    },
+    [activeSessionKey, campaignId, listenerUid, totalPages, isRealGM]
+  );
 
-  const sendEmoteMessage = async (params) =>
-    sendEmoteChatMessage({
-      campaignId,
-      campaign,
-      user,
-      ...params
-    });
+  const goToFirstPage = useCallback(() => goToPage(1), [goToPage]);
+  const goToPrevPage = useCallback(
+    () => goToPage(Math.max(1, currentPage - 1)),
+    [goToPage, currentPage]
+  );
+  const goToNextPage = useCallback(
+    () => goToPage(Math.min(totalPages, currentPage + 1)),
+    [goToPage, currentPage, totalPages]
+  );
+  const goToLatestPage = useCallback(() => goToPage(totalPages), [goToPage, totalPages]);
 
-  const sendTextMessage = async (params) =>
-    sendTextChatMessage({
-      campaignId,
-      campaign,
-      user,
-      ...params
-    });
+  const sendEmoteMessage = useCallback(
+    async (params) =>
+      sendEmoteChatMessage({
+        campaignId,
+        campaign,
+        user,
+        member: myMember,
+        membersByUid,
+        ...params
+      }),
+    [campaignId, campaign, user, myMember, membersByUid]
+  );
 
-  const sendSkillPing = async (params) =>
-    sendSkillPingChatMessage({
-      campaignId,
-      campaign,
-      user,
-      ...params
-    });
+  const sendTextMessage = useCallback(
+    async (params) =>
+      sendTextChatMessage({
+        campaignId,
+        campaign,
+        user,
+        member: myMember,
+        membersByUid,
+        ...params
+      }),
+    [campaignId, campaign, user, myMember, membersByUid]
+  );
 
-  const executeRoll = async (params) =>
-    executeChatRollMessage({
-      campaignId,
-      campaign,
-      user,
-      ...params
-    });
+  const sendSkillPing = useCallback(
+    async (params) =>
+      sendSkillPingChatMessage({
+        campaignId,
+        campaign,
+        user,
+        member: myMember,
+        membersByUid,
+        ...params
+      }),
+    [campaignId, campaign, user, myMember, membersByUid]
+  );
 
-  // Fase 3.1 (errata Fase 3 §4.2): escritas delegadas ao rollService (hook só assina e vincula contexto)
-  const updateMessageRollData = async (msgId, partialRollData) => {
-    if (!isGM || !campaignId || !msgId) return;
-    await updateChatMessageRollData({
-      campaignId,
-      message: rawMessages.find((m) => m.id === msgId),
-      partialRollData
-    });
-  };
+  const executeRoll = useCallback(
+    async (params) =>
+      executeChatRollMessage({
+        campaignId,
+        campaign,
+        user,
+        member: myMember,
+        membersByUid,
+        isGM,
+        ...params
+      }),
+    [campaignId, campaign, user, myMember, membersByUid, isGM]
+  );
 
-  const deleteMessage = async (msgId) => {
-    if (!isRealGM || !campaignId || !msgId) return;
-    await softDeleteChatMessage({ campaignId, user, msgId });
-  };
+  const deleteMessage = useCallback(
+    async (msgId) => {
+      if (!isGM || !campaignId || !msgId) return;
+      try {
+        await softDeleteChatMessage({ campaignId, user, msgId });
+      } catch (err) {
+        notifyError(err, "Erro ao excluir mensagem.");
+      }
+    },
+    [isGM, campaignId, user]
+  );
 
   return {
-    messages,
+    messages: visibleLiveMessages,
+    liveMessages: visibleLiveMessages,
+    pageMessages,
+    currentPage,
+    totalPages,
+    isLivePage,
+    loadingPage: activeState.loadingPage,
+    goToPage,
+    goToFirstPage,
+    goToPrevPage,
+    goToNextPage,
+    goToLatestPage,
     sendTextMessage,
     sendEmoteMessage,
     sendSkillPing,
     executeRoll,
-    updateMessageRollData,
     deleteMessage
   };
 }

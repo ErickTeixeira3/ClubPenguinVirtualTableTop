@@ -1,26 +1,43 @@
-import { TRIGGER_TYPES } from "../../engines/combatEngine";
+import { TRIGGER_TYPES } from "../../domain/constants.js";
+import { buildShortcutRollParams } from "../../engines/rolls/shortcutResolver.js";
 import { renderCpFlashIcon } from "../sheets/CpFlashIcons";
-import { inferAbilityRollKind } from "../../services/rollService";
-import MessageAvatar from "./MessageAvatar";
+import MessageHeader from "./MessageHeader";
 
-/**
- * Fase 5: card de habilidade/perícia pingada no chat, extraído de ChatSidebarPanel.jsx (JSX inalterado).
- */
+const TRIGGER_LABELS = {
+  [TRIGGER_TYPES.ACTIVE]: "Ativa",
+  [TRIGGER_TYPES.ON_HIT]: "Ao Acertar",
+  [TRIGGER_TYPES.ON_CRIT]: "Ao Critar",
+  [TRIGGER_TYPES.ON_BEING_HIT]: "Ao Ser Atingido",
+  [TRIGGER_TYPES.ON_SAVE]: "Ao Resistir",
+  [TRIGGER_TYPES.PASSIVE]: "Passiva"
+};
+
 export default function SkillPingCard({
   msg,
   campaignId,
-  allCharacters,
-  activeCharacter,
-  onExecuteRoll
+  allCharacters = [],
+  canEditCharacter,
+  onExecuteRoll,
+  isGM = false,
+  onRequestDelete = null
 }) {
-  const sk = msg.skillData;
-  const isSecret = msg.visibility && msg.visibility !== "public";
-  const trigMeta = TRIGGER_TYPES.find((t) => t.id === (sk.trigger || "active"));
+  const sk = msg?.skillPing || null;
+  if (!sk) return null;
+
+  const isSecret = Boolean(msg.visibility && msg.visibility !== "public");
+  const triggerLabel =
+    TRIGGER_LABELS[sk.trigger || TRIGGER_TYPES.ACTIVE] || sk.trigger;
   const borderColor = sk.elementColor || "#02529c";
+  const sourceCharacter = msg.sender?.characterId
+    ? allCharacters.find((character) => character.id === msg.sender.characterId) || null
+    : null;
+  const canRollAsSource = Boolean(
+    sourceCharacter &&
+      (typeof canEditCharacter !== "function" || canEditCharacter(sourceCharacter))
+  );
 
   return (
     <div
-      key={msg.id}
       style={{
         background: isSecret ? "#0b192c" : "#ffffff",
         color: isSecret ? "#e2f1ff" : "var(--cp-text-dark)",
@@ -31,23 +48,15 @@ export default function SkillPingCard({
         userSelect: "text"
       }}
     >
-      {/* Topo: Emissor & Badge Skill */}
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          fontSize: "11px",
-          fontWeight: 800,
-          color: isSecret ? "var(--epf-cyan-glow)" : "#02529c",
-          marginBottom: "6px"
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-          <MessageAvatar msg={msg} campaignId={campaignId} />
-          <span>{msg.senderName}</span>
-        </div>
-        <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+      <MessageHeader
+        msg={msg}
+        campaignId={campaignId}
+        isSecret={isSecret}
+        marginBottom="6px"
+        isGM={isGM}
+        onRequestDelete={onRequestDelete}
+        secretBadge={<span style={{ color: "#f59e0b" }}>SECRETO</span>}
+        rightSlot={
           <span
             style={{
               fontSize: "9px",
@@ -62,11 +71,9 @@ export default function SkillPingCard({
           >
             Skill
           </span>
-          {isSecret && <span style={{ color: "#f59e0b" }}>SECRETO</span>}
-        </div>
-      </div>
+        }
+      />
 
-      {/* Título & Badges */}
       <div
         style={{
           fontFamily: "var(--font-display)",
@@ -79,7 +86,14 @@ export default function SkillPingCard({
           gap: "6px"
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: "6px", minWidth: 0 }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "6px",
+            minWidth: 0
+          }}
+        >
           {sk.icon && (
             <div
               style={{
@@ -94,12 +108,26 @@ export default function SkillPingCard({
               {renderCpFlashIcon(sk.icon, 20)}
             </div>
           )}
-          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          <span
+            style={{
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap"
+            }}
+          >
             {sk.name}
           </span>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "4px", flexWrap: "wrap", flexShrink: 0 }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "4px",
+            flexWrap: "wrap",
+            flexShrink: 0
+          }}
+        >
           {sk.range?.type && (
             <span
               style={{
@@ -162,13 +190,12 @@ export default function SkillPingCard({
                 borderRadius: "6px"
               }}
             >
-              {trigMeta?.label || sk.trigger}
+              {triggerLabel}
             </span>
           )}
         </div>
       </div>
 
-      {/* Macros / Fórmulas */}
       {(sk.hitFormula || sk.effectFormula || sk.savingThrow?.enabled) && (
         <div
           style={{
@@ -184,29 +211,52 @@ export default function SkillPingCard({
           }}
         >
           {sk.hitFormula && (
-            <div style={{ display: "flex", justifyContent: "space-between", gap: "8px" }}>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                gap: "8px"
+              }}
+            >
               <strong style={{ color: "#013567" }}>Acerto:</strong>
-              <span style={{ fontFamily: "monospace", fontWeight: 700 }}>{sk.hitFormula}</span>
+              <span style={{ fontFamily: "monospace", fontWeight: 700 }}>
+                {sk.hitFormula}
+              </span>
             </div>
           )}
           {sk.effectFormula && (
-            <div style={{ display: "flex", justifyContent: "space-between", gap: "8px" }}>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                gap: "8px"
+              }}
+            >
               <strong style={{ color: "#b71c1c" }}>Dano / Efeito:</strong>
-              <span style={{ fontFamily: "monospace", fontWeight: 700 }}>{sk.effectFormula}</span>
+              <span style={{ fontFamily: "monospace", fontWeight: 700 }}>
+                {sk.effectFormula}
+              </span>
             </div>
           )}
           {sk.savingThrow?.enabled && (
-            <div style={{ display: "flex", justifyContent: "space-between", gap: "8px" }}>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                gap: "8px"
+              }}
+            >
               <strong style={{ color: "#7e22ce" }}>Resistência:</strong>
               <span style={{ fontWeight: 700, color: "#6b21a8" }}>
-                CD {sk.savingThrow.dcFormula || 12} ({sk.savingThrow.attribute || "Resistência"})
+                CD {sk.savingThrow.dcFormula || 12} (
+                {sk.savingThrow.attributeKey || sk.savingThrow.attribute || "Resistência"}
+                )
               </span>
             </div>
           )}
         </div>
       )}
 
-      {/* Descrição */}
       {sk.description && (
         <div
           style={{
@@ -221,32 +271,23 @@ export default function SkillPingCard({
         </div>
       )}
 
-      {/* Botão Rolar */}
       {(sk.hitFormula || sk.effectFormula) && (
         <button
           type="button"
+          disabled={!canRollAsSource}
           onClick={() => {
-            const char = allCharacters.find((c) => c.id === msg.characterId) || activeCharacter;
+            if (!canRollAsSource) return;
+            const rollParams = buildShortcutRollParams(
+              {
+                ...sk,
+                color: sk.elementColor,
+                rollKind: sk.rollKind || null
+              },
+              sourceCharacter
+            );
             onExecuteRoll?.({
-              title: sk.name,
-              categoryColor: sk.elementColor || "#02529c",
-              description: sk.description || "",
-              character: char,
-              primaryFormula: sk.hitFormula || "",
-              primaryLabel: sk.hitFormula ? "Acerto" : "Efeito",
-              // Fase 3.1 (V-11): perícia => CHECK; só efeito => conforme effectType (cura => HEAL)
-              rollKind: inferAbilityRollKind({
-                hitFormula: sk.hitFormula,
-                effectFormula: sk.effectFormula,
-                effectType: sk.effectType || (sk.effectFormula ? "damage" : null),
-                isSkill: Boolean(sk.attribute)
-              }),
-              secondaryFormula: sk.effectFormula || "",
-              secondaryLabel: "Dano / Efeito",
-              cost: sk.cost,
-              effectType: sk.effectType || (sk.effectFormula ? "damage" : null),
-              savingThrow: sk.savingThrow || null,
-              icon: sk.icon || sk.name,
+              ...rollParams,
+              trigger: sk.trigger || "active",
               visibility: msg.visibility || "public"
             });
           }}
@@ -259,7 +300,8 @@ export default function SkillPingCard({
             color: "#001b3a",
             fontWeight: 900,
             fontSize: "11px",
-            cursor: "pointer",
+            cursor: canRollAsSource ? "pointer" : "not-allowed",
+            opacity: canRollAsSource ? 1 : 0.55,
             display: "flex",
             alignItems: "center",
             justifyContent: "center",

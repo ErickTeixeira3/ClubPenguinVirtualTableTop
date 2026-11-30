@@ -1,17 +1,9 @@
 import { useMediaUrl } from "../../hooks/useMediaUrl";
 
-/**
- * Fase 5: avatar do remetente no chat, extraído de ChatSidebarPanel.jsx (conteúdo inalterado).
- */
 export default function MessageAvatar({ msg, campaignId }) {
-  // Fase 3.1 (V-08): mensagens de jogador referenciam a foto por senderAvatarMediaId (sem Base64)
-  const isCharacterMessage = Boolean(msg.characterId || msg.characterMediaId);
-  const { url } = useMediaUrl(
-    isCharacterMessage ? msg.characterMediaId : msg.senderAvatarMediaId || null,
-    msg.senderPhotoURL || null,
-    campaignId
-  );
-  const resolvedUrl = msg.senderPhotoURL || url || null;
+  const image = msg?.sender?.image || {};
+  const { url } = useMediaUrl(image.mediaId || null, image.url || null, campaignId);
+  const resolvedUrl = image.url || url || null;
 
   if (resolvedUrl) {
     return (
@@ -28,7 +20,10 @@ export default function MessageAvatar({ msg, campaignId }) {
     );
   }
 
-  const initial = (msg.senderName || "P").trim().slice(0, 1).toUpperCase();
+  const initial = (msg?.sender?.displayName || "P")
+    .trim()
+    .slice(0, 1)
+    .toUpperCase();
   return (
     <div
       style={{

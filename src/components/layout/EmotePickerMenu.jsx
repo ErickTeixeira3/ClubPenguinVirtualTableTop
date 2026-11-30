@@ -1,21 +1,30 @@
 import { useEffect, useRef } from "react";
 import { CP_FLASH_ICONS } from "../sheets/CpFlashIcons";
+import DockPopupArrow from "./DockPopupArrow";
 
-export default function EmotePickerMenu({ onSelectEmote, onClose }) {
+export default function EmotePickerMenu({
+  onSelectEmote,
+  onClose,
+  anchorRef = null
+}) {
   const containerRef = useRef(null);
 
-  // Fecha ao clicar fora do componente
+  // FUN-13: ignora cliques no botão âncora da dock para não fechar e reabrir no click seguinte.
   useEffect(() => {
     const handlePointerDownOutside = (e) => {
-      if (containerRef.current && !containerRef.current.contains(e.target)) {
-        onClose();
+      if (containerRef.current && containerRef.current.contains(e.target)) {
+        return;
       }
+      if (anchorRef?.current && anchorRef.current.contains(e.target)) {
+        return;
+      }
+      onClose();
     };
     document.addEventListener("mousedown", handlePointerDownOutside);
     return () => {
       document.removeEventListener("mousedown", handlePointerDownOutside);
     };
-  }, [onClose]);
+  }, [onClose, anchorRef]);
 
   return (
     <div
@@ -50,20 +59,7 @@ export default function EmotePickerMenu({ onSelectEmote, onClose }) {
         </div>
       </div>
 
-      {/* Seta indicadora apontando para o botão da dock */}
-      <div className="cp-hotbar-arrow">
-        <svg width="18" height="10" viewBox="0 0 18 10" style={{ display: "block" }}>
-          <polygon points="1,-2 17,-2 9,10" fill="#ffffff" />
-          <polyline
-            points="1,0 9,10 17,0"
-            fill="none"
-            stroke="#001b3a"
-            strokeWidth="3"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-      </div>
+      <DockPopupArrow />
     </div>
   );
 }

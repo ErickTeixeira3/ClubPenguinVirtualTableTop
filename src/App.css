@@ -1262,7 +1262,7 @@
    ========================================================================== */
 .cp-snowball-aiming,
 .cp-snowball-aiming * {
-  /* Fase 4: URL resolvida com BASE_URL em runtime (VTTLayout -> --cp-snowball-cursor) */
+  /* URL resolvida com BASE_URL em runtime (AppShell -> --cp-snowball-cursor) */
   cursor: var(--cp-snowball-cursor) !important;
 }
 

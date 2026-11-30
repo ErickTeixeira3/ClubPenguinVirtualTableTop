@@ -5,19 +5,13 @@
   --cp-blue-dark: #013567;
   --cp-blue-border: #001b3a;
   --cp-ice-bg: #e6f4ff;
-  --cp-ice-surface: #cde8ff;
   --cp-snow-white: #ffffff;
-  --cp-cream-panel: #fffdf5;
   --cp-text-dark: #06213e;
   --cp-text-muted: #3b5b7c;
 
   /* 2. Destaques, Moedas, Selos e Botões de Ação */
   --cp-yellow-gold: #ffcc00;
-  --cp-yellow-dark: #d99b00;
   --cp-yellow-border: #6b4400;
-  --cp-orange-alert: #ff6b2b;
-  --cp-orange-dark: #c94107;
-  --cp-green-action: #38c172;
   --cp-green-dark: #1f8a4c;
 
   /* 3. Estética Tática EPF (Mestre, Visão de Teia, Rolagens Ocultas, Fog) */
@@ -26,31 +20,22 @@
   --epf-screen-bg: #07131e;
   --epf-cyan-glow: #00f0ff;
   --epf-green-radar: #00ff66;
-  --epf-amber-warn: #ffb300;
   --epf-red-classified: #ff2a55;
 
-  /* 4. Elementos Card-Jitsu (Categorias de Habilidades e Tipos de Nota na Teia) */
-  --cj-fire: #e53935;
-  --cj-water: #1e88e5;
-  --cj-snow: #00bcd4;
-  --cj-gold: #fdd835;
-  --cj-shadow: #6a1b9a;
-
-  /* 5. Sombras e Brilhos Assinatura (Glossy Cartoon Bevel) */
+  /* 4. Sombras e Brilhos Assinatura (Glossy Cartoon Bevel) */
   --cp-bevel-highlight: inset 0 2px 0 rgba(255, 255, 255, 0.45);
   --cp-card-shadow: 0 6px 0 #001b3a, 0 12px 24px rgba(0, 0, 0, 0.4);
   --cp-btn-shadow: inset 0 2px 1px rgba(255, 255, 255, 0.55), 0 3px 0 #001b3a;
-  --epf-neon-shadow: 0 0 12px rgba(0, 240, 255, 0.35);
 
-  /* 6. Tipografia */
+  /* 5. Tipografia */
   --font-display: 'Burbank Big Condensed', 'Fredoka', system-ui, sans-serif;
   --font-body: 'Nunito', system-ui, -apple-system, sans-serif;
   --font-epf: 'Share Tech Mono', ui-monospace, Consolas, monospace;
 
-  /* 7. Escala Oficial de Camadas (DIRETRIZES §7.2) — Fase 4
+  /* 6. Escala Oficial de Camadas (DIRETRIZES §8.2)
      Camadas GLOBAIS (shell, HUD, popovers, modais e portais). Valores locais dentro de um mesmo
      contexto de empilhamento (ex.: superfície transformada do tabuleiro) continuam numéricos.
-     Em JSX, use as referências de src/constants/zLayers.js. */
+     Em JSX, use as referências de src/components/ui/zLayers.js. */
   --z-board-canvas: 1;          /* Mapa, Grid, Desenhos, Tokens e Fog of War */
   --z-workspace-journal: 12;    /* Workspace do Diário quando aberto sobre o canvas */
   --z-board-ui: 20;             /* Toolbar lateral do mapa, controles de mídia e régua */
@@ -62,8 +47,8 @@
   --z-modal-note-editor: 5000;  /* Editor de Card do Diário e submodal de vínculo */
   --z-portal-tooltip: 9000;     /* Popovers em Portal (LinkedCardSpan, Menu de Contexto) */
 
-  /* 8. Cursores (Fase 4): a mira da bola de neve recebe a URL resolvida com BASE_URL em runtime
-     (VTTLayout define --cp-snowball-cursor no .vtt-shell); fallback para a mira padrão. */
+  /* 7. Cursores: a mira da bola de neve recebe a URL resolvida com BASE_URL em runtime
+     (AppShell define --cp-snowball-cursor no .vtt-shell); fallback para a mira padrão. */
   --cp-snowball-cursor: crosshair;
 }
 
