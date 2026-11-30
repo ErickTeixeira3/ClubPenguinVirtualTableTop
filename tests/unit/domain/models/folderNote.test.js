@@ -13,7 +13,6 @@ import {
   toNoteDoc,
   validateNote
 } from "../../../../src/domain/models/note.js";
-import { parseContentToSections } from "../../../../scripts/migrations/M006-notes-v2.mjs";
 
 describe("domain/models/folder", () => {
   it("normalizes character & journal folders, strips v1 keys, and validates §6.3.1/§6.3.3", () => {
@@ -236,16 +235,7 @@ describe("domain/models/folder", () => {
 });
 
 describe("domain/models/note", () => {
-  it("parses legacy markdown in M006 helper and round-trips v2 note docs cleanly", () => {
-    expect(parseContentToSections("")).toEqual({});
-    expect(
-      parseContentToSections("Intro\n## História\nTexto 1\n## Segredos\nTexto 2")
-    ).toEqual({
-      sec_1: { id: "sec_1", title: "Notas", content: "Intro", order: 0 },
-      sec_2: { id: "sec_2", title: "História", content: "Texto 1", order: 1 },
-      sec_3: { id: "sec_3", title: "Segredos", content: "Texto 2", order: 2 }
-    });
-
+  it("round-trips v2 note docs cleanly", () => {
     const note = fromNoteDoc(
       {
         campaignId: "camp_1",
@@ -346,10 +336,6 @@ describe("domain/models/note", () => {
       expect(legacyCheck.ok).toBe(false);
       expect(legacyCheck.errors.some((e) => e.details?.field === legacyKey)).toBe(true);
     }
-
-    expect(
-      parseContentToSections("## \t\nSem título\n## Segunda\nTexto").sec_1.title
-    ).toBe("Seção");
 
     const arrSectionsNote = fromNoteDoc(
       {

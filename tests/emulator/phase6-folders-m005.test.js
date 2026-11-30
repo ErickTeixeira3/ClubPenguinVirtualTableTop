@@ -1,6 +1,5 @@
-// Testes no emulador real: Regras (/folders, /characters.folderId), concorrência/lotes e migração M005-folders.
+// Testes no emulador real: Regras (/folders, /characters.folderId) e concorrência/lotes em folderService.
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import {
   assertFails,
@@ -14,23 +13,7 @@ import {
   updateDoc
 } from "firebase/firestore";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { connectAdmin, resolveTarget } from "../../scripts/lib/target.mjs";
-import {
-  decodeValue,
-  readAllFirestoreDocuments,
-  readSnapshot
-} from "../../scripts/lib/snapshot.mjs";
-import { evaluateAuditData } from "../../scripts/migrations/audit-v2.mjs";
-import { AUDIT_VALIDATORS } from "../../scripts/migrations/lib/auditValidators.mjs";
-import { runMigrations } from "../../scripts/migrations/lib/runner.mjs";
-import M001Identity from "../../scripts/migrations/M001-identity.mjs";
-import M002Audience from "../../scripts/migrations/M002-audience.mjs";
-import M003Media from "../../scripts/migrations/M003-media.mjs";
-import M004CharactersV2 from "../../scripts/migrations/M004-characters-v2.mjs";
-import M005Folders from "../../scripts/migrations/M005-folders.mjs";
-import M006NotesV2 from "../../scripts/migrations/M006-notes-v2.mjs";
 import { normalizeCharacter, toCharacterDoc } from "../../src/domain/models/character.js";
-import { FOLDER_DOMAINS } from "../../src/domain/constants.js";
 
 vi.mock("../../src/infra/firebase.js", () => ({
   db: {},
@@ -42,18 +25,10 @@ const folderService = await import("../../src/services/folderService.js");
 const runtimeConfigService = await import("../../src/services/runtimeConfigService.js");
 
 const repoRoot = path.resolve(import.meta.dirname, "..", "..");
-const SNAPSHOT_DIR = path.resolve(
-  repoRoot,
-  "local-data",
-  "snapshots",
-  "2026-11-17T12-55-15-040Z-production"
-);
 const PROJECT_ID = "demo-cpvtt-test";
 const CAMPAIGN = "camp_p6";
 
 let env;
-let connection;
-const logDir = fs.mkdtempSync(path.join(os.tmpdir(), "cpvtt-p6-"));
 
 const seed = (fn) => env.withSecurityRulesDisabled((ctx) => fn(ctx));
 const fsAs = (uid) => env.authenticatedContext(uid, { email_verified: true }).firestore();
@@ -85,15 +60,10 @@ beforeAll(async () => {
       rules: fs.readFileSync(path.join(repoRoot, "firestore.rules"), "utf8")
     }
   });
-  connection = connectAdmin(
-    resolveTarget({ target: "emulator", config: "firebase.test.json", project: PROJECT_ID })
-  );
 });
 
 afterAll(async () => {
-  await connection?.app.delete();
   await env?.cleanup();
-  fs.rmSync(logDir, { recursive: true, force: true });
 });
 
 beforeEach(async () => {
@@ -351,241 +321,5 @@ describe("Codex — reproduções reais no emulador via folderService", () => {
     expect(midAfter.data().isDeleted).toBe(true);
     expect(leafAfter.data().isDeleted).toBe(false);
     expect(leafAfter.data().parentId).toBe("f_gm_root");
-  });
-});
-
-describe("M005-folders e audit-v2 em fixture complexa v1 e snapshot real", () => {
-  it("migra fixture v1 complexa (legados, paths '/', ciclos, refs cruzadas) com 0 violações e idempotência", async () => {
-    const colls = await connection.firestore.listCollections();
-    for (const col of colls) await connection.firestore.recursiveDelete(col);
-
-    await connection.firestore.doc("campaigns/c_m5").set({
-      name: "Mesa M005",
-      gmId: "gm1"
-    });
-
-    // Pasta legada dentro de characters/
-    await connection.firestore.doc("campaigns/c_m5/characters/fld_char_p1").set({
-      id: "fld_char_p1",
-      name: "Aliados/Norte",
-      isFolder: true,
-      ownerId: "p1",
-      visibleTo: ["ALL"],
-      editableBy: ["p1"],
-      isDeleted: false
-    });
-
-    const mkValidChar = (id, ownerId, folderId) => ({
-      ...toCharacterDoc(
-        normalizeCharacter(
-          {
-            id,
-            campaignId: "c_m5",
-            type: ownerId === "gm1" ? "npc" : "pc",
-            ownerId,
-            visibleTo: ownerId === "gm1" ? ["gm1"] : ["ALL", ownerId],
-            editableBy: [ownerId],
-            name: `Char ${id}`,
-            folderId
-          },
-          { campaignId: "c_m5", gmId: "gm1" }
-        )
-      ),
-      folderId
-    });
-
-    await connection.firestore.doc("campaigns/c_m5/characters/ch_ok").set(
-      mkValidChar("ch_ok", "p1", "fld_char_p1")
-    );
-    await connection.firestore.doc("campaigns/c_m5/characters/ch_cross").set(
-      mkValidChar("ch_cross", "p2", "fld_char_p1")
-    );
-    await connection.firestore.doc("campaigns/c_m5/characters/ch_dangling").set(
-      mkValidChar("ch_dangling", "p1", "fld_inexistente")
-    );
-
-    // Pastas com ciclo em folders/
-    await connection.firestore.doc("campaigns/c_m5/folders/f_cyc_a").set({
-      id: "f_cyc_a",
-      campaignId: "c_m5",
-      folderType: "character",
-      isFolder: true,
-      name: "Ciclo A",
-      title: "Ciclo A",
-      parentId: "f_cyc_b",
-      ownerId: "gm1",
-      visibleTo: ["ALL"],
-      editableBy: ["gm1"],
-      isDeleted: false
-    });
-    await connection.firestore.doc("campaigns/c_m5/folders/f_cyc_b").set({
-      id: "f_cyc_b",
-      campaignId: "c_m5",
-      folderType: "character",
-      name: "Ciclo B",
-      parentId: "f_cyc_a",
-      ownerId: "gm1",
-      visibleTo: ["ALL"],
-      editableBy: ["gm1"],
-      isDeleted: false
-    });
-
-    // Pasta legada dentro de notes/ com caminho "Ato 1/Taverna"
-    await connection.firestore.doc("campaigns/c_m5/notes/fld_note_party").set({
-      id: "fld_note_party",
-      campaignId: "c_m5",
-      isFolder: true,
-      scope: "party",
-      noteType: "lore",
-      name: "Ato 1/Taverna",
-      title: "Ato 1/Taverna",
-      ownerId: "gm1",
-      visibleTo: ["ALL"],
-      editableBy: ["ALL", "gm1"],
-      isDeleted: false
-    });
-
-    // Notas em escopos diferentes com nomes de caminho parecidos (não devem colidir)
-    await connection.firestore.doc("campaigns/c_m5/notes/n_party").set({
-      id: "n_party",
-      campaignId: "c_m5",
-      scope: "party",
-      noteType: "lore",
-      folder: "Ato 1/Taverna",
-      title: "Taverneiro",
-      content: "História preservada",
-      ownerId: "gm1",
-      visibleTo: ["ALL"],
-      editableBy: ["ALL", "gm1"],
-      isDeleted: false
-    });
-    await connection.firestore.doc("campaigns/c_m5/notes/n_player").set({
-      id: "n_player",
-      campaignId: "c_m5",
-      scope: "player",
-      noteType: "lore",
-      folder: "Ato 1/Taverna/Sala Secreta",
-      title: "Segredo P1",
-      content: "Diário preservado",
-      ownerId: "p1",
-      visibleTo: ["p1"],
-      editableBy: ["p1"],
-      isDeleted: false
-    });
-
-    const [sim] = await runMigrations({
-      migrations: [M005Folders],
-      connection,
-      target: { kind: "emulator", projectId: PROJECT_ID },
-      logDir,
-      log: () => {}
-    });
-    expect(sim.applied).toBe(false);
-    expect(sim.summary.legacyCharacterFoldersMigrated).toBe(1);
-    expect(sim.summary.legacyNoteFoldersMigrated).toBe(1);
-    expect(sim.summary.folderCyclesBroken).toBeGreaterThanOrEqual(1);
-    expect(sim.summary.characterFolderIdsReset).toBe(2);
-
-    const [applied] = await runMigrations({
-      migrations: [M005Folders],
-      connection,
-      target: { kind: "emulator", projectId: PROJECT_ID },
-      apply: true,
-      logDir,
-      log: () => {}
-    });
-    expect(applied.applied).toBe(true);
-
-    // Legados dentro de characters/ e notes/ foram removidos
-    expect((await connection.firestore.doc("campaigns/c_m5/characters/fld_char_p1").get()).exists).toBe(false);
-    expect((await connection.firestore.doc("campaigns/c_m5/notes/fld_note_party").get()).exists).toBe(false);
-
-    // Personagens válidos vs resetados
-    expect((await connection.firestore.doc("campaigns/c_m5/characters/ch_ok").get()).data().folderId).toBe("fld_char_p1");
-    expect((await connection.firestore.doc("campaigns/c_m5/characters/ch_cross").get()).data().folderId).toBeNull();
-    expect((await connection.firestore.doc("campaigns/c_m5/characters/ch_dangling").get()).data().folderId).toBeNull();
-
-    // Pastas migradas & hierarquia do diário por escopo separado
-    const migratedCharFolder = (await connection.firestore.doc("campaigns/c_m5/folders/fld_char_p1").get()).data();
-    expect(migratedCharFolder.domain).toBe(FOLDER_DOMAINS.CHARACTER);
-    expect(migratedCharFolder.name).toBe("Aliados - Norte");
-    expect(migratedCharFolder).not.toHaveProperty("scope");
-    expect(migratedCharFolder).not.toHaveProperty("isFolder");
-
-    const partyLeafFolder = (await connection.firestore.doc("campaigns/c_m5/folders/fld_note_party").get()).data();
-    expect(partyLeafFolder.domain).toBe(FOLDER_DOMAINS.JOURNAL);
-    expect(partyLeafFolder.name).toBe("Taverna");
-    expect(partyLeafFolder.parentId).toMatch(/^folder_/);
-
-    const nParty = (await connection.firestore.doc("campaigns/c_m5/notes/n_party").get()).data();
-    const nPlayer = (await connection.firestore.doc("campaigns/c_m5/notes/n_player").get()).data();
-    expect(nParty.folderId).toBe("fld_note_party");
-    expect(nPlayer.folderId).toMatch(/^folder_/);
-    expect(nPlayer.folderId).not.toBe(nParty.folderId);
-    expect(nParty).not.toHaveProperty("folder");
-    expect(nPlayer).not.toHaveProperty("folder");
-    expect(nParty.content).toBe("História preservada");
-
-    // Auditoria global v2 (pré-M006): 0 violações nos validadores até a Fase 6
-    const documents = await readAllFirestoreDocuments(connection.firestore);
-    const audit = evaluateAuditData(
-      { source: "emulator", documents },
-      AUDIT_VALIDATORS.filter((v) => v.id !== "note-v2" && v.id !== "scene-v2")
-    );
-    expect(audit.report.samples).toEqual([]);
-    expect(audit.report.violations).toBe(0);
-
-    // Segunda execução idempotente
-    const [second] = await runMigrations({
-      migrations: [M005Folders],
-      connection,
-      target: { kind: "emulator", projectId: PROJECT_ID },
-      apply: true,
-      logDir,
-      log: () => {}
-    });
-    expect(second.planned).toBe(0);
-  });
-
-  it("executa M001 → M005 no snapshot real de produção com 0 violações em audit-v2 e idempotência", async () => {
-    if (!fs.existsSync(SNAPSHOT_DIR)) return;
-    const colls = await connection.firestore.listCollections();
-    for (const col of colls) await connection.firestore.recursiveDelete(col);
-
-    const snap = readSnapshot(SNAPSHOT_DIR);
-    for (const [docPath, raw] of Object.entries(snap.documents)) {
-      await connection.firestore.doc(docPath).set(decodeValue(raw, connection.firestore));
-    }
-
-    const firstRun = await runMigrations({
-      migrations: [M001Identity, M002Audience, M003Media, M004CharactersV2, M005Folders, M006NotesV2],
-      connection,
-      target: { kind: "emulator", projectId: PROJECT_ID },
-      apply: true,
-      logDir,
-      log: () => {}
-    });
-
-    const m005Result = firstRun.find((r) => r.id === "M005-folders");
-    expect(m005Result.summary.legacyCharacterFoldersMigrated).toBeGreaterThanOrEqual(2);
-    expect(m005Result.summary.legacyNoteFoldersMigrated).toBeGreaterThanOrEqual(1);
-    expect(m005Result.summary.notesUpdated).toBeGreaterThanOrEqual(6);
-
-    const documents = await readAllFirestoreDocuments(connection.firestore);
-    const audit = evaluateAuditData(
-      { source: "emulator-snapshot", documents },
-      AUDIT_VALIDATORS.filter((v) => v.id !== "scene-v2")
-    );
-    expect(audit.report.violations).toBe(0);
-
-    const [secondM005] = await runMigrations({
-      migrations: [M005Folders],
-      connection,
-      target: { kind: "emulator", projectId: PROJECT_ID },
-      apply: true,
-      logDir,
-      log: () => {}
-    });
-    expect(secondM005.planned).toBe(0);
   });
 });

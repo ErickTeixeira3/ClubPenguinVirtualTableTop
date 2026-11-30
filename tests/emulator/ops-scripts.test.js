@@ -7,9 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readSnapshot, writeSnapshot } from "../../scripts/lib/snapshot.mjs";
-import { connectAdmin, resolveTarget } from "../../scripts/lib/target.mjs";
-import { evaluateAuditData } from "../../scripts/migrations/audit-v2.mjs";
-import { runMigrations } from "../../scripts/migrations/lib/runner.mjs";
+import { resolveTarget } from "../../scripts/lib/target.mjs";
 
 const repoRoot = path.resolve(import.meta.dirname, "..", "..");
 const TEST_EMULATOR = ["--config", "firebase.test.json", "--project", "demo-cpvtt-test"];
@@ -83,7 +81,7 @@ describe("travas de alvo", () => {
   });
 
   it("produção exige --confirm-production", () => {
-    const res = runScript("scripts/migrations/run.mjs", ["--target", "production"]);
+    const res = runScript("scripts/ops/export-production.mjs", ["--target", "production"]);
     expect(res.code).not.toBe(0);
     expect(res.err).toContain("--confirm-production");
   });
@@ -131,74 +129,5 @@ describe("snapshot → seed → export", () => {
     });
     expect(res.status).toBe(200);
     expect((await res.json()).localId).toBe("p1");
-  });
-
-  it("a auditoria sem validadores é inconclusiva (código 2), e com validadores v2 detecta o v1 na fixture", () => {
-    const emptyCheck = evaluateAuditData(readSnapshot(path.join(tmpRoot, "fixture")), []);
-    expect(emptyCheck.exitCode).toBe(2);
-    expect(emptyCheck.report).toMatchObject({ documents: 4, validators: 0, violations: 0 });
-
-    const res = runScript("scripts/migrations/audit-v2.mjs", ["--snapshot", path.join(tmpRoot, "fixture")]);
-    expect(res.code).toBe(1);
-    const parsed = JSON.parse(res.out);
-    expect(parsed.validators).toBeGreaterThanOrEqual(2);
-    expect(parsed.violations).toBeGreaterThan(0);
-  });
-});
-
-describe("executor de migrações", () => {
-  const target = resolveTarget({ target: "emulator", config: "firebase.test.json", project: "demo-cpvtt-test" });
-  const logDir = path.join(tmpRoot, "migration-logs");
-  let connection;
-
-  beforeAll(async () => {
-    connection = connectAdmin(target);
-    await connection.firestore.doc("campaigns/c1").set({ name: "Teste" });
-    await connection.database.ref("vtt_realtime/c1").set({ meta: { gmId: "gm1" } });
-  });
-
-  afterAll(async () => {
-    await connection?.app.delete();
-  });
-
-  const sampleMigration = {
-    id: "MTEST-sample",
-    async plan({ firestore }) {
-      const campaign = (await firestore.doc("campaigns/c1").get()).data();
-      if (campaign.schemaVersion === 2) return { operations: [], summary: { campaigns: 0 } };
-      return {
-        operations: [
-          { kind: "fs.update", path: "campaigns/c1", data: { schemaVersion: 2 } },
-          { kind: "rtdb.update", path: "vtt_realtime/c1", data: { "meta/a": 1, "meta/b": 2 } }
-        ],
-        summary: { campaigns: 1 }
-      };
-    }
-  };
-
-  it("simulação não grava nada", async () => {
-    const [result] = await runMigrations({ migrations: [sampleMigration], connection, target, logDir, log: () => {} });
-    expect(result).toMatchObject({ planned: 2, writes: 3, applied: false });
-    expect((await connection.firestore.doc("campaigns/c1").get()).data().schemaVersion).toBeUndefined();
-  });
-
-  it("aborta antes de gravar quando passaria do limite diário", async () => {
-    await expect(
-      runMigrations({ migrations: [sampleMigration], connection, target, logDir, apply: true, dailyWriteLimit: 2, log: () => {} })
-    ).rejects.toThrow(/limite diário/);
-    expect((await connection.firestore.doc("campaigns/c1").get()).data().schemaVersion).toBeUndefined();
-  });
-
-  it("aplica, registra as escritas do dia e é idempotente", async () => {
-    const [first] = await runMigrations({ migrations: [sampleMigration], connection, target, logDir, apply: true, log: () => {} });
-    expect(first).toMatchObject({ applied: true, writes: 3 });
-    expect((await connection.firestore.doc("campaigns/c1").get()).data().schemaVersion).toBe(2);
-    expect((await connection.database.ref("vtt_realtime/c1/meta").once("value")).val()).toEqual({ gmId: "gm1", a: 1, b: 2 });
-
-    const ledger = JSON.parse(fs.readFileSync(path.join(logDir, "write-ledger.json"), "utf8"));
-    expect(Object.values(ledger)).toEqual([3]);
-
-    const [second] = await runMigrations({ migrations: [sampleMigration], connection, target, logDir, apply: true, log: () => {} });
-    expect(second).toMatchObject({ planned: 0, applied: false });
   });
 });

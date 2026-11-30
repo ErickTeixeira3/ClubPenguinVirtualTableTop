@@ -21,8 +21,6 @@
     "test:coverage": "vitest run --coverage",
     "test:rules": "firebase emulators:exec --config firebase.test.json --project demo-cpvtt-test --only auth,firestore,database \"vitest run --config vitest.rules.config.js\"",
     "check": "npm run lint && npm run lint:layers && npm run check:indexes && npm run test && npm run test:rules && npm run build",
-    "migrate": "node scripts/migrations/run.mjs",
-    "audit:schema": "node scripts/migrations/audit-v2.mjs",
     "login": "firebase login",
     "logout": "firebase logout",
     "deploy": "firebase deploy"

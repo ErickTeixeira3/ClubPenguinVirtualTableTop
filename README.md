@@ -2,7 +2,7 @@
 
 Mesa virtual (VTT) em **React 19 + Vite 8** sobre **Firebase (plano Spark)**: Cloud Firestore para dados persistentes (Schema v2), Realtime Database para estado tático de alta frequência do tabuleiro e Firebase Auth.
 
-> **Documentação normativa:** consulte [DIRETRIZES_ARQUITETURA.md](DIRETRIZES_ARQUITETURA.md) antes de qualquer correção ou nova funcionalidade (arquitetura em camadas, schema v2, Security Rules, Design System e protocolo obrigatório de evolução estrutural). O histórico completo da refatoração está em [REGISTRO_REFATORACAO.md](REGISTRO_REFATORACAO.md).
+> **Documentação normativa:** consulte [DIRETRIZES_ARQUITETURA.md](DIRETRIZES_ARQUITETURA.md) antes de qualquer correção ou nova funcionalidade (arquitetura em camadas, schema v2, Security Rules, Design System e protocolo obrigatório de evolução estrutural).
 
 ---
 
@@ -65,13 +65,13 @@ Apenas `dev:prod` define `VITE_ALLOW_PRODUCTION=true` e lê `.env` (não version
 - `tests/characterization/` — testes de caracterização de comportamentos preservados (incluindo Modo de Turno U1).
 - `tests/regression/` — regressões críticas de UI, visibilidade, combate e cenas.
 - `tests/rules/` — testes adversariais de `firestore.rules` e `database.rules.json` (blocos B1–B7).
-- `tests/emulator/` — testes de transações concorrentes, scripts operacionais, migrações `M001 → M011` e ensaio de restauração.
+- `tests/emulator/` — testes de transações concorrentes, scripts operacionais, backup e restauração.
 - `tests/tooling/` — ambiente de desenvolvimento, camadas e contratos estáticos.
 - `tests/support/` — auxiliares de teste (`fakeFirebase`, `sourcePin`).
 
 ---
 
-## Scripts Operacionais, Migrações e Auditoria
+## Scripts Operacionais
 
 Todos os scripts que acessam o banco exigem `--target emulator` ou `--target production` (sem alvo padrão) e operam em `--dry-run` por padrão (`--apply` explícito para gravar).
 
@@ -84,18 +84,16 @@ Todos os scripts que acessam o banco exigem `--target emulator` ou `--target pro
 | `npm run export:prod -- --target production --confirm-production` | Snapshot somente leitura (Firestore, RTDB e Auth) em `local-data/snapshots/`. |
 | `npm run backup:prod -- --target production --confirm-production --label <rotulo>` | Backup completo com verificação automática de integridade (`manifest.counts`) em `local-data/backups/<rotulo>/`. |
 | `npm run restore:prod -- --target <alvo> --backup <pasta> [--apply]` | Restaura Firestore, RTDB e flags Auth exatamente ao estado do backup (suporta `--skip-rtdb` e `--firestore-only`). |
-| `npm run migrate -- --target <alvo> [--apply] [--only <id>]` | Executa as migrações versionadas `M001 → M011` (`scripts/migrations/registry.mjs`). Simula encadeadamente em memória no modo `--dry-run`. |
-| `npm run audit:schema -- --target <alvo>` (ou `--snapshot <pasta>`) | Valida todo o banco contra os 9 validadores do Schema v2 (`0` = limpo, `1` = violações, `2` = inconclusivo). |
 | `node scripts/ops/set-runtime-config.mjs --target <alvo> --min-client-version <semver> --schema-version 2 [--apply]` | Atualiza `appConfig/runtime` para controle de versão mínima de cliente. |
 | `node scripts/ops/set-platform-admin.mjs --target <alvo> --uid <uid> [--remove] [--apply]` | Concede (ou revoga com `--remove`) papel de administrador da plataforma (`platformAdmins/{uid}` no Firestore + espelho no RTDB). |
 
 ---
 
-## Roteiro de Deploy, Cutover e Rollback
+## Roteiro de Deploy, Backup e Rollback
 
 > **Atenção:** todo comando da Firebase CLI contra produção exige `--account <conta>` e autorização explícita do usuário. Nunca registre e-mails de conta nem caminhos de chaves em arquivos versionados.
 
-### Deploy rotineiro (sem migração de schema)
+### Deploy rotineiro
 
 1. Garantir `npm run check` verde (`0` erros e `0` avisos).
 2. Se houver novos índices em `firestore.indexes.json`, publicar os índices primeiro e aguardar estado `READY`:
@@ -113,30 +111,16 @@ Todos os scripts que acessam o banco exigem `--target emulator` ou `--target pro
    ```
 5. Se a mudança exigir atualização obrigatória dos clientes abertos, elevar `CLIENT_VERSION` em `src/domain/constants.js` e atualizar `appConfig/runtime` com `node scripts/ops/set-runtime-config.mjs --target production --confirm-production --min-client-version <semver> --apply`.
 
-### Cutover com migração de schema e janela de manutenção
+### Backup e Rollback
 
-1. **Janela de manutenção:** confirmar ausência de usuários online em `vtt_realtime/<campaignId>/presence`.
-2. **Backup verificado:**
+1. Gerar backup verificado antes de mudanças críticas:
    ```bash
-   npm run backup:prod -- --target production --confirm-production --label pre-cutover-YYYY-MM-DD
-   npx firebase database:get / --account <conta> > local-data/backups/pre-cutover-YYYY-MM-DD/database-cli.json
+   npm run backup:prod -- --target production --confirm-production --label pre-deploy-YYYY-MM-DD
    ```
-3. **Ativar regras de manutenção** (negam leituras e escritas de clientes):
-   ```bash
-   npx firebase deploy --config firebase.maintenance.json --only firestore:rules,database --account <conta>
-   ```
-4. **Publicar índices** (`firestore:indexes`) e aguardar status `READY`.
-5. **Migrar e auditar:** rodar `npm run migrate` em `--dry-run`, revisar o relatório com o usuário, executar com `--apply`, confirmar idempotência (`0` operações no segundo `--dry-run`) e validar `npm run audit:schema -- --target production --confirm-production` com **`0` violações**.
-6. **Publicar regras v2, build + hosting v2 e `appConfig/runtime`**.
-7. **Smoke test** com Mestre e jogador antes de declarar a janela encerrada.
-
-### Rollback (somente antes de reabrir com usuários ativos)
-
-1. Manter `firebase.maintenance.json` ativo.
-2. Restaurar Firestore + Auth + RTDB:
+2. Para restaurar Firestore + Auth + RTDB a partir de um backup (somente sem usuários ativos):
    ```bash
    npm run restore:prod -- --target production --confirm-production --backup <pasta> --apply
    ```
    *(Alternativamente, usar `--skip-rtdb` + `npx firebase database:set / <database-cli.json> --account <conta>`.)*
-3. Republicar regras e build do commit anterior e reabrir.
-4. **Após reabertura com usuários ativos:** nunca fazer rollback destrutivo de dados — corrigir para a frente (*roll-forward*).
+3. Republicar regras e build do commit anterior, se necessário.
+4. **Com usuários ativos em produção:** evitar rollback destrutivo de dados — corrigir para a frente (*roll-forward*).

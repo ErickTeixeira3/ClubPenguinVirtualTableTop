@@ -34,8 +34,8 @@ import {
   localDataDir,
   resolveTarget
 } from "../lib/target.mjs";
-import { DAILY_WRITE_LIMIT } from "../migrations/lib/runner.mjs";
 
+export const DAILY_WRITE_LIMIT = 15000;
 const FIRESTORE_BATCH_LIMIT = 450;
 
 function canonicalize(value) {

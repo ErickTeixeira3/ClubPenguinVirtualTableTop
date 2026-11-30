@@ -8,6 +8,7 @@ pnpm-debug.log*
 lerna-debug.log*
 firebase-debug.log*
 firestore-debug.log*
+database-debug.log*
 ui-debug.log*
 
 # Dependencies
@@ -37,14 +38,21 @@ dist-ssr/
 # Snapshots de produção, seeds, logs de migração e dados locais (contêm dados pessoais)
 local-data/
 
+# Documentos locais de refatoração / planejamento
+PLANO_REFATORACAO*.md
+REGISTRO_REFATORACAO.md
+HANDOFF_*.md
+avaliacao_arquitetura_codigo.md
+
 # Cobertura de testes
 coverage/
 
-# Editor, AI & OS files
+# Editor, AI, temp & OS files
 .vscode/
 .idea/
 .gemini/
 .cursor/
+.claude/
 .DS_Store
 Thumbs.db
 Desktop.ini
@@ -53,3 +61,6 @@ Desktop.ini
 *.njsproj
 *.sln
 *.sw?
+*.tmp
+*.bak
+*.orig
