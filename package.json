@@ -23,7 +23,7 @@
     "check": "npm run lint && npm run lint:layers && npm run check:indexes && npm run test && npm run test:rules && npm run build",
     "login": "firebase login",
     "logout": "firebase logout",
-    "deploy": "firebase deploy"
+    "deploy": "node scripts/ops/deploy-guard.mjs"
   },
   "dependencies": {
     "firebase": "^13.2.0",

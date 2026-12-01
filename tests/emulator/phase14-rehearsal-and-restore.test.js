@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { GeoPoint, Timestamp } from "firebase-admin/firestore";
 import { afterAll, describe, expect, it } from "vitest";
+import { verifyBackupDir } from "../../scripts/ops/backup-production.mjs";
 import { writeSnapshot } from "../../scripts/lib/snapshot.mjs";
 import { connectAdmin, resolveTarget } from "../../scripts/lib/target.mjs";
 
@@ -46,6 +47,10 @@ afterAll(() => {
 
 describe("Fase 14 — Travas de backup-production.mjs e restore-production.mjs", () => {
   it("exige --target, --confirm-production em produção e recusa variáveis de emulador", () => {
+    expect(process.env.FIRESTORE_EMULATOR_HOST).toBeTruthy();
+    expect(process.env.FIREBASE_DATABASE_EMULATOR_HOST).toBeTruthy();
+    expect(process.env.FIREBASE_AUTH_EMULATOR_HOST).toBeTruthy();
+
     expect(runScript("scripts/ops/backup-production.mjs", []).code).not.toBe(0);
     expect(
       runScript("scripts/ops/backup-production.mjs", ["--target", "production"]).err
@@ -103,6 +108,48 @@ describe("Fase 14 — Travas de backup-production.mjs e restore-production.mjs",
     ]);
     expect(res.code).not.toBe(0);
     expect(res.err).toContain("Integridade do backup falhou");
+  });
+
+  it("recusa restaurar backup de outro source/projectId sem --allow-target-mismatch e aceita com override", () => {
+    const prodManifestDir = path.join(tmpRoot, "prod-manifest-backup");
+    writeSnapshot(prodManifestDir, {
+      manifest: {
+        kind: "backup",
+        source: "production",
+        projectId: "clubpenguintabletop",
+        counts: {
+          firestoreDocuments: 0,
+          firestoreByCollection: {},
+          databaseBytes: 4,
+          authUsers: 0
+        }
+      },
+      documents: {},
+      database: null,
+      users: []
+    });
+
+    const mismatch = runScript("scripts/ops/restore-production.mjs", [
+      "--target",
+      "emulator",
+      ...TEST_EMULATOR,
+      "--backup",
+      prodManifestDir
+    ]);
+    expect(mismatch.code).not.toBe(0);
+    expect(mismatch.err).toContain("Compatibilidade de alvo recusada");
+
+    const allowed = runScript("scripts/ops/restore-production.mjs", [
+      "--target",
+      "emulator",
+      ...TEST_EMULATOR,
+      "--backup",
+      prodManifestDir,
+      "--allow-target-mismatch"
+    ]);
+    expect(allowed.err).toBe("");
+    expect(allowed.code).toBe(0);
+    expect(parseTrailingJson(allowed.out)).toMatchObject({ dryRun: true, applied: false });
   });
 });
 
@@ -219,6 +266,8 @@ describe("Fase 14 — Edge cases de backup e restore no emulador", () => {
     writeSnapshot(badGeoDir, {
       manifest: {
         kind: "backup",
+        source: "emulator",
+        projectId: PROJECT_ID,
         counts: {
           firestoreDocuments: 1,
           firestoreByCollection: { campaigns: 1 },
@@ -234,12 +283,15 @@ describe("Fase 14 — Edge cases de backup e restore no emulador", () => {
       database: null,
       users: []
     });
+    const preRestoreDir = path.join(tmpRoot, "pre-restore-backups");
     const badRestore = runScript("scripts/ops/restore-production.mjs", [
       "--target",
       "emulator",
       ...TEST_EMULATOR,
       "--backup",
       badGeoDir,
+      "--pre-restore-backup-dir",
+      preRestoreDir,
       "--apply",
       "--log-dir",
       edgeLogs
@@ -257,13 +309,15 @@ describe("Fase 14 — Edge cases de backup e restore no emulador", () => {
       await connAfterBad.app.delete();
     }
 
-    // 4. --skip-rtdb restaura Firestore + Auth e preserva RTDB
+    // 4. --skip-rtdb restaura Firestore + Auth, gera backup prévio automático e preserva RTDB
     const skipRtdbRes = runScript("scripts/ops/restore-production.mjs", [
       "--target",
       "emulator",
       ...TEST_EMULATOR,
       "--backup",
       backupDir,
+      "--pre-restore-backup-dir",
+      preRestoreDir,
       "--skip-rtdb",
       "--apply",
       "--log-dir",
@@ -271,11 +325,18 @@ describe("Fase 14 — Edge cases de backup e restore no emulador", () => {
     ]);
     expect(skipRtdbRes.err).toBe("");
     expect(skipRtdbRes.code).toBe(0);
-    expect(parseTrailingJson(skipRtdbRes.out)).toMatchObject({
+    const skipReport = parseTrailingJson(skipRtdbRes.out);
+    expect(skipReport).toMatchObject({
       applied: true,
+      firestore: { unchanged: 1, toWrite: 1, toDelete: 2 },
       rtdb: { skipped: true, restored: false },
       auth: { skipped: false, usersUpdated: 1 }
     });
+    expect(skipReport.preRestoreBackup).toBeTruthy();
+    const verifiedPreRestore = verifyBackupDir(path.resolve(repoRoot, skipReport.preRestoreBackup), {
+      expectedTarget: target
+    });
+    expect(verifiedPreRestore.counts.firestoreDocuments).toBe(4);
 
     const connAfterSkip = connectAdmin(target);
     try {
@@ -287,19 +348,26 @@ describe("Fase 14 — Edge cases de backup e restore no emulador", () => {
       await connAfterSkip.app.delete();
     }
 
-    // 5. Restauração completa limpa RTDB de volta para null e preserva todos os tipos especiais
+    // 5. Restauração completa limpa RTDB de volta para null, pula docs Firestore idênticos e preserva tipos especiais
     const fullRes = runScript("scripts/ops/restore-production.mjs", [
       "--target",
       "emulator",
       ...TEST_EMULATOR,
       "--backup",
       backupDir,
+      "--pre-restore-backup-dir",
+      preRestoreDir,
       "--apply",
       "--log-dir",
       edgeLogs
     ]);
     expect(fullRes.err).toBe("");
     expect(fullRes.code).toBe(0);
+    expect(parseTrailingJson(fullRes.out)).toMatchObject({
+      applied: true,
+      firestore: { unchanged: 2, toWrite: 0, toDelete: 0 },
+      rtdb: { skipped: false, changed: true, restored: true }
+    });
 
     const connCheck = connectAdmin(target);
     try {

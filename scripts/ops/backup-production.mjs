@@ -35,7 +35,26 @@ function canonicalizeCounts(obj) {
   );
 }
 
-export function verifyBackupDir(dir) {
+export function assertBackupTargetMatch(manifest, target, { allowTargetMismatch = false } = {}) {
+  if (allowTargetMismatch || !target) return;
+
+  const source = typeof manifest?.source === "string" ? manifest.source.trim() : "";
+  const projectId = typeof manifest?.projectId === "string" ? manifest.projectId.trim() : "";
+
+  if (!source || !projectId) {
+    throw new Error(
+      `Compatibilidade de alvo recusada: manifest.json não possui "source" e "projectId" válidos para confirmar o alvo "${target.kind}" (${target.projectId}). Use --allow-target-mismatch para forçar.`
+    );
+  }
+
+  if (source !== target.kind || projectId !== target.projectId) {
+    throw new Error(
+      `Compatibilidade de alvo recusada: o backup pertence a "${source}" (${projectId}), mas o alvo atual é "${target.kind}" (${target.projectId}). Use --allow-target-mismatch para forçar.`
+    );
+  }
+}
+
+export function verifyBackupDir(dir, { expectedTarget = null, allowTargetMismatch = false } = {}) {
   const loaded = readSnapshot(dir);
   if (!loaded.documents || typeof loaded.documents !== "object" || Array.isArray(loaded.documents)) {
     throw new Error(
@@ -92,6 +111,10 @@ export function verifyBackupDir(dir) {
     );
   }
 
+  if (expectedTarget) {
+    assertBackupTargetMatch(loaded.manifest, expectedTarget, { allowTargetMismatch });
+  }
+
   return { snapshot: loaded, counts: recomputed };
 }
 
@@ -99,19 +122,34 @@ export async function runBackup({
   target,
   outDir,
   connection = null,
-  now = () => new Date()
+  now = () => new Date(),
+  prefetched = null
 }) {
   if (fs.existsSync(path.join(outDir, "manifest.json"))) {
     throw new Error(
       `Diretório de backup já existe em ${outDir}. Escolha um --label diferente para não sobrescrever um backup existente.`
     );
   }
-  const owned = !connection;
-  const conn = connection || connectAdmin(target);
+  const hasPrefetchedDocs =
+    Boolean(prefetched?.documents) &&
+    typeof prefetched.documents === "object" &&
+    !Array.isArray(prefetched.documents);
+  const hasPrefetchedDb = Boolean(prefetched && Object.hasOwn(prefetched, "database"));
+  const hasPrefetchedUsers = Array.isArray(prefetched?.users);
+  const needsConnection = !(hasPrefetchedDocs && hasPrefetchedDb && hasPrefetchedUsers);
+
+  const owned = !connection && needsConnection;
+  const conn = connection || (needsConnection ? connectAdmin(target) : null);
   try {
-    const documents = await readAllFirestoreDocuments(conn.firestore);
-    const databaseData = (await conn.database.ref("/").once("value")).val();
-    const users = await readAllAuthUsers(conn.auth);
+    const documents = hasPrefetchedDocs
+      ? prefetched.documents
+      : await readAllFirestoreDocuments(conn.firestore);
+    const databaseData = hasPrefetchedDb
+      ? (prefetched.database ?? null)
+      : (await conn.database.ref("/").once("value")).val();
+    const users = hasPrefetchedUsers
+      ? prefetched.users
+      : await readAllAuthUsers(conn.auth);
     const counts = summarizeSnapshot({
       documents,
       database: databaseData,

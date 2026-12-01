@@ -381,6 +381,156 @@ describe("B6 — mensagens e combate", () => {
     });
   });
 
+  it("B6.2b: resistência de NPC e token livre é restrita ao Mestre (nega jogadores mesmo editores e nega ficha inexistente)", async () => {
+    const p1 = fsAs("p1");
+    const p2 = fsAs("p2");
+    const gm = fsAs("gm1");
+
+    // Mesmo se um jogador constar em editableBy de um NPC, as Security Rules restringem type == 'npc' ao Mestre
+    await seed(async (db) => {
+      await updateDoc(doc(db, `campaigns/${CAMPAIGN}/characters/char_npc`), {
+        editableBy: ["gm1", "p2"]
+      });
+    });
+
+    const buildSaveReply = (uid, seq, requestMessageId, saveId) =>
+      message(uid, seq, {
+        type: "roll",
+        roll: roll({
+          kind: "saving_throw",
+          title: "Resistência",
+          targets: [],
+          hitEvaluation: { status: "none", results: [] },
+          respondsTo: { messageId: requestMessageId, saveId }
+        })
+      });
+
+    // 1. Alvo NPC (char_npc)
+    await assertSucceeds(
+      createAtomic(
+        p1,
+        "msg_req_npc",
+        1,
+        message("p1", 1, {
+          roll: roll({
+            savingThrowRequest: {
+              id: "save_npc_1",
+              targetCharacterId: "char_npc",
+              targetTokenId: "tok_npc",
+              targetSceneId: "scene_1",
+              dc: 15,
+              attributeKey: "vigor",
+              effectDescription: "Resiste",
+              sourceName: "Raio"
+            }
+          })
+        })
+      )
+    );
+    await assertFails(
+      createAtomic(p2, "save_save_npc_1", 2, buildSaveReply("p2", 2, "msg_req_npc", "save_npc_1"))
+    );
+    await assertFails(
+      createAtomic(p1, "save_save_npc_1", 2, buildSaveReply("p1", 2, "msg_req_npc", "save_npc_1"))
+    );
+    await assertSucceeds(
+      createAtomic(gm, "save_save_npc_1", 2, buildSaveReply("gm1", 2, "msg_req_npc", "save_npc_1"))
+    );
+    await assertFails(
+      createAtomic(gm, "save_save_npc_1", 3, buildSaveReply("gm1", 3, "msg_req_npc", "save_npc_1"))
+    );
+
+    // 2. Token livre com targetCharacterId: null
+    await assertSucceeds(
+      createAtomic(
+        p1,
+        "msg_req_free_null",
+        3,
+        message("p1", 3, {
+          roll: roll({
+            savingThrowRequest: {
+              id: "save_free_null",
+              targetCharacterId: null,
+              targetTokenId: "tok_free_1",
+              targetSceneId: "scene_1",
+              dc: 12,
+              attributeKey: "agilidade",
+              effectDescription: "Esquiva",
+              sourceName: "Bola"
+            }
+          })
+        })
+      )
+    );
+    await assertFails(
+      createAtomic(p1, "save_save_free_null", 4, buildSaveReply("p1", 4, "msg_req_free_null", "save_free_null"))
+    );
+    await assertFails(
+      createAtomic(p2, "save_save_free_null", 4, buildSaveReply("p2", 4, "msg_req_free_null", "save_free_null"))
+    );
+    await assertSucceeds(
+      createAtomic(gm, "save_save_free_null", 4, buildSaveReply("gm1", 4, "msg_req_free_null", "save_free_null"))
+    );
+    await assertFails(
+      createAtomic(gm, "save_save_free_null", 5, buildSaveReply("gm1", 5, "msg_req_free_null", "save_free_null"))
+    );
+
+    // 3. Token livre com targetCharacterId: ""
+    await assertSucceeds(
+      createAtomic(
+        p1,
+        "msg_req_free_empty",
+        5,
+        message("p1", 5, {
+          roll: roll({
+            savingThrowRequest: {
+              id: "save_free_empty",
+              targetCharacterId: "",
+              targetTokenId: "tok_free_2",
+              targetSceneId: "scene_1",
+              dc: 13,
+              attributeKey: "forca",
+              effectDescription: "Empurrão",
+              sourceName: "Onda"
+            }
+          })
+        })
+      )
+    );
+    await assertFails(
+      createAtomic(p1, "save_save_free_empty", 6, buildSaveReply("p1", 6, "msg_req_free_empty", "save_free_empty"))
+    );
+    await assertSucceeds(
+      createAtomic(gm, "save_save_free_empty", 6, buildSaveReply("gm1", 6, "msg_req_free_empty", "save_free_empty"))
+    );
+
+    // 4. Ficha inexistente bloqueada até para o Mestre
+    await assertSucceeds(
+      createAtomic(
+        p1,
+        "msg_req_missing",
+        7,
+        message("p1", 7, {
+          roll: roll({
+            savingThrowRequest: {
+              id: "save_missing",
+              targetCharacterId: "char_missing",
+              targetTokenId: "tok_missing",
+              targetSceneId: "scene_1",
+              dc: 14,
+              attributeKey: "vigor",
+              effectDescription: "Falha",
+              sourceName: "Teste"
+            }
+          })
+        })
+      )
+    );
+    await assertFails(
+      createAtomic(gm, "save_save_missing", 8, buildSaveReply("gm1", 8, "msg_req_missing", "save_missing"))
+    );
+  });
+
   it("B6.3 & B6.4: status pending -> terminal só pelo remetente; campos imutáveis; soft delete só pelo Mestre", async () => {
     const p1 = fsAs("p1");
     await assertSucceeds(
