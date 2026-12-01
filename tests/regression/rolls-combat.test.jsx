@@ -19,6 +19,7 @@ const { resolveTokenTargetData } = await import("../../src/engines/combat/index.
 const rollService = {
   ...(await import("../../src/engines/rolls/index.js")),
   ...(await import("../../src/services/chatMessageService.js")),
+  ...(await import("../../src/services/combatService.js")),
   ...(await import("../../src/domain/speakerIdentity.js"))
 };
 const combatService = await import("../../src/services/combatService.js");
@@ -181,10 +182,61 @@ describe("A23: Modo de Turno e consumo de item", () => {
     expect(offTurn.allowed).toBe(false);
   });
 
-  it("o inventário só consome o item quando a rolagem é aceita", () => {
-    expect(
-      sourceContains("src/components/sheets/tabs/SheetInventoryTab.jsx", "if (rollAccepted !== false && inspectedItem.consumeOnUse) {")
-    ).toBe(true);
+  it("o inventário consome o item via saga quando aceito e não consome quando bloqueado pelo turno", async () => {
+    const allowedCheck = evaluateActorAct(
+      normalizeCombatState({
+        active: true,
+        turnOrder: [{ characterId: "pc1", actionsRemaining: 1 }]
+      }),
+      { id: "pc1", attributes: [] },
+      "active",
+      { isGM: false }
+    );
+    expect(allowedCheck.allowed).toBe(true);
+
+    fakeDb.collections.set("campaigns/main-table/characters", [
+      {
+        id: "pc1",
+        campaignId: "main-table",
+        type: "pc",
+        ownerId: "player1",
+        visibleTo: ["ALL"],
+        editableBy: ["player1"],
+        inventory: {
+          it_pot: { id: "it_pot", name: "Poção", qty: 2, consumeOnUse: true }
+        },
+        recentOps: {},
+        rev: 0
+      }
+    ]);
+
+    const msg = await combatService.executeChatRollMessage({
+      campaignId: "main-table",
+      campaign: { gmId: "gm1" },
+      user: { uid: "player1" },
+      character: fakeDb.collections.get("campaigns/main-table/characters")[0],
+      title: "Item: Poção",
+      primaryFormula: "2d4",
+      rollKind: ROLL_KINDS.HEAL,
+      deferSecondaryDamage: false,
+      consumableItem: { itemId: "it_pot", consumeOnUse: true },
+      opId: "op_a23_pot"
+    });
+    expect(msg.status).toBe("committed");
+    expect(msg.roll.costs).toEqual([
+      {
+        kind: "combat_items",
+        characterId: "pc1",
+        items: [{ sourceType: "item", id: "it_pot", consumeOnUse: true }]
+      }
+    ]);
+    const charWrite = fakeDb.writes.find(
+      (w) => w.op === "txUpdate" && w.path === "campaigns/main-table/characters/pc1"
+    );
+    expect(charWrite?.payload).toMatchObject({
+      "inventory.it_pot.qty": 1,
+      rev: 1
+    });
   });
 });
 

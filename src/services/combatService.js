@@ -1,4 +1,4 @@
-import { doc, runTransaction, serverTimestamp } from "firebase/firestore";
+import { doc, getDoc, runTransaction, serverTimestamp } from "firebase/firestore";
 import { ID_PREFIXES } from "../domain/constants.js";
 import { AppError, ERROR_CODES } from "../domain/errors.js";
 import { computeModifiedEffectValue } from "../engines/combat/index.js";
@@ -10,7 +10,14 @@ import {
   pruneRecentOps,
   runFirestoreIdempotentTransaction
 } from "../infra/transactions.js";
-import { consumeItem } from "./characterService.js";
+import {
+  buildResourceDeductionPatch,
+  consumeItem
+} from "./characterService.js";
+import {
+  buildChatRollMessageOptions,
+  createChatMessage
+} from "./chatMessageService.js";
 import { recoverPendingOperations, runSagaOperation } from "./operationRunner.js";
 import { assertClientUpToDate } from "./runtimeConfigService.js";
 import {
@@ -48,7 +55,7 @@ export async function deductActorResources({
   updateCharacterResource,
   opId = null
 }) {
-  if (!character) return { deducted: false };
+  if (!character) return { deducted: false, applied: false };
   const template = isGmTemplateCharacter(character, campaign, actorToken);
   const positiveCosts = {};
   for (const resKey of ["hp", "mp"]) {
@@ -58,7 +65,7 @@ export async function deductActorResources({
     }
   }
   const entries = Object.entries(positiveCosts);
-  if (entries.length === 0) return { deducted: false, template };
+  if (entries.length === 0) return { deducted: false, applied: false, template };
 
   if (!template && opId && campaignId && character.id) {
     const result = await applyCharacterCostsIdempotently({
@@ -68,15 +75,34 @@ export async function deductActorResources({
       costs: positiveCosts,
       opId
     });
-    return { deducted: Boolean(result?.applied || result?.duplicate), template };
+    return {
+      ...result,
+      deducted: Boolean(result?.applied || result?.duplicate),
+      template
+    };
+  }
+
+  if (template) {
+    const tokenSceneId = actorToken?.sceneId || sceneId;
+    if (!campaignId || !actorToken?.id || !tokenSceneId) {
+      return {
+        deducted: false,
+        applied: false,
+        template: true,
+        reason: "no_actor_token"
+      };
+    }
   }
 
   let deducted = false;
+  let anyApplied = false;
+  let anyDuplicate = false;
+  let hasNoPool = false;
+
   for (const [resKey, amount] of entries) {
     if (template) {
       const tokenSceneId = actorToken?.sceneId || sceneId;
-      if (!campaignId || !actorToken?.id || !tokenSceneId) continue;
-      await adjustTokenResource({
+      const res = await adjustTokenResource({
         ...(realtimeDb ? { realtimeDb } : {}),
         campaignId,
         sceneId: tokenSceneId,
@@ -87,15 +113,28 @@ export async function deductActorResources({
         opId: opId ? `${opId}_${resKey}` : null,
         user: user || { uid: campaign?.gmId || "gm" }
       });
-      deducted = true;
+      if (res?.reason === "no_pool") {
+        hasNoPool = true;
+      } else if (res?.applied || res?.duplicate) {
+        deducted = true;
+        if (res.applied) anyApplied = true;
+        if (res.duplicate) anyDuplicate = true;
+      }
     } else if (updateCharacterResource) {
       const currentVal = Number(character.resources?.[resKey]?.current ?? 0);
       await updateCharacterResource(character.id, resKey, Math.max(0, currentVal - amount));
       deducted = true;
+      anyApplied = true;
     }
   }
 
-  return { deducted, template };
+  return {
+    deducted,
+    applied: anyApplied,
+    duplicate: !anyApplied && anyDuplicate,
+    template,
+    ...(hasNoPool && !deducted ? { reason: "no_pool" } : {})
+  };
 }
 
 /** Applies all PC resource costs in one idempotent character transaction. */
@@ -113,19 +152,7 @@ export async function applyCharacterCostsIdempotently({
   );
   return runFirestoreIdempotentTransaction(firestoreDb, characterRef, {
     opId,
-    mutate: (current) => {
-      const patch = {};
-      for (const key of ["hp", "mp"]) {
-        const amount = Number(costs?.[key]) || 0;
-        if (amount <= 0) continue;
-        const pool = current.resources?.[key] || { current: 0, max: 0 };
-        patch[`resources.${key}.current`] = Math.max(
-          0,
-          Number(pool.current || 0) - amount
-        );
-      }
-      return patch;
-    }
+    mutate: (current) => buildResourceDeductionPatch(current, costs)
   });
 }
 
@@ -147,7 +174,8 @@ export async function executeCostedRollSaga({
   opId = null,
   messageId = null,
   onBeforeEffects = null,
-  onAfterEffects = null
+  onAfterEffects = null,
+  markFailedOnPermanentError = true
 }) {
   const resolvedOpId = opId || createId(ID_PREFIXES.OPERATION);
   return runSagaOperation({
@@ -156,46 +184,118 @@ export async function executeCostedRollSaga({
     messageId,
     opId: resolvedOpId,
     messagePayload,
+    writeAdditional: messagePayload?.writeAdditional || null,
     onBeforeEffects,
     onAfterEffects,
-    executeEffects: async () => {
-      if (!character) return { applied: false };
-      if (isGmTemplateCharacter(character, campaign, actorToken)) {
-        const results = [];
-        for (const key of ["hp", "mp"]) {
-          const amount = Number(costs?.[key]) || 0;
-          if (amount <= 0) continue;
-          if (!actorToken?.id || !(actorToken.sceneId || sceneId)) {
-            throw new AppError(
-              ERROR_CODES.INVALID_REFERENCE,
-              "Token ator necessário para descontar custo de NPC."
-            );
-          }
-          results.push(
-            await adjustTokenResource({
-              ...(realtimeDb ? { realtimeDb } : {}),
-              campaignId,
-              sceneId: actorToken.sceneId || sceneId,
-              token: actorToken,
-              inHiddenBucket: Boolean(actorToken.inHiddenBucket || actorToken.hidden),
-              resourceKey: key,
-              delta: -amount,
-              opId: `${resolvedOpId}_${key}`,
-              user
-            })
-          );
-        }
-        return { applied: results.some((item) => item?.applied), results };
-      }
-      return applyCharacterCostsIdempotently({
+    markFailedOnPermanentError,
+    executeEffects: async ({ opId: sagaOpId }) => {
+      if (!character) return { applied: false, deducted: false };
+      return deductActorResources({
         firestoreDb,
+        realtimeDb,
         campaignId,
-        characterId: character.id,
+        campaign,
+        user,
+        character,
+        actorToken,
+        sceneId,
         costs,
-        opId: resolvedOpId
+        opId: sagaOpId
       });
     }
   });
+}
+
+/**
+ * Saga única de produção e testes para rolagens no chat (CMB-2 / TST-2).
+ * Custos de MP/HP e itens consumíveis rodam dentro de `runSagaOperation`.
+ */
+export async function executeChatRollMessage(options = {}) {
+  const built = buildChatRollMessageOptions(options);
+  const {
+    messageOptions,
+    character,
+    cost,
+    hasResourceCost,
+    consumableItem,
+    hasConsumableItem
+  } = built;
+  const firestoreDb = options.firestoreDb || db;
+  const realtimeDb = options.realtimeDb || null;
+  const campaignId = options.campaignId;
+
+  const executeEffects =
+    typeof options.executeEffects === "function"
+      ? options.executeEffects
+      : hasResourceCost || hasConsumableItem
+        ? async ({ opId, messageId, message, roll }) => {
+            let resourceResult = null;
+            let itemResult = null;
+            if (hasResourceCost) {
+              if (typeof options.onDeductResource === "function") {
+                const current = Number(character?.resources?.[cost.resource]?.current || 0);
+                resourceResult = await options.onDeductResource(
+                  character?.id,
+                  cost.resource,
+                  Math.max(0, current - Number(cost.amount)),
+                  { amount: Number(cost.amount), opId, messageId, message, roll }
+                );
+              } else {
+                resourceResult = await deductActorResources({
+                  firestoreDb,
+                  realtimeDb,
+                  campaignId,
+                  campaign: options.campaign || null,
+                  user: options.user || null,
+                  character,
+                  actorToken: options.actorToken || null,
+                  sceneId: options.sceneId || null,
+                  costs: { [cost.resource]: Number(cost.amount) },
+                  updateCharacterResource: options.updateCharacterResource || null,
+                  opId
+                });
+              }
+            }
+            if (hasConsumableItem) {
+              if (typeof options.consumeCharacterItem === "function" && !opId) {
+                itemResult = await options.consumeCharacterItem(
+                  character.id,
+                  consumableItem.itemId,
+                  1
+                );
+              } else {
+                itemResult = await consumeItem({
+                  firestoreDb,
+                  campaignId: campaignId || character.campaignId,
+                  charId: character.id,
+                  itemId: consumableItem.itemId,
+                  amount: 1,
+                  opId: `${opId}_item_${consumableItem.itemId}`
+                });
+              }
+            }
+            return { resourceResult, itemResult };
+          }
+        : null;
+
+  if (!executeEffects) {
+    return createChatMessage(messageOptions);
+  }
+
+  const sagaResult = await runSagaOperation({
+    firestoreDb,
+    campaignId,
+    messageId: messageOptions.messageId,
+    opId: options.opId || null,
+    messagePayload: messageOptions,
+    writeAdditional: messageOptions.writeAdditional || null,
+    executeEffects,
+    onBeforeEffects: options.onBeforeEffects || null,
+    onAfterEffects: options.onAfterEffects || null,
+    markFailedOnPermanentError: options.markFailedOnPermanentError !== false
+  });
+
+  return sagaResult.payload;
 }
 
 export async function executeSavingThrowSaga({
@@ -330,8 +430,46 @@ export async function consumeCombatCosts({
   };
 }
 
+async function assertMissingCharacterResolution({
+  firestoreDb,
+  campaignId,
+  characterId,
+  opId
+}) {
+  try {
+    const snap = await getDoc(doc(firestoreDb, characterDocPath(campaignId, characterId)));
+    if (snap.exists() && snap.data()?.isDeleted !== true) {
+      throw new AppError(
+        ERROR_CODES.INVALID_REFERENCE,
+        "Ficha necessária para recuperar a saga ainda não está carregada.",
+        { characterId, opId, transient: true }
+      );
+    }
+    throw new AppError(
+      ERROR_CODES.INVALID_REFERENCE,
+      "Ficha da saga foi excluída ou não existe mais.",
+      { characterId, opId }
+    );
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    const code = String(error?.code || "").toLowerCase();
+    if (code === "permission-denied") {
+      throw new AppError(
+        ERROR_CODES.PERMISSION_DENIED,
+        "Sem permissão para recuperar custo desta ficha.",
+        { characterId, opId }
+      );
+    }
+    throw new AppError(
+      ERROR_CODES.INVALID_STATE,
+      "Erro transitório ao verificar ficha da saga.",
+      { characterId, opId, transient: true, cause: error }
+    );
+  }
+}
+
 /**
- * Reexecuta idempotentemente as sagas `pending` do próprio usuário ao iniciar/conectar (INT-03).
+ * Reexecuta idempotentemente as sagas `pending` do próprio usuário ao iniciar/conectar (INT-03 / CMB-3).
  */
 export async function recoverActorPendingSagas({
   firestoreDb = db,
@@ -343,6 +481,8 @@ export async function recoverActorPendingSagas({
   user = null,
   allCharacters = [],
   liveTokens = [],
+  characterIdFilter = null,
+  activeSceneId = null,
   updateCharacterResource = null,
   consumeCharacterItem = null
 }) {
@@ -354,6 +494,20 @@ export async function recoverActorPendingSagas({
     campaignId,
     uid,
     isGM,
+    filterMessage: characterIdFilter
+      ? (message) => {
+          const costEntries = Array.isArray(message.roll?.costs)
+            ? message.roll.costs
+            : [];
+          const costCharIds = costEntries
+            .map((entry) => entry?.characterId)
+            .filter(Boolean);
+          if (costCharIds.length > 0) {
+            return costCharIds.every((id) => id === characterIdFilter);
+          }
+          return message.sender?.characterId === characterIdFilter;
+        }
+      : null,
     executeRecoveryEffects: async (message) => {
       const opId = message.opId;
       const costEntries = Array.isArray(message.roll?.costs) ? message.roll.costs : [];
@@ -365,11 +519,12 @@ export async function recoverActorPendingSagas({
           ? allCharacters.find((c) => c.id === entry.characterId) || null
           : null;
         if (entry.characterId && !character) {
-          throw new AppError(
-            ERROR_CODES.INVALID_REFERENCE,
-            "Ficha necessária para recuperar a saga ainda não está carregada.",
-            { characterId: entry.characterId, opId }
-          );
+          await assertMissingCharacterResolution({
+            firestoreDb,
+            campaignId,
+            characterId: entry.characterId,
+            opId
+          });
         }
         if (!character) continue;
         const actorToken = entry.actorTokenId
@@ -389,10 +544,20 @@ export async function recoverActorPendingSagas({
                   Number(item.cost?.amount) > 0)
             );
           if (hasNpcResourceCost && entry.actorTokenId && !actorToken) {
+            const isPermanentMissing = Boolean(
+              activeSceneId && sceneId && activeSceneId === sceneId
+            );
             throw new AppError(
               ERROR_CODES.INVALID_REFERENCE,
-              "Token NPC necessário para recuperar a saga ainda não está disponível na cena.",
-              { actorTokenId: entry.actorTokenId, sceneId, opId }
+              isPermanentMissing
+                ? "Token NPC da saga foi removido da cena ativa."
+                : "Token NPC necessário para recuperar a saga ainda não está disponível na cena.",
+              {
+                actorTokenId: entry.actorTokenId,
+                sceneId,
+                opId,
+                ...(isPermanentMissing ? {} : { transient: true })
+              }
             );
           }
           await consumeCombatCosts({
@@ -411,10 +576,20 @@ export async function recoverActorPendingSagas({
           });
         } else if (entry.resource && Number(entry.amount) > 0) {
           if (isNpcEntry && entry.actorTokenId && !actorToken) {
+            const isPermanentMissing = Boolean(
+              activeSceneId && sceneId && activeSceneId === sceneId
+            );
             throw new AppError(
               ERROR_CODES.INVALID_REFERENCE,
-              "Token NPC necessário para recuperar a saga ainda não está disponível na cena.",
-              { actorTokenId: entry.actorTokenId, sceneId, opId }
+              isPermanentMissing
+                ? "Token NPC da saga foi removido da cena ativa."
+                : "Token NPC necessário para recuperar a saga ainda não está disponível na cena.",
+              {
+                actorTokenId: entry.actorTokenId,
+                sceneId,
+                opId,
+                ...(isPermanentMissing ? {} : { transient: true })
+              }
             );
           }
           const key = `${character.id}::${actorToken?.id || ""}::${sceneId || ""}`;
@@ -624,6 +799,17 @@ export async function applyCombatEffect({
       opId: resolvedOpId,
       user
     });
+    if (authorityResult?.reason === "no_pool") {
+      throw new AppError(
+        ERROR_CODES.VALIDATION_FAILED,
+        `O token alvo não possui ${resourceKey === "mp" ? "MP" : "HP"} configurado para receber este efeito.`,
+        {
+          tokenId: target.tokenId,
+          resourceKey,
+          reason: "no_pool"
+        }
+      );
+    }
   }
 
   const msgDuplicate = await runTransaction(firestoreDb, async (tx) => {

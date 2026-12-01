@@ -11,7 +11,6 @@ import {
   getTotalPages
 } from "../engines/chat/index.js";
 import {
-  executeChatRollMessage,
   fetchChatPage,
   readChatState,
   sendEmoteChatMessage,
@@ -20,6 +19,7 @@ import {
   softDeleteChatMessage,
   subscribeLiveChatMessages
 } from "../services/chatMessageService.js";
+import { executeChatRollMessage } from "../services/combatService.js";
 import { notifyError } from "../services/notificationService.js";
 
 const EMPTY_CHAT_SESSION = Object.freeze({

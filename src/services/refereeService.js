@@ -27,6 +27,7 @@ export function buildPendingHitEvaluationsQuery({
 }) {
   return query(
     collection(firestoreDb, messagesCollectionPath(campaignId)),
+    where("isDeleted", "==", false),
     where("roll.hitEvaluation.status", "==", HIT_EVALUATION_STATUS.PENDING),
     orderBy("seq", "asc")
   );
@@ -45,38 +46,97 @@ export function subscribePendingHitEvaluations({
   );
 }
 
-function resolveEvaluation(message, { tokens = [], tokenSecretsById = {}, characters = [] }) {
+function resolveEvaluation(
+  message,
+  {
+    tokens = [],
+    tokenSecretsById = {},
+    characters = [],
+    activeSceneId = null,
+    tokensLoaded = false,
+    charactersLoaded = false,
+    knownSceneIds = null
+  }
+) {
   const targets = Array.isArray(message.roll?.targets) ? message.roll.targets : [];
   if (targets.length === 0) {
-    return { status: HIT_EVALUATION_STATUS.PENDING, results: [] };
+    return { status: HIT_EVALUATION_STATUS.DONE, results: [] };
   }
+  const knownSceneSet = knownSceneIds
+    ? new Set(Array.from(knownSceneIds).filter(Boolean))
+    : null;
   const tokensById = new Map((tokens || []).filter((t) => t?.id).map((t) => [t.id, t]));
-  const targetedTokens = [];
+  const foundTokens = [];
+  let notYetLoadedCount = 0;
+
   for (const target of targets) {
     const found = target?.tokenId ? tokensById.get(target.tokenId) : null;
-    if (!found) {
-      return { status: HIT_EVALUATION_STATUS.PENDING, results: [] };
+    if (found) {
+      foundTokens.push(found);
+      continue;
     }
-    targetedTokens.push(found);
+    const targetSceneId = target?.sceneId || null;
+    const isDefinitivelyRemoved = Boolean(
+      (knownSceneSet && targetSceneId && !knownSceneSet.has(targetSceneId)) ||
+        (tokensLoaded &&
+          activeSceneId &&
+          (!targetSceneId || targetSceneId === activeSceneId))
+    );
+    if (!isDefinitivelyRemoved) {
+      notYetLoadedCount += 1;
+    }
   }
+
+  if (notYetLoadedCount > 0) {
+    return { status: HIT_EVALUATION_STATUS.PENDING, results: [] };
+  }
+  if (foundTokens.length === 0) {
+    return { status: HIT_EVALUATION_STATUS.DONE, results: [] };
+  }
+
   const mergedSecrets = { ...(tokenSecretsById || {}) };
-  for (const tok of targetedTokens) {
+  for (const tok of foundTokens) {
     if (tok?.id && tok.secrets && !Object.hasOwn(mergedSecrets, tok.id)) {
       mergedSecrets[tok.id] = tok.secrets;
     }
   }
   const primary = message.roll?.rolls?.[0] || null;
-  return evaluatePendingHitEvaluation({
-    targetedTokens,
+  const evalInput = {
     tokenSecretsById: mergedSecrets,
     allCharacters: characters,
-    sceneId: targets[0]?.sceneId || null,
+    sceneId: targets[0]?.sceneId || activeSceneId || null,
     actorUid: message.sender?.uid || null,
     isGM: true,
     attackTotal: primary?.total ?? null,
     isCrit: Boolean(primary?.isCrit),
     isFumble: Boolean(primary?.isFumble)
+  };
+  const evaluated = evaluatePendingHitEvaluation({
+    targetedTokens: foundTokens,
+    ...evalInput
   });
+  if (evaluated.status === HIT_EVALUATION_STATUS.DONE) {
+    return evaluated;
+  }
+
+  if (tokensLoaded && charactersLoaded && activeSceneId) {
+    const resolvableTokens = foundTokens.filter(
+      (tok) =>
+        evaluatePendingHitEvaluation({
+          targetedTokens: [tok],
+          ...evalInput
+        }).status === HIT_EVALUATION_STATUS.DONE
+    );
+    if (resolvableTokens.length === 0) {
+      return { status: HIT_EVALUATION_STATUS.DONE, results: [] };
+    }
+    return evaluatePendingHitEvaluation({
+      targetedTokens: resolvableTokens,
+      ...evalInput
+    });
+  }
+
+  return evaluated;
 }
 
 /** Transactionally turns pending into done; repeated referee loops are no-ops. */
@@ -86,7 +146,11 @@ export async function evaluatePendingMessage({
   message,
   tokens = [],
   tokenSecretsById = {},
-  characters = []
+  characters = [],
+  activeSceneId = null,
+  tokensLoaded = false,
+  charactersLoaded = false,
+  knownSceneIds = null
 }) {
   assertClientUpToDate();
   if (!message?.id) {
@@ -95,7 +159,11 @@ export async function evaluatePendingMessage({
   const evaluation = resolveEvaluation(message, {
     tokens,
     tokenSecretsById,
-    characters
+    characters,
+    activeSceneId,
+    tokensLoaded,
+    charactersLoaded,
+    knownSceneIds
   });
   if (evaluation.status !== HIT_EVALUATION_STATUS.DONE) {
     return { updated: false, reason: "missing_authoritative_target", evaluation };

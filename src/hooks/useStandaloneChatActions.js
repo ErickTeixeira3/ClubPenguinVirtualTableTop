@@ -2,10 +2,8 @@ import { useCallback, useMemo } from "react";
 import { useAuth } from "../contexts/AuthContext";
 import { useCampaign } from "../contexts/CampaignContext";
 import { useMembers } from "../contexts/MembersContext";
-import {
-  executeChatRollMessage,
-  sendSkillPingChatMessage
-} from "../services/chatMessageService.js";
+import { sendSkillPingChatMessage } from "../services/chatMessageService.js";
+import { executeChatRollMessage } from "../services/combatService.js";
 
 /**
  * Ações mínimas de escrita no chat para a janela destacada, sem assinar a coleção `messages`.

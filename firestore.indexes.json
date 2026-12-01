@@ -61,6 +61,7 @@
       "collectionGroup": "messages",
       "queryScope": "COLLECTION",
       "fields": [
+        { "fieldPath": "isDeleted", "order": "ASCENDING" },
         { "fieldPath": "roll.hitEvaluation.status", "order": "ASCENDING" },
         { "fieldPath": "seq", "order": "ASCENDING" }
       ]

@@ -22,6 +22,10 @@ import {
   pendingCostsCollectionPath
 } from "../infra/firestorePaths.js";
 import { pruneRecentOps } from "../infra/transactions.js";
+import {
+  buildInventoryConsumptionPatch,
+  buildResourceDeductionPatch
+} from "./characterService.js";
 import { assertClientUpToDate } from "./runtimeConfigService.js";
 
 function cleanString(value, field) {
@@ -102,26 +106,16 @@ function computeCharacterPatch(character, pendingCost, opId) {
   const patch = {
     recentOps: recent.recentOps,
     rev: (Number(character.rev) || 0) + 1,
-    updatedAt: serverTimestamp()
+    updatedAt: serverTimestamp(),
+    ...buildResourceDeductionPatch(character, pendingCost.costs)
   };
-  for (const resourceKey of ["hp", "mp"]) {
-    const amount = Number(pendingCost.costs?.[resourceKey]) || 0;
-    if (amount <= 0) continue;
-    const pool = character.resources?.[resourceKey] || { current: 0, max: 0 };
-    patch[`resources.${resourceKey}.current`] = Math.max(
-      0,
-      Number(pool.current || 0) - amount
-    );
-  }
   if (pendingCost.itemId) {
-    const item = character.inventory?.[pendingCost.itemId];
-    if (!item) {
-      throw new AppError(ERROR_CODES.INVALID_REFERENCE, "Item aliado não encontrado.", {
-        itemId: pendingCost.itemId
-      });
-    }
-    const nextQty = Math.max(0, (Number(item.qty) || 0) - 1);
-    patch[`inventory.${pendingCost.itemId}.qty`] = nextQty;
+    const { patch: itemPatch } = buildInventoryConsumptionPatch(
+      character,
+      pendingCost.itemId,
+      1
+    );
+    Object.assign(patch, itemPatch);
   }
   return { duplicate: false, patch };
 }

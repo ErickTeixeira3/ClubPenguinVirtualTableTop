@@ -13,16 +13,38 @@ export function useRefereeLoop({
   isMainWindow = true,
   tokens = [],
   tokenSecretsById = {},
-  characters = []
+  characters = [],
+  activeSceneId = null,
+  tokensLoaded = false,
+  charactersLoaded = false,
+  knownSceneIds = null
 }) {
   const runtimeConfig = useOptionalRuntimeConfig();
   const clientVersionBlocked = Boolean(runtimeConfig?.clientVersionBlocked);
   const inFlightRef = useRef(new Set());
   const pendingMessagesRef = useRef([]);
-  const contextRef = useRef({ tokens, tokenSecretsById, characters, clientVersionBlocked });
+  const contextRef = useRef({
+    tokens,
+    tokenSecretsById,
+    characters,
+    activeSceneId,
+    tokensLoaded,
+    charactersLoaded,
+    knownSceneIds,
+    clientVersionBlocked
+  });
 
   useEffect(() => {
-    contextRef.current = { tokens, tokenSecretsById, characters, clientVersionBlocked };
+    contextRef.current = {
+      tokens,
+      tokenSecretsById,
+      characters,
+      activeSceneId,
+      tokensLoaded,
+      charactersLoaded,
+      knownSceneIds,
+      clientVersionBlocked
+    };
   });
 
   const processPendingList = useCallback(
@@ -38,7 +60,11 @@ export function useRefereeLoop({
             message,
             tokens: ctx.tokens,
             tokenSecretsById: ctx.tokenSecretsById,
-            characters: ctx.characters
+            characters: ctx.characters,
+            activeSceneId: ctx.activeSceneId,
+            tokensLoaded: ctx.tokensLoaded,
+            charactersLoaded: ctx.charactersLoaded,
+            knownSceneIds: ctx.knownSceneIds
           });
         } catch (error) {
           notifyError(error);
@@ -79,6 +105,10 @@ export function useRefereeLoop({
     tokens,
     tokenSecretsById,
     characters,
+    activeSceneId,
+    tokensLoaded,
+    charactersLoaded,
+    knownSceneIds,
     processPendingList
   ]);
 }

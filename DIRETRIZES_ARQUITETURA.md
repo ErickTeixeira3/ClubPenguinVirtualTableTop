@@ -140,7 +140,7 @@ infra/       →  infra/, domain/, SDKs externos (firebase/*, APIs do navegador)
 | **Serviço por Agregado** | 25 módulos em `src/services/` (1 dono por escrita/agregado) | Eliminar escritas duplicadas e centralizar validação, `assertClientUpToDate()` e permissões. |
 | **Data Mapper (`withConverter`)** | `src/infra/converters/` (`firestoreConverters.js`, `rtdbMappers.js`) | Normalização e aplicação de `domain/defaults.js` uma única vez na fronteira do banco. |
 | **Command** | Métodos explícitos nos serviços (`applyResourceDelta`, `moveFolder`, `activateScene`, etc.) | Mutações nomeadas, auditáveis e cobertas por testes. |
-| **Saga com Registro + Idempotência** | `operationRunner.js`, `combatService.js`, `allyCostService.js`, `transactions.js` | Mensagem `pending` (`opId`) + transações idempotentes (`recentOps` podado em 50) + recuperação automática. |
+| **Saga com Registro + Idempotência** | `operationRunner.js`, `combatService.js`, `allyCostService.js`, `transactions.js` | Mensagem `pending` (`opId`) + transações idempotentes (`recentOps` podado em 200) + recuperação automática. |
 | **Projeção + Reconciliação (CQRS-lite)** | `tokenService.js`, `useBoardReconciliation.js`, `memberService.reconcileMirrors` | Uma autoridade por dado; cópias convergentes por `rev` monotônico ou reconciliação do Mestre. |
 | **Strategy / Registry** | `src/components/chat/messageRenderers.js`, `engines/rolls/rollClassifier.js`, `boardConstants.js` | Extensão de tipos de mensagem, rolagem e ferramentas sem `if/else` monolítico. |
 | **State Machine / Reducer** | `useBoardTools.js`, `useNoteDraft.js`, `sheetFormReducers.js`, `compendiumReducer.js`, `sceneEditorReducer.js`, `tokenModalState.js` | Estado coeso de formulários, rascunhos e ferramentas sem dezenas de `useState`. |
@@ -164,7 +164,7 @@ src/
 │   ├── rtdbPaths.js                  # Caminhos canônicos RTDB v2 (zero caminhos legados)
 │   ├── queries.manifest.js           # Manifesto de todas as 23 consultas Firestore (validado por check:indexes)
 │   ├── converters/                   # firestoreConverters.js, rtdbMappers.js, index.js
-│   ├── transactions.js               # Transações idempotentes Firestore/RTDB + pruneRecentOps (50)
+│   ├── transactions.js               # Transações idempotentes Firestore/RTDB + pruneRecentOps (200)
 │   ├── mediaCache.js                 # IndexedDB (conexão única, chave `${campaignId}:${mediaId}`) + deduplicação in-flight
 │   ├── crossWindowTransport.js       # BroadcastChannel + fallback storage-event (A13)
 │   ├── browserStorage.js             # Storage namespaced seguro (rejeita chave "default")
@@ -367,7 +367,7 @@ O manifesto `src/infra/queries.manifest.js` declara todas as **23 consultas** do
 - `characters`, `folders`, `notes`, `scenes`, `compendium`: `(isDeleted ASC, visibleTo CONTAINS)` (5 índices).
 - `messages`:
   - `(visibleTo CONTAINS, isDeleted ASC, seq ASC)` e `(isDeleted ASC, seq ASC)` — chat paginado jogador e Mestre;
-  - `(roll.hitEvaluation.status ASC, seq ASC)` — fila do árbitro (`refereeService`);
+  - `(isDeleted ASC, roll.hitEvaluation.status ASC, seq ASC)` — fila do árbitro (`refereeService`);
   - `(visibleTo CONTAINS, sender.uid ASC, status ASC, seq ASC)` — recuperação de sagas `pending`;
   - `(visibleTo CONTAINS, isDeleted ASC, roll.savingThrowRequest.targetCharacterId ASC, seq ASC)` e `(isDeleted ASC, roll.savingThrowRequest.targetCharacterId ASC, seq ASC)` — pedidos de resistência na janela destacada;
   - `(visibleTo CONTAINS, roll.respondsTo.saveId ASC)` — verificação de resposta já existente para não-GM.
@@ -388,7 +388,7 @@ O manifesto `src/infra/queries.manifest.js` declara todas as **23 consultas** do
 7. **Audiência prévia de mídia:** antes de referenciar uma `mediaId` em recurso mais amplo (mensagem pública, token público, cena liberada, nota compartilhada), chama-se `mediaService.grantMediaAudience` (expansão monotônica). Mídias de tokens ocultos permanecem privadas até o token ser revelado.
 8. **Convergência da projeção PC (`rev`):** projeções no RTDB exigem `newRev > oldRev` para não-GM; o cliente do Mestre reconcilia divergências no início da sessão e na ativação de cena.
 9. **Unicidade de resposta de resistência:** ID determinístico `save_${saveId}`, bloqueado contra squatting (`!messageId.matches('^save_.*')` nas demais mensagens) e restrito ao responsável pela ficha-alvo ou Mestre.
-10. **Idempotência de operações (`opId`):** toda mutação com `opId` já registrado em `recentOps` (podado em 50 entradas na mesma transação), `appliedEffects[opId]` ou `pendingCosts[opId].status == "applied"` é no-op seguro.
+10. **Idempotência de operações (`opId`):** toda mutação com `opId` já registrado em `recentOps` (podado em 200 entradas na mesma transação), `appliedEffects[opId]` ou `pendingCosts[opId].status == "applied"` é no-op seguro.
 11. **Sequência monotônica do chat (`seq`):** cada mensagem recebe `seq = state/chat.lastSeq + 1` na mesma transação atômica que atualiza `state/chat.lastMessageId = messageId`; `seq` é imutável após a criação.
 
 ---

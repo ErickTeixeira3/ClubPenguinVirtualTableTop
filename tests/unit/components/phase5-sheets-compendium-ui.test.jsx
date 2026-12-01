@@ -204,6 +204,45 @@ describe("Fase 5 UI — Ficha de Personagem e Compêndio", () => {
     });
   });
 
+  it("CMB-6: SheetInventoryTab envia consumableItem na saga ao usar item e não chama onConsumeCharacterItem fora dela", async () => {
+    const onConsumeItem = vi.fn();
+    const triggerRoll = vi.fn(async () => true);
+    const dispatchInv = vi.fn();
+
+    render(
+      <SheetInventoryTab
+        inventory={[{ ...baseChar.inventory.it1, qty: 1 }]}
+        inspectedItemId="it1"
+        inspectedIconPickerOpen={false}
+        confirmDeleteItem={null}
+        dispatchInventory={dispatchInv}
+        canEdit
+        triggerRoll={triggerRoll}
+        pinToRollGroup={() => {}}
+        onUpdateCharacter={() => {}}
+        onConsumeCharacterItem={onConsumeItem}
+        character={baseChar}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Usar/i }));
+    await act(async () => {});
+
+    expect(triggerRoll).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Item: Poção",
+        deferSecondaryDamage: false,
+        consumableItem: expect.objectContaining({
+          itemId: "it1",
+          consumeOnUse: true,
+          qty: 1
+        })
+      })
+    );
+    expect(onConsumeItem).not.toHaveBeenCalled();
+    expect(dispatchInv).toHaveBeenCalledWith({ type: "CLEAR_INSPECTED" });
+  });
+
   it("SheetRollsTab oferece ↑ e ↓, passa skillId de origem na AoE e não adivinha arco", () => {
     const onReorder = vi.fn();
     const onDemarcate = vi.fn();

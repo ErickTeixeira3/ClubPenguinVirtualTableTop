@@ -825,6 +825,63 @@ export async function applyResourceDelta({
   });
 }
 
+export function buildResourceDeductionPatch(currentCharacter, costs = {}) {
+  const patch = {};
+  for (const key of [RESOURCE_KEYS.HP, RESOURCE_KEYS.MP]) {
+    const amount = Number(costs?.[key]) || 0;
+    if (amount <= 0) continue;
+    const pool = currentCharacter?.resources?.[key] || { current: 0, max: 0 };
+    patch[`resources.${key}.current`] = Math.max(
+      0,
+      Number(pool.current || 0) - amount
+    );
+  }
+  return patch;
+}
+
+export function buildInventoryConsumptionPatch(currentCharacter, itemId, amount = 1) {
+  const cleanItemId = trimString(itemId);
+  if (!cleanItemId) {
+    throw new AppError(ERROR_CODES.MISSING_REQUIRED_FIELD, "itemId é obrigatório.");
+  }
+  const item = currentCharacter?.inventory?.[cleanItemId];
+  if (!item) {
+    throw new AppError(
+      ERROR_CODES.INVALID_REFERENCE,
+      "Item não encontrado no inventário.",
+      { itemId: cleanItemId }
+    );
+  }
+  const currentQty = Math.round(Number(item.qty ?? 0));
+  if (currentQty <= 0) {
+    throw new AppError(
+      ERROR_CODES.VALIDATION_FAILED,
+      "O item não possui unidades disponíveis para consumo.",
+      { itemId: cleanItemId }
+    );
+  }
+  const consumeAmount = Math.max(1, Math.round(Number(amount) || 1));
+  const nextQty = currentQty - consumeAmount;
+  if (nextQty <= 0) {
+    return {
+      itemId: cleanItemId,
+      remainingQty: 0,
+      removed: true,
+      patch: {
+        [`inventory.${cleanItemId}`]: deleteField()
+      }
+    };
+  }
+  return {
+    itemId: cleanItemId,
+    remainingQty: nextQty,
+    removed: false,
+    patch: {
+      [`inventory.${cleanItemId}.qty`]: nextQty
+    }
+  };
+}
+
 export async function consumeItem({
   firestoreDb = db,
   campaignId,
@@ -852,33 +909,10 @@ export async function consumeItem({
     nowMs,
     incrementRev: true,
     mutate: (current) => {
-      const item = current?.inventory?.[cleanItemId];
-      if (!item) {
-        throw new AppError(
-          ERROR_CODES.INVALID_REFERENCE,
-          "Item não encontrado no inventário."
-        );
-      }
-      const currentQty = Math.round(Number(item.qty ?? 0));
-      if (currentQty <= 0) {
-        throw new AppError(
-          ERROR_CODES.VALIDATION_FAILED,
-          "O item não possui unidades disponíveis para consumo."
-        );
-      }
-      const nextQty = currentQty - consumeAmount;
-      if (nextQty <= 0) {
-        remainingQty = 0;
-        removed = true;
-        return {
-          [`inventory.${cleanItemId}`]: deleteField()
-        };
-      }
-      remainingQty = nextQty;
-      removed = false;
-      return {
-        [`inventory.${cleanItemId}.qty`]: nextQty
-      };
+      const consumption = buildInventoryConsumptionPatch(current, cleanItemId, consumeAmount);
+      remainingQty = consumption.remainingQty;
+      removed = consumption.removed;
+      return consumption.patch;
     }
   });
 

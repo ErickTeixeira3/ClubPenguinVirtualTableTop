@@ -203,10 +203,12 @@ describe("Fase 2 — Transações e contenção no emulador (2 clientes)", () =>
     expect((await rtdbGet(tokRef1)).val().mp.current).toBe(5);
   });
 
-  it("Caso 3: poda recentOps em no máximo 50 entradas dentro da mesma transação (Firestore e RTDB)", async () => {
+  it("Caso 3: poda recentOps em no máximo RECENT_OPS_LIMIT (200) entradas e protege clock skew (Firestore e RTDB)", async () => {
     const initialOps = {};
-    for (let i = 1; i <= 48; i += 1) {
-      initialOps[`op_${String(i).padStart(2, "0")}`] = 1000 + i;
+    const seedCount = RECENT_OPS_LIMIT - 2;
+    const baseTs = 1_700_000_000_000;
+    for (let i = 1; i <= seedCount; i += 1) {
+      initialOps[`op_${String(i).padStart(3, "0")}`] = baseTs + i;
     }
 
     await env.withSecurityRulesDisabled(async (ctx) => {
@@ -263,8 +265,9 @@ describe("Fase 2 — Transações e contenção no emulador (2 clientes)", () =>
     const rtdbP1 = env.authenticatedContext("player1").database();
     const tokRef = rtdbRef(rtdbP1, tokenSecretPath(CAMPAIGN, "s1", "t_prune"));
 
-    for (let i = 49; i <= 55; i += 1) {
-      const opId = `op_${String(i).padStart(2, "0")}`;
+    for (let i = RECENT_OPS_LIMIT - 1; i <= RECENT_OPS_LIMIT + 5; i += 1) {
+      const opId = `op_${String(i).padStart(3, "0")}`;
+      // Usa relógio local atrasado (1000 < baseTs) para validar proteção contra clock skew (CMB-4)
       await applyFirestoreResourceDelta(dbP1, charRef, {
         resourceKey: RESOURCE_KEYS.HP,
         delta: -1,
@@ -282,16 +285,17 @@ describe("Fase 2 — Transações e contenção no emulador (2 clientes)", () =>
     const fsData = (await getDoc(charRef)).data();
     expect(fsData.resources.hp.current).toBe(93);
     expect(Object.keys(fsData.recentOps)).toHaveLength(RECENT_OPS_LIMIT);
-    expect(fsData.recentOps.op_01).toBeUndefined();
-    expect(fsData.recentOps.op_05).toBeUndefined();
-    expect(fsData.recentOps.op_06).toBe(1006);
-    expect(fsData.recentOps.op_55).toBe(1055);
+    expect(fsData.recentOps.op_001).toBeUndefined();
+    expect(fsData.recentOps.op_005).toBeUndefined();
+    expect(fsData.recentOps.op_006).toBe(baseTs + 6);
+    const lastOpKey = `op_${String(RECENT_OPS_LIMIT + 5).padStart(3, "0")}`;
+    expect(fsData.recentOps[lastOpKey]).toBeGreaterThan(baseTs + seedCount);
 
     const rtdbData = (await rtdbGet(tokRef)).val();
     expect(rtdbData.hp.current).toBe(93);
     expect(Object.keys(rtdbData.recentOps)).toHaveLength(RECENT_OPS_LIMIT);
-    expect(rtdbData.recentOps.op_01).toBeUndefined();
-    expect(rtdbData.recentOps.op_55).toBe(1055);
+    expect(rtdbData.recentOps.op_001).toBeUndefined();
+    expect(rtdbData.recentOps[lastOpKey]).toBeGreaterThan(baseTs + seedCount);
   });
 
   it("Caso 4 (Saga operationRunner): consulta de não-GM exige visibleTo e recuperação conclui sem cobrança dupla", async () => {

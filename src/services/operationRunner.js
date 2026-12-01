@@ -43,6 +43,47 @@ const TERMINAL_OPERATION_STATUSES = new Set([
   MESSAGE_STATUS.FAILED
 ]);
 
+const PERMANENT_SAGA_ERROR_CODES = new Set([
+  ERROR_CODES.VALIDATION_FAILED,
+  ERROR_CODES.PERMISSION_DENIED,
+  ERROR_CODES.INVALID_TYPE,
+  ERROR_CODES.INVALID_ENUM_VALUE,
+  ERROR_CODES.MISSING_REQUIRED_FIELD,
+  ERROR_CODES.OUT_OF_RANGE,
+  ERROR_CODES.INVALID_REFERENCE,
+  ERROR_CODES.NOT_FOUND
+]);
+
+const TRANSIENT_FIREBASE_CODES = new Set([
+  "unavailable",
+  "deadline-exceeded",
+  "aborted",
+  "failed-precondition",
+  "internal",
+  "resource-exhausted",
+  "cancelled"
+]);
+
+const PERMANENT_FIREBASE_CODES = new Set([
+  "permission-denied",
+  "invalid-argument",
+  "not-found"
+]);
+
+export function isPermanentSagaError(error) {
+  if (!error || typeof error !== "object") return false;
+  if (error.details?.transient === true) return false;
+  if (error.code === ERROR_CODES.CLIENT_OUTDATED) return false;
+  const rawCode = String(error.code || "").trim();
+  if (!rawCode) return false;
+  if (PERMANENT_SAGA_ERROR_CODES.has(rawCode)) return true;
+  const normalized = rawCode
+    .toLowerCase()
+    .replace(/^firestore\/|^database\//, "");
+  if (TRANSIENT_FIREBASE_CODES.has(normalized)) return false;
+  return PERMANENT_FIREBASE_CODES.has(normalized);
+}
+
 export async function createPendingOperationMessage({
   firestoreDb = db,
   campaignId,
@@ -56,7 +97,8 @@ export async function createPendingOperationMessage({
   content = "",
   emote = null,
   skillPing = null,
-  roll = null
+  roll = null,
+  writeAdditional = null
 }) {
   assertClientUpToDate();
   if (!campaignId || typeof campaignId !== "string") {
@@ -97,7 +139,8 @@ export async function createPendingOperationMessage({
     content,
     emote,
     skillPing,
-    roll
+    roll,
+    writeAdditional
   });
 
   return {
@@ -136,41 +179,67 @@ export async function runSagaOperation({
   messageId = null,
   opId = null,
   messagePayload = {},
+  writeAdditional = null,
   executeEffects,
   onBeforeEffects = null,
-  onAfterEffects = null
+  onAfterEffects = null,
+  markFailedOnPermanentError = true
 }) {
   const created = await createPendingOperationMessage({
     firestoreDb,
     campaignId,
     messageId,
     opId,
+    writeAdditional: writeAdditional ?? messagePayload?.writeAdditional ?? null,
     ...messagePayload
   });
 
-  if (typeof onBeforeEffects === "function") {
-    await onBeforeEffects({
-      opId: created.opId,
-      messageId: created.messageId,
-      campaignId
-    });
-  }
+  let effectResult = null;
+  try {
+    if (typeof onBeforeEffects === "function") {
+      await onBeforeEffects({
+        opId: created.opId,
+        messageId: created.messageId,
+        campaignId,
+        message: created.payload,
+        roll: created.payload?.roll || null
+      });
+    }
 
-  const effectResult =
-    typeof executeEffects === "function"
-      ? await executeEffects({
-          opId: created.opId,
+    effectResult =
+      typeof executeEffects === "function"
+        ? await executeEffects({
+            opId: created.opId,
+            messageId: created.messageId,
+            campaignId,
+            message: created.payload,
+            roll: created.payload?.roll || null
+          })
+        : null;
+  } catch (err) {
+    if (markFailedOnPermanentError && isPermanentSagaError(err)) {
+      try {
+        await commitOperationStatus({
+          firestoreDb,
+          campaignId,
           messageId: created.messageId,
-          campaignId
-        })
-      : null;
+          status: MESSAGE_STATUS.FAILED
+        });
+      } catch {
+        // Preserva o erro permanente original se o status failed não puder ser gravado.
+      }
+    }
+    throw err;
+  }
 
   if (typeof onAfterEffects === "function") {
     await onAfterEffects({
       opId: created.opId,
       messageId: created.messageId,
       campaignId,
-      effectResult
+      effectResult,
+      message: created.payload,
+      roll: created.payload?.roll || null
     });
   }
 
@@ -185,7 +254,12 @@ export async function runSagaOperation({
     opId: created.opId,
     messageId: created.messageId,
     status: MESSAGE_STATUS.COMMITTED,
-    effectResult
+    effectResult,
+    seq: created.seq,
+    payload: {
+      ...created.payload,
+      status: MESSAGE_STATUS.COMMITTED
+    }
   };
 }
 
@@ -225,7 +299,9 @@ export async function recoverPendingOperations({
   uid,
   isGM = false,
   executeRecoveryEffects,
-  markFailedOnError = false
+  filterMessage = null,
+  markFailedOnError = false,
+  markFailedOnPermanentError = true
 }) {
   if (typeof executeRecoveryEffects !== "function") {
     throw new AppError(
@@ -250,6 +326,9 @@ export async function recoverPendingOperations({
     if (!message.opId) {
       continue;
     }
+    if (typeof filterMessage === "function" && !filterMessage(message)) {
+      continue;
+    }
 
     try {
       const effectResult = await executeRecoveryEffects(message);
@@ -265,18 +344,27 @@ export async function recoverPendingOperations({
         effectResult
       });
     } catch (err) {
-      if (markFailedOnError) {
-        await commitOperationStatus({
-          firestoreDb,
-          campaignId,
-          messageId: message.id,
-          status: MESSAGE_STATUS.FAILED
-        });
+      const permanent = isPermanentSagaError(err);
+      let markedFailed = false;
+      if (markFailedOnError || (markFailedOnPermanentError && permanent)) {
+        try {
+          await commitOperationStatus({
+            firestoreDb,
+            campaignId,
+            messageId: message.id,
+            status: MESSAGE_STATUS.FAILED
+          });
+          markedFailed = true;
+        } catch {
+          // Mantém erro original se a gravação do status terminal falhar.
+        }
       }
       failed.push({
         messageId: message.id,
         opId: message.opId,
-        error: err
+        error: err,
+        permanent,
+        markedFailed
       });
     }
   }

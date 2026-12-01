@@ -333,13 +333,19 @@ function MainAppInner({
     enabled: Boolean(campaignId && user)
   });
 
+  const activeSceneId = campaign?.activeSceneId || scenesApi.activeScene?.id || null;
+
   useRefereeLoop({
     campaignId,
     isRealGM,
     isMainWindow: true,
     tokens: liveTokensWithSecrets,
     tokenSecretsById: secretsByTokenId,
-    characters: allCharacters
+    characters: allCharacters,
+    activeSceneId,
+    tokensLoaded: tokensApi.loaded,
+    charactersLoaded: charactersApi.loaded,
+    knownSceneIds: null
   });
 
   usePendingSagaRecovery({
@@ -350,6 +356,7 @@ function MainAppInner({
     user,
     allCharacters,
     liveTokens: liveTokensWithSecrets,
+    activeSceneId,
     ready: Boolean(
       campaignId && user?.uid && charactersApi.loaded && tokensApi.loaded
     ),

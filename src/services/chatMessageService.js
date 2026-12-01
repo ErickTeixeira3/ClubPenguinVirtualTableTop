@@ -444,10 +444,10 @@ export async function sendSkillPingChatMessage(options = {}) {
 }
 
 /**
- * Orquestra a rolagem no navegador (U2) e persiste somente o contrato v2.
- * Custos são registrados como saga pending -> efeito idempotente -> committed.
+ * Monta as opções canônicas v2 de mensagem de rolagem no navegador (U2),
+ * sem executar efeitos colaterais de saga (orquestrados em `combatService.js`).
  */
-export async function executeChatRollMessage(options = {}) {
+export function buildChatRollMessageOptions(options = {}) {
   const sender = buildSenderFromLegacyOptions(options);
   const character = options.character || null;
   const rng = options.rng || Math.random;
@@ -590,28 +590,60 @@ export async function executeChatRollMessage(options = {}) {
     typeof (options.secondaryCritFormula ?? options.critFormula) === "string"
       ? (options.secondaryCritFormula ?? options.critFormula).trim()
       : "";
+  const baseCosts = Array.isArray(options.costs)
+    ? [...options.costs]
+    : options.cost?.resource && Number(options.cost?.amount) > 0
+      ? [
+          {
+            kind: "resource",
+            characterId: character?.id || null,
+            resource: options.cost.resource,
+            amount: Number(options.cost.amount),
+            ...(options.actorToken?.id
+              ? { actorTokenId: options.actorToken.id }
+              : {}),
+            ...(options.sceneId ? { sceneId: options.sceneId } : {})
+          }
+        ]
+      : [];
+  const consumableItem =
+    options.consumableItem?.consumeOnUse && options.consumableItem?.itemId
+      ? {
+          itemId: String(options.consumableItem.itemId).trim(),
+          consumeOnUse: true
+        }
+      : null;
+  const hasConsumableItem = Boolean(character?.id && consumableItem?.itemId);
+  if (
+    hasConsumableItem &&
+    !baseCosts.some(
+      (entry) =>
+        entry?.kind === "combat_items" &&
+        Array.isArray(entry.items) &&
+        entry.items.some(
+          (item) => (item?.id || item?.sourceId) === consumableItem.itemId
+        )
+    )
+  ) {
+    baseCosts.push({
+      kind: "combat_items",
+      characterId: character.id,
+      items: [
+        {
+          sourceType: "item",
+          id: consumableItem.itemId,
+          consumeOnUse: true
+        }
+      ]
+    });
+  }
   const roll = {
     kind,
     title: options.title || "Rolagem",
     icon: options.icon || null,
     color: options.categoryColor || options.color || "#02529c",
     rolls,
-    costs: Array.isArray(options.costs)
-      ? options.costs
-      : options.cost?.resource && Number(options.cost?.amount) > 0
-        ? [
-            {
-              kind: "resource",
-              characterId: character?.id || null,
-              resource: options.cost.resource,
-              amount: Number(options.cost.amount),
-              ...(options.actorToken?.id
-                ? { actorTokenId: options.actorToken.id }
-                : {}),
-              ...(options.sceneId ? { sceneId: options.sceneId } : {})
-            }
-          ]
-        : [],
+    costs: baseCosts,
     targets: targetFacts.targets || [],
     hitEvaluation: targetFacts.hitEvaluation || {
       status: HIT_EVALUATION_STATUS.NONE,
@@ -655,43 +687,16 @@ export async function executeChatRollMessage(options = {}) {
       : options.writeAdditional || null
   };
   const cost = options.cost;
-  const hasCost = Number(cost?.amount) > 0 && cost?.resource;
-  const executeEffects =
-    typeof options.executeEffects === "function"
-      ? options.executeEffects
-      : hasCost && typeof options.onDeductResource === "function"
-        ? async ({ opId }) => {
-            const current = Number(character?.resources?.[cost.resource]?.current || 0);
-            return options.onDeductResource(
-              character?.id,
-              cost.resource,
-              Math.max(0, current - Number(cost.amount)),
-              { amount: Number(cost.amount), opId }
-            );
-          }
-        : null;
-  if (!executeEffects) {
-    return createChatMessage(messageOptions);
-  }
-  const opId = options.opId || createId(ID_PREFIXES.OPERATION);
-  const pending = await createChatMessage({
-    ...messageOptions,
-    status: MESSAGE_STATUS.PENDING,
-    opId
-  });
-  await executeEffects({
-    opId,
-    messageId: pending.id,
-    message: pending,
-    roll
-  });
-  await updateMessageStatus({
-    firestoreDb: options.firestoreDb || db,
-    campaignId: options.campaignId,
-    messageId: pending.id,
-    status: MESSAGE_STATUS.COMMITTED
-  });
-  return { ...pending, status: MESSAGE_STATUS.COMMITTED };
+  const hasResourceCost = Boolean(Number(cost?.amount) > 0 && cost?.resource);
+  return {
+    messageOptions,
+    roll,
+    character,
+    cost: hasResourceCost ? cost : null,
+    hasResourceCost,
+    consumableItem: hasConsumableItem ? consumableItem : null,
+    hasConsumableItem
+  };
 }
 
 export async function softDeleteChatMessage({

@@ -191,6 +191,7 @@ vi.mock("../../../src/components/layout/QuickActionsHotbar.jsx", () => ({
   default: () => <div data-testid="quick-actions-hotbar" />
 }));
 
+const { usePendingSagaRecovery } = await import("../../../src/hooks/usePendingSagaRecovery.js");
 const { default: StandaloneSheetApp } = await import("../../../src/app/StandaloneSheetApp.jsx");
 const { default: TurnPolicyProvider } = await import("../../../src/contexts/TurnPolicyProvider.jsx");
 const { default: TargetSelectionProvider } = await import("../../../src/contexts/TargetSelectionProvider.jsx");
@@ -288,6 +289,12 @@ describe("Fase 11 UI — StandaloneSheetApp (PERF-03 / FUN-25)", () => {
     expect(state.chatRollsHookCalls).toBe(0);
     expect(state.scenesHookCalls).toBe(0);
     expect(state.fogHookCalls).toBe(0);
+    expect(usePendingSagaRecovery).toHaveBeenCalledWith(
+      expect.objectContaining({
+        characterIdFilter: "char_42",
+        activeSceneId: "sc1"
+      })
+    );
   });
 
   it("exibe estado de não encontrada quando a ficha é inacessível após carregar", () => {
@@ -389,6 +396,80 @@ describe("Fase 11 UI — CombatActionsProvider (FUN-04) e TurnPolicy injetável"
     await waitFor(() => {
       expect(state.notifyError).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it("CMB-6: CombatActionsProvider bloqueia consumível com qty <= 0 e repassa consumableItem na saga quando disponível", async () => {
+    const charInv = {
+      id: "c_inv",
+      name: "Pinguim",
+      ownerId: "p1",
+      inventory: {
+        it_zero: { id: "it_zero", name: "Vazio", qty: 0, consumeOnUse: true },
+        it_ok: { id: "it_ok", name: "Poção", qty: 2, consumeOnUse: true }
+      }
+    };
+
+    function ConsumableProbe() {
+      const { handleExecuteSheetRoll } = useCombatActions();
+      return (
+        <div>
+          <button
+            type="button"
+            onClick={() =>
+              handleExecuteSheetRoll({
+                title: "Item: Vazio",
+                primaryFormula: "1d4",
+                consumableItem: { itemId: "it_zero", consumeOnUse: true, qty: 0 }
+              })
+            }
+          >
+            Usar Vazio
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              handleExecuteSheetRoll({
+                title: "Item: Poção",
+                primaryFormula: "2d4",
+                consumableItem: { itemId: "it_ok", consumeOnUse: true, qty: 2 }
+              })
+            }
+          >
+            Usar Poção
+          </button>
+        </div>
+      );
+    }
+
+    render(
+      <TurnPolicyProvider>
+        <TargetSelectionProvider>
+          <CombatActionsProvider
+            characters={[charInv]}
+            allCharacters={[charInv]}
+            canEditCharacter={() => true}
+            executeRoll={state.executeRoll}
+            sendSkillPing={state.sendSkillPing}
+          >
+            <ConsumableProbe />
+          </CombatActionsProvider>
+        </TargetSelectionProvider>
+      </TurnPolicyProvider>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Usar Vazio" }));
+    expect(state.executeRoll).not.toHaveBeenCalled();
+    expect(state.notifyError).toHaveBeenCalledWith(
+      "O item não possui unidades disponíveis para consumo."
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Usar Poção" }));
+    await waitFor(() => expect(state.executeRoll).toHaveBeenCalledTimes(1));
+    expect(state.executeRoll).toHaveBeenCalledWith(
+      expect.objectContaining({
+        consumableItem: { itemId: "it_ok", consumeOnUse: true, qty: 2 }
+      })
+    );
   });
 
   it("SavingThrowCoordinator renderiza CombatModals quando showDamageModal=true", () => {

@@ -30,7 +30,7 @@ export const DEFAULT_MAP_DIMENSIONS = deepFreeze({
   heightPx: 1080
 });
 export const CHAT_PAGE_SIZE = 50;
-export const RECENT_OPS_LIMIT = 50;
+export const RECENT_OPS_LIMIT = 200;
 
 export const ROLL_KINDS = deepFreeze({
   ATTACK: "attack",

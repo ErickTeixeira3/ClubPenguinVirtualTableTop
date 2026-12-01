@@ -72,11 +72,15 @@ export function pruneRecentOps(
       ? timestampMs
       : systemClock.now();
 
+  let maxExistingTs = -1;
   const existing = {};
   if (recentOps && typeof recentOps === "object" && !Array.isArray(recentOps)) {
     for (const [k, v] of Object.entries(recentOps)) {
       if (!UNSAFE_KEYS.has(k) && typeof k === "string" && k.trim() && typeof v === "number" && Number.isFinite(v)) {
         existing[k] = v;
+        if (v > maxExistingTs) {
+          maxExistingTs = v;
+        }
       }
     }
   }
@@ -88,12 +92,19 @@ export function pruneRecentOps(
     };
   }
 
+  // Garante timestamp monotônico (estilo HLC) para o opId recém-gravado nunca ser
+  // descartado na própria poda caso o relógio local do cliente esteja atrasado.
+  const effectiveTs = Math.max(
+    safeTs,
+    maxExistingTs >= 0 ? maxExistingTs + 1 : 0
+  );
+
   const entries = Object.entries(existing).map(([k, ts]) => ({
     key: k,
     ts,
     isNew: false
   }));
-  entries.push({ key: cleanOpId, ts: safeTs, isNew: true });
+  entries.push({ key: cleanOpId, ts: effectiveTs, isNew: true });
 
   entries.sort((a, b) => {
     if (a.ts !== b.ts) return a.ts - b.ts;
@@ -233,6 +244,7 @@ export async function runRtdbIdempotentTransaction(
     applied: false,
     duplicate: false,
     missing: false,
+    aborted: false,
     value: null
   };
 
@@ -242,6 +254,7 @@ export async function runRtdbIdempotentTransaction(
         applied: false,
         duplicate: false,
         missing: true,
+        aborted: false,
         value: null
       };
       // Retorna null na passagem especulativa inicial para o servidor devolver o snapshot real caso exista.
@@ -259,6 +272,7 @@ export async function runRtdbIdempotentTransaction(
         applied: false,
         duplicate: true,
         missing: false,
+        aborted: false,
         value: currentObj
       };
       return undefined;
@@ -269,6 +283,17 @@ export async function runRtdbIdempotentTransaction(
         ? mutate(currentObj, { opId: cleanOpId, nowMs: resolvedNow })
         : { ...currentObj };
 
+    if (nextObj === undefined) {
+      status = {
+        applied: false,
+        duplicate: false,
+        missing: false,
+        aborted: true,
+        value: currentObj
+      };
+      return undefined;
+    }
+
     const finalObj = {
       ...nextObj,
       recentOps: pruned.recentOps
@@ -278,6 +303,7 @@ export async function runRtdbIdempotentTransaction(
       applied: true,
       duplicate: false,
       missing: false,
+      aborted: false,
       value: finalObj
     };
     return finalObj;
@@ -296,6 +322,7 @@ export async function runRtdbIdempotentTransaction(
     committed: Boolean(txResult?.committed),
     applied: status.applied,
     duplicate: status.duplicate,
+    aborted: status.aborted,
     data: snapshotVal
   };
 }
@@ -308,48 +335,34 @@ export async function applyRtdbResourceDelta(
 
   let previousValue = null;
   let nextValue = null;
+  let abortedReason = null;
 
   const result = await runRtdbIdempotentTransaction(targetRef, {
     opId,
     nowMs,
     limit,
     mutate: (current) => {
-      const legacyCurrentKey = resourceKey === RESOURCE_KEYS.HP ? "hpCurrent" : "mpCurrent";
-      const legacyMaxKey = resourceKey === RESOURCE_KEYS.HP ? "hpMax" : "mpMax";
       const v2Pool = current?.[resourceKey];
-
-      if (v2Pool && typeof v2Pool === "object") {
-        const currentVal = Number(v2Pool.current ?? 0);
-        const hasMax = typeof v2Pool.max === "number" && Number.isFinite(v2Pool.max);
-        const maxVal = hasMax ? v2Pool.max : Number.POSITIVE_INFINITY;
-        const clamped = Math.max(0, Math.min(maxVal, currentVal + delta));
-        previousValue = currentVal;
-        nextValue = clamped;
-        return {
-          ...current,
-          [resourceKey]: {
-            ...v2Pool,
-            current: clamped
-          }
-        };
-      }
-
-      if (typeof current?.showBarsToPlayers === "boolean" && current?.[legacyCurrentKey] === undefined) {
+      if (!v2Pool || typeof v2Pool !== "object") {
         previousValue = null;
         nextValue = null;
-        return current;
+        abortedReason = "no_pool";
+        return undefined;
       }
 
-      const currentVal = Number(current?.[legacyCurrentKey] ?? 0);
-      const hasMax =
-        typeof current?.[legacyMaxKey] === "number" && Number.isFinite(current[legacyMaxKey]);
-      const maxVal = hasMax ? current[legacyMaxKey] : Number.POSITIVE_INFINITY;
+      const currentVal = Number(v2Pool.current ?? 0);
+      const hasMax = typeof v2Pool.max === "number" && Number.isFinite(v2Pool.max);
+      const maxVal = hasMax ? v2Pool.max : Number.POSITIVE_INFINITY;
       const clamped = Math.max(0, Math.min(maxVal, currentVal + delta));
       previousValue = currentVal;
       nextValue = clamped;
+      abortedReason = null;
       return {
         ...current,
-        [legacyCurrentKey]: clamped
+        [resourceKey]: {
+          ...v2Pool,
+          current: clamped
+        }
       };
     }
   });
@@ -358,6 +371,7 @@ export async function applyRtdbResourceDelta(
     ...result,
     resourceKey,
     previousValue,
-    value: nextValue
+    value: nextValue,
+    ...(abortedReason ? { reason: abortedReason } : {})
   };
 }

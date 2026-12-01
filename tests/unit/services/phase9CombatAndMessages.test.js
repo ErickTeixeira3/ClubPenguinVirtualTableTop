@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fakeDb, resetFakeDb } from "../../support/fakeFirebase.js";
+const { databaseModule, fakeDb, resetFakeDb } = await import("../../support/fakeFirebase.js");
 
 vi.mock("firebase/firestore", async () => (await import("../../support/fakeFirebase.js")).firestoreModule);
 vi.mock("firebase/database", async () => (await import("../../support/fakeFirebase.js")).databaseModule);
@@ -7,7 +7,6 @@ vi.mock("../../../src/infra/firebase.js", async () => (await import("../../suppo
 
 const {
   createChatMessage,
-  executeChatRollMessage,
   sendEmoteChatMessage,
   sendSkillPingChatMessage,
   sendTextChatMessage
@@ -16,18 +15,26 @@ const {
   applyCharacterCostsIdempotently,
   applyCombatEffect,
   consumeCombatCosts,
+  deductActorResources,
+  executeChatRollMessage,
+  executeCostedRollSaga,
   recoverActorPendingSagas
 } = await import("../../../src/services/combatService.js");
+const { applyRtdbResourceDelta } = await import(
+  "../../../src/infra/transactions.js"
+);
 const runtimeConfigService = await import(
   "../../../src/services/runtimeConfigService.js"
 );
 const { ERROR_CODES } = await import("../../../src/domain/errors.js");
-const { evaluatePendingMessage } = await import(
-  "../../../src/services/refereeService.js"
-);
-const { buildPendingAllyCost } = await import(
-  "../../../src/services/allyCostService.js"
-);
+const {
+  buildPendingHitEvaluationsQuery,
+  evaluatePendingMessage
+} = await import("../../../src/services/refereeService.js");
+const {
+  applyPendingAllyCost,
+  buildPendingAllyCost
+} = await import("../../../src/services/allyCostService.js");
 const { resolveSpeakerIdentity, toMessageSender } = await import(
   "../../../src/domain/speakerIdentity.js"
 );
@@ -434,7 +441,26 @@ describe("Fase 9 — speakerIdentity, chatMessageService, combatService e refere
     });
   });
 
-  it("recoverActorPendingSagas não commita silenciosamente quando ficha ou token NPC ainda não carregou", async () => {
+  it("recoverActorPendingSagas distingue ausência transitória de erro permanente (CMB-3)", async () => {
+    // char_p1 existe no banco mas ainda não chegou no array allCharacters -> transitório (fica pending)
+    fakeDb.collections.set("campaigns/camp_1/characters", [
+      {
+        id: "char_p1",
+        campaignId: "camp_1",
+        type: "pc",
+        ownerId: "p1",
+        isDeleted: false,
+        resources: { hp: { current: 25, max: 25 }, mp: { current: 10, max: 10 } }
+      },
+      {
+        id: "char_deleted",
+        campaignId: "camp_1",
+        type: "pc",
+        ownerId: "p1",
+        isDeleted: true,
+        resources: { hp: { current: 25, max: 25 }, mp: { current: 10, max: 10 } }
+      }
+    ]);
     fakeDb.collections.set("campaigns/camp_1/messages", [
       {
         id: "msg_pend_missing_char",
@@ -476,6 +502,47 @@ describe("Fase 9 — speakerIdentity, chatMessageService, combatService e refere
             }
           ]
         }
+      },
+      {
+        id: "msg_pend_deleted_char",
+        campaignId: "camp_1",
+        type: "roll",
+        seq: 3,
+        visibility: "public",
+        visibleTo: ["ALL"],
+        sender: { uid: "p1", characterId: "char_deleted", displayName: "Fantasma", image: { mediaId: null, url: null } },
+        status: "pending",
+        opId: "op_deleted_char",
+        roll: {
+          kind: "attack",
+          title: "Gelo",
+          costs: [{ kind: "resource", characterId: "char_deleted", resource: "mp", amount: 2 }]
+        }
+      },
+      {
+        id: "msg_pend_removed_npc_active",
+        campaignId: "camp_1",
+        type: "roll",
+        seq: 4,
+        visibility: "public",
+        visibleTo: ["ALL"],
+        sender: { uid: "p1", characterId: "char_npc", displayName: "Goblin", image: { mediaId: null, url: null } },
+        status: "pending",
+        opId: "op_removed_npc_active",
+        roll: {
+          kind: "attack",
+          title: "Mordida",
+          costs: [
+            {
+              kind: "resource",
+              characterId: "char_npc",
+              actorTokenId: "tok_npc_removed",
+              sceneId: "sc_active",
+              resource: "mp",
+              amount: 2
+            }
+          ]
+        }
       }
     ]);
 
@@ -483,14 +550,45 @@ describe("Fase 9 — speakerIdentity, chatMessageService, combatService e refere
       campaignId: "camp_1",
       uid: "p1",
       isGM: false,
+      activeSceneId: "sc_active",
       allCharacters: [{ id: "char_npc", type: "npc", ownerId: "gm1" }],
       liveTokens: []
     });
     expect(res.recovered).toEqual([]);
-    expect(res.failed).toHaveLength(2);
+    expect(res.failed).toHaveLength(4);
     expect(
       fakeDb.writes.some((w) => w.op === "update" && w.payload?.status === "committed")
     ).toBe(false);
+
+    const statusUpdates = fakeDb.writes
+      .filter((w) => w.op === "update" && w.payload?.status === "failed")
+      .map((w) => w.path);
+    expect(statusUpdates).toEqual([
+      "campaigns/camp_1/messages/msg_pend_deleted_char",
+      "campaigns/camp_1/messages/msg_pend_removed_npc_active"
+    ]);
+
+    // Filtro por ficha (StandaloneSheetApp) isola apenas sagas daquela ficha
+    fakeDb.writes.length = 0;
+    const filtered = await recoverActorPendingSagas({
+      campaignId: "camp_1",
+      uid: "p1",
+      isGM: false,
+      characterIdFilter: "char_p1",
+      allCharacters: [
+        {
+          id: "char_p1",
+          campaignId: "camp_1",
+          type: "pc",
+          ownerId: "p1",
+          resources: { hp: { current: 25, max: 25 }, mp: { current: 10, max: 10 } },
+          recentOps: {},
+          rev: 0
+        }
+      ]
+    });
+    expect(filtered.recovered.map((r) => r.messageId)).toEqual(["msg_pend_missing_char"]);
+    expect(filtered.failed).toEqual([]);
   });
 
   it("sendSkillPingChatMessage preserva skillPing.rollKind no contrato v2", async () => {
@@ -526,6 +624,234 @@ describe("Fase 9 — speakerIdentity, chatMessageService, combatService e refere
       formula: "1d8 + @forca",
       critFormula: "3d8 + @forca",
       deferred: true
+    });
+  });
+
+  it("CMB-2: executeChatRollMessage e executeCostedRollSaga compartilham o contrato no_actor_token para NPC sem token", async () => {
+    const npc = { id: "char_npc", type: "npc", ownerId: "gm1", name: "Goblin" };
+    const deductRes = await deductActorResources({
+      campaignId: "camp_1",
+      campaign: { gmId: "gm1" },
+      character: npc,
+      actorToken: null,
+      costs: { mp: 3 },
+      opId: "op_npc_notok"
+    });
+    expect(deductRes).toMatchObject({
+      deducted: false,
+      applied: false,
+      template: true,
+      reason: "no_actor_token"
+    });
+
+    const sagaRes = await executeCostedRollSaga({
+      campaignId: "camp_1",
+      campaign: { gmId: "gm1" },
+      character: npc,
+      actorToken: null,
+      costs: { mp: 3 },
+      opId: "op_saga_notok",
+      messagePayload: {
+        sender: { uid: "gm1", characterId: "char_npc", displayName: "Goblin", image: { mediaId: null, url: null } },
+        gmId: "gm1",
+        roll: {
+          kind: "attack",
+          title: "Raio",
+          costs: [{ kind: "resource", characterId: "char_npc", resource: "mp", amount: 3 }],
+          targets: [],
+          hitEvaluation: { status: "none", results: [] },
+          allyCostOps: [],
+          appliedEffects: {}
+        }
+      }
+    });
+    expect(sagaRes.status).toBe("committed");
+    expect(sagaRes.effectResult).toMatchObject({ reason: "no_actor_token" });
+
+    const chatRes = await executeChatRollMessage({
+      campaignId: "camp_1",
+      campaign: { gmId: "gm1" },
+      gmId: "gm1",
+      user: { uid: "gm1" },
+      character: npc,
+      actorToken: null,
+      title: "Raio",
+      primaryFormula: "1d20",
+      cost: { resource: "mp", amount: 3 }
+    });
+    expect(chatRes.status).toBe("committed");
+  });
+
+  it("CMB-5: applyRtdbResourceDelta sem pool aborta sem gravar recentOps e applyCombatEffect rejeita sem gravar appliedEffects", async () => {
+    const secretPath = "vtt_realtime/camp_1/tokenSecrets/sc_1/tok_nopool";
+    fakeDb.rtdb[secretPath] = {
+      defense: 12,
+      showBarsToPlayers: false,
+      hp: { current: 10, max: 10 }
+      // sem pool de mp!
+    };
+    const secretRef = databaseModule.ref({}, secretPath);
+    const txRes = await applyRtdbResourceDelta(secretRef, {
+      resourceKey: "mp",
+      delta: -3,
+      opId: "op_nopool_1"
+    });
+    expect(txRes).toMatchObject({
+      committed: false,
+      applied: false,
+      aborted: true,
+      reason: "no_pool"
+    });
+    expect(fakeDb.rtdb[secretPath].recentOps).toBeUndefined();
+
+    fakeDb.collections.set("campaigns/camp_1/messages", [
+      { id: "msg_mp_eff", roll: { appliedEffects: {} } }
+    ]);
+    await expect(
+      applyCombatEffect({
+        campaignId: "camp_1",
+        user: { uid: "gm1" },
+        opId: "op_eff_nopool",
+        message: {
+          id: "msg_mp_eff",
+          roll: { targets: [{ tokenId: "tok_nopool", sceneId: "sc_1", label: "Armadilha" }] }
+        },
+        baseValue: 4,
+        scaleMode: "full",
+        effectType: "mp_damage",
+        targetToken: { id: "tok_nopool", kind: "free", label: "Armadilha", rev: 0 }
+      })
+    ).rejects.toMatchObject({ code: ERROR_CODES.VALIDATION_FAILED });
+
+    expect(
+      fakeDb.writes.some(
+        (w) =>
+          w.path === "campaigns/camp_1/messages/msg_mp_eff" &&
+          "roll.appliedEffects.op_eff_nopool" in (w.payload || {})
+      )
+    ).toBe(false);
+  });
+
+  it("CMB-6 e CMB-7: consumeItem via saga remove última unidade e applyPendingAllyCost unifica desconto de inventário", async () => {
+    fakeDb.collections.set("campaigns/camp_1/characters", [
+      {
+        id: "char_p1",
+        campaignId: "camp_1",
+        type: "pc",
+        ownerId: "p1",
+        resources: { hp: { current: 20, max: 20 }, mp: { current: 10, max: 10 } },
+        inventory: {
+          it_last: { id: "it_last", name: "Elixir", qty: 1, consumeOnUse: true },
+          it_empty: { id: "it_empty", name: "Frasco Vazio", qty: 0, consumeOnUse: true }
+        },
+        recentOps: {},
+        rev: 0
+      }
+    ]);
+    fakeDb.collections.set("campaigns/camp_1/pendingCosts", [
+      {
+        id: "op_ally_item",
+        opId: "op_ally_item",
+        campaignId: "camp_1",
+        characterId: "char_p1",
+        sourceMessageId: "msg_src",
+        costs: { mp: 2 },
+        itemId: "it_last",
+        createdBy: "p1",
+        status: "pending"
+      },
+      {
+        id: "op_ally_empty",
+        opId: "op_ally_empty",
+        campaignId: "camp_1",
+        characterId: "char_p1",
+        sourceMessageId: "msg_src",
+        costs: {},
+        itemId: "it_empty",
+        createdBy: "p1",
+        status: "pending"
+      }
+    ]);
+
+    // Item com qty=0 é rejeitado em applyPendingAllyCost (regra unificada CMB-7)
+    await expect(
+      applyPendingAllyCost({
+        campaignId: "camp_1",
+        opId: "op_ally_empty",
+        appliedBy: "p1"
+      })
+    ).rejects.toMatchObject({ code: ERROR_CODES.VALIDATION_FAILED });
+
+    // Item com qty=1 é removido com deleteField()
+    const allyRes = await applyPendingAllyCost({
+      campaignId: "camp_1",
+      opId: "op_ally_item",
+      appliedBy: "p1"
+    });
+    expect(allyRes.applied).toBe(true);
+    const allyCharWrite = fakeDb.writes.find(
+      (w) => w.op === "txUpdate" && w.path === "campaigns/camp_1/characters/char_p1"
+    );
+    expect(allyCharWrite?.payload?.["inventory.it_last"]).toEqual({ __op: "deleteField" });
+    expect(allyCharWrite?.payload?.["resources.mp.current"]).toBe(8);
+
+    // Saga com consumableItem em executeChatRollMessage quando qty=0 falha e marca mensagem como failed
+    await expect(
+      executeChatRollMessage({
+        campaignId: "camp_1",
+        gmId: "gm1",
+        user: { uid: "p1" },
+        character: fakeDb.collections.get("campaigns/camp_1/characters")[0],
+        title: "Item: Frasco Vazio",
+        primaryFormula: "1d4",
+        deferSecondaryDamage: false,
+        consumableItem: { itemId: "it_empty", consumeOnUse: true },
+        opId: "op_use_empty"
+      })
+    ).rejects.toMatchObject({ code: ERROR_CODES.VALIDATION_FAILED });
+    expect(
+      fakeDb.writes.some(
+        (w) => w.op === "update" && w.payload?.status === "failed"
+      )
+    ).toBe(true);
+  });
+
+  it("CMB-8: buildPendingHitEvaluationsQuery filtra isDeleted==false e evaluatePendingMessage encerra alvo removido", async () => {
+    const q = buildPendingHitEvaluationsQuery({ campaignId: "camp_1" });
+    expect(q.constraints).toEqual([
+      { kind: "where", field: "isDeleted", op: "==", value: false },
+      { kind: "where", field: "roll.hitEvaluation.status", op: "==", value: "pending" },
+      { kind: "orderBy", field: "seq", dir: "asc" }
+    ]);
+
+    const msgRemoved = {
+      id: "msg_removed_target",
+      sender: { uid: "p1" },
+      roll: {
+        kind: "attack",
+        rolls: [{ total: 15, isCrit: false, isFumble: false }],
+        targets: [
+          { tokenId: "tok_alive", sceneId: "sc_1", characterId: null, label: "Vivo" },
+          { tokenId: "tok_deleted", sceneId: "sc_1", characterId: null, label: "Morto" }
+        ],
+        hitEvaluation: { status: "pending", results: [] }
+      }
+    };
+    fakeDb.collections.set("campaigns/camp_1/messages", [msgRemoved]);
+
+    const res = await evaluatePendingMessage({
+      campaignId: "camp_1",
+      message: msgRemoved,
+      tokens: [{ id: "tok_alive", kind: "npc", label: "Vivo", sceneId: "sc_1" }],
+      tokenSecretsById: { tok_alive: { defense: 13 } },
+      activeSceneId: "sc_1",
+      tokensLoaded: true,
+      charactersLoaded: true
+    });
+    expect(res.updated).toBe(true);
+    expect(res.evaluation).toEqual({
+      status: "done",
+      results: [{ tokenId: "tok_alive", hit: true, crit: false, fumble: false }]
     });
   });
 });

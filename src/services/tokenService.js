@@ -951,6 +951,13 @@ export async function adjustTokenResource({
     opId: resolvedOpId
   });
 
+  if (txResult.reason === "no_pool" || (!txResult.applied && !txResult.duplicate)) {
+    return {
+      ...txResult,
+      bars: null
+    };
+  }
+
   const latestSecret = txResult.data ? normalizeTokenSecret(txResult.data) : null;
   const nextBars = latestSecret ? projectPublicBars(latestSecret) : null;
 

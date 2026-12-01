@@ -78,10 +78,12 @@ vi.mock("../../../src/infra/firebase.js", () => ({ db: {}, DEFAULT_CAMPAIGN_ID: 
 
 const {
   buildPendingOperationsQuery,
+  isPermanentSagaError,
   pruneRecentOps,
   recoverPendingOperations,
   runSagaOperation
 } = await import("../../../src/services/operationRunner.js");
+const { AppError } = await import("../../../src/domain/errors.js");
 
 beforeEach(() => {
   mockStore.clear();
@@ -110,7 +112,7 @@ const validRoll = {
 };
 
 describe("pruneRecentOps", () => {
-  it("detecta operação duplicada sem modificar e poda acima de RECENT_OPS_LIMIT (50)", () => {
+  it("detecta operação duplicada sem modificar e poda acima de RECENT_OPS_LIMIT (200)", () => {
     const existing = {};
     for (let i = 1; i <= RECENT_OPS_LIMIT; i += 1) {
       existing[`op_${i}`] = 1000 + i;
@@ -120,12 +122,29 @@ describe("pruneRecentOps", () => {
     expect(dup.alreadyApplied).toBe(true);
     expect(Object.keys(dup.recentOps)).toHaveLength(RECENT_OPS_LIMIT);
 
-    const added = pruneRecentOps(existing, "op_51", 5000);
+    const added = pruneRecentOps(existing, "op_new", 5000);
     expect(added.alreadyApplied).toBe(false);
     expect(Object.keys(added.recentOps)).toHaveLength(RECENT_OPS_LIMIT);
     expect(added.recentOps.op_1).toBeUndefined();
     expect(added.recentOps.op_2).toBe(1002);
-    expect(added.recentOps.op_51).toBe(5000);
+    expect(added.recentOps.op_new).toBe(5000);
+  });
+
+  it("CMB-4: relógio local atrasado (clock skew) não descarta o opId recém-gravado na poda", () => {
+    const existing = {};
+    for (let i = 1; i <= RECENT_OPS_LIMIT; i += 1) {
+      existing[`op_${i}`] = 1_700_000_000_000 + i;
+    }
+    // Relógio local atrasado (1000 < 1_700_000_000_001)
+    const added = pruneRecentOps(existing, "op_skew", 1000);
+    expect(added.alreadyApplied).toBe(false);
+    expect(Object.keys(added.recentOps)).toHaveLength(RECENT_OPS_LIMIT);
+    expect(added.recentOps.op_skew).toBe(1_700_000_000_000 + RECENT_OPS_LIMIT + 1);
+    expect(added.recentOps.op_1).toBeUndefined();
+
+    // Retry imediato com o mesmo opId reconhece como duplicata
+    const retry = pruneRecentOps(added.recentOps, "op_skew", 1000);
+    expect(retry.alreadyApplied).toBe(true);
   });
 
   it("rejeita opId inválido ou chave insegura", () => {
@@ -247,5 +266,109 @@ describe("operationRunner — sagas e recuperação", () => {
     await expect(
       recoverPendingOperations({ campaignId: "c1", uid: "u1", executeRecoveryEffects: null })
     ).rejects.toMatchObject({ code: ERROR_CODES.MISSING_REQUIRED_FIELD });
+  });
+
+  it("CMB-3: runSagaOperation e recoverPendingOperations marcam status='failed' em erro permanente e preservam 'pending' em erro transitório", async () => {
+    expect(
+      isPermanentSagaError(new AppError(ERROR_CODES.VALIDATION_FAILED, "Sem estoque"))
+    ).toBe(true);
+    expect(
+      isPermanentSagaError(
+        new AppError(ERROR_CODES.INVALID_REFERENCE, "Ainda carregando", { transient: true })
+      )
+    ).toBe(false);
+    expect(isPermanentSagaError(new Error("network offline"))).toBe(false);
+
+    // Erro permanente durante executeEffects -> transiciona para failed
+    await expect(
+      runSagaOperation({
+        firestoreDb: {},
+        campaignId: "camp_1",
+        messageId: "msg_perm_fail",
+        opId: "op_perm_fail",
+        messagePayload: {
+          sender: { uid: "player1", displayName: "Pingu" },
+          roll: validRoll
+        },
+        executeEffects: async () => {
+          throw new AppError(ERROR_CODES.VALIDATION_FAILED, "Item esgotado");
+        }
+      })
+    ).rejects.toMatchObject({ code: ERROR_CODES.VALIDATION_FAILED });
+    expect(mockStore.get("campaigns/camp_1/messages/msg_perm_fail").status).toBe(
+      MESSAGE_STATUS.FAILED
+    );
+
+    // Semeia 2 mensagens pendentes: 1 com erro permanente na recuperação, 1 com erro transitório
+    mockStore.set("campaigns/camp_1/messages/msg_rec_perm", {
+      campaignId: "camp_1",
+      type: "roll",
+      seq: 2,
+      status: MESSAGE_STATUS.PENDING,
+      opId: "op_rec_perm",
+      visibleTo: ["ALL"],
+      sender: { uid: "player1", characterId: "char_a", displayName: "Pingu", image: { mediaId: null, url: null } },
+      roll: validRoll,
+      isDeleted: false
+    });
+    mockStore.set("campaigns/camp_1/messages/msg_rec_transient", {
+      campaignId: "camp_1",
+      type: "roll",
+      seq: 3,
+      status: MESSAGE_STATUS.PENDING,
+      opId: "op_rec_trans",
+      visibleTo: ["ALL"],
+      sender: { uid: "player1", characterId: "char_b", displayName: "Pingu", image: { mediaId: null, url: null } },
+      roll: validRoll,
+      isDeleted: false
+    });
+    mockStore.set("campaigns/camp_1/messages/msg_rec_ignored", {
+      campaignId: "camp_1",
+      type: "roll",
+      seq: 4,
+      status: MESSAGE_STATUS.PENDING,
+      opId: "op_rec_ignored",
+      visibleTo: ["ALL"],
+      sender: { uid: "player1", characterId: "char_other", displayName: "Outro", image: { mediaId: null, url: null } },
+      roll: validRoll,
+      isDeleted: false
+    });
+
+    const recovery = await recoverPendingOperations({
+      firestoreDb: {},
+      campaignId: "camp_1",
+      uid: "player1",
+      filterMessage: (m) => m.sender?.characterId !== "char_other",
+      executeRecoveryEffects: async (message) => {
+        if (message.opId === "op_rec_perm") {
+          throw new AppError(ERROR_CODES.INVALID_REFERENCE, "Ficha removida");
+        }
+        throw new AppError(ERROR_CODES.INVALID_REFERENCE, "Ainda carregando", {
+          transient: true
+        });
+      }
+    });
+
+    expect(recovery.recovered).toEqual([]);
+    expect(recovery.failed).toHaveLength(2);
+    expect(recovery.failed[0]).toMatchObject({
+      messageId: "msg_rec_perm",
+      permanent: true,
+      markedFailed: true
+    });
+    expect(recovery.failed[1]).toMatchObject({
+      messageId: "msg_rec_transient",
+      permanent: false,
+      markedFailed: false
+    });
+    expect(mockStore.get("campaigns/camp_1/messages/msg_rec_perm").status).toBe(
+      MESSAGE_STATUS.FAILED
+    );
+    expect(mockStore.get("campaigns/camp_1/messages/msg_rec_transient").status).toBe(
+      MESSAGE_STATUS.PENDING
+    );
+    expect(mockStore.get("campaigns/camp_1/messages/msg_rec_ignored").status).toBe(
+      MESSAGE_STATUS.PENDING
+    );
   });
 });

@@ -24,7 +24,7 @@ describe("domain/constants", () => {
       heightPx: 1080
     });
     expect(constants.CHAT_PAGE_SIZE).toBe(50);
-    expect(constants.RECENT_OPS_LIMIT).toBe(50);
+    expect(constants.RECENT_OPS_LIMIT).toBe(200);
   });
 
   it("exports canonical gameplay and schema enums", () => {

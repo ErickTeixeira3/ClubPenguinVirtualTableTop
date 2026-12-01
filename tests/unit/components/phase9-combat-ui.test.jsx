@@ -11,6 +11,10 @@ const allyMocks = vi.hoisted(() => ({
   subscribePendingAllyCosts: vi.fn(),
   applyPendingAllyCost: vi.fn()
 }));
+const sagaMocks = vi.hoisted(() => ({
+  recoverActorPendingSagas: vi.fn(),
+  notifyError: vi.fn()
+}));
 
 vi.mock("../../../src/hooks/useMediaUrl", () => ({
   useMediaUrl: () => ({ url: null })
@@ -26,6 +30,12 @@ vi.mock("../../../src/contexts/MembersContext", () => ({
 }));
 vi.mock("../../../src/services/refereeService.js", () => refereeMocks);
 vi.mock("../../../src/services/allyCostService.js", () => allyMocks);
+vi.mock("../../../src/services/combatService.js", () => ({
+  recoverActorPendingSagas: (...args) => sagaMocks.recoverActorPendingSagas(...args)
+}));
+vi.mock("../../../src/services/notificationService.js", () => ({
+  notifyError: (...args) => sagaMocks.notifyError(...args)
+}));
 
 import ChatSidebarPanel from "../../../src/components/chat/ChatSidebarPanel.jsx";
 import EffectApplyMenu from "../../../src/components/chat/EffectApplyMenu.jsx";
@@ -34,6 +44,7 @@ import SkillPingCard from "../../../src/components/chat/SkillPingCard.jsx";
 import CombatModals from "../../../src/components/combat/CombatModals.jsx";
 import DamageRollModal from "../../../src/components/combat/DamageRollModal.jsx";
 import SavingThrowModal from "../../../src/components/combat/SavingThrowModal.jsx";
+import { usePendingSagaRecovery } from "../../../src/hooks/usePendingSagaRecovery.js";
 import { useRefereeLoop } from "../../../src/hooks/useRefereeLoop.js";
 import { useAllyCostsProcessor } from "../../../src/hooks/useAllyCostsProcessor.js";
 
@@ -911,5 +922,81 @@ describe("Fase 9 UI — Chat, RollMessageCard, SkillPingCard e CombatModals", ()
       />
     );
     expect(screen.getByRole("button", { name: /Resistência.*ROLAR/i })).toBeTruthy();
+  });
+
+  it("CMB-3: usePendingSagaRecovery reexecuta no evento online e notifica falhas via notifyError", async () => {
+    const permErr = new Error("Ficha removida");
+    sagaMocks.recoverActorPendingSagas
+      .mockResolvedValueOnce({ recovered: [], failed: [] })
+      .mockResolvedValueOnce({
+        recovered: [],
+        failed: [{ messageId: "m_fail", opId: "op_f", error: permErr, markedFailed: true }]
+      });
+
+    function SagaHarness({ ready }) {
+      usePendingSagaRecovery({
+        campaignId: "camp_1",
+        uid: "p1",
+        ready,
+        activeSceneId: "sc_1",
+        allCharacters: [{ id: "char_p1" }],
+        liveTokens: [{ id: "tok_1" }]
+      });
+      return null;
+    }
+
+    render(<SagaHarness ready={true} />);
+    await waitFor(() =>
+      expect(sagaMocks.recoverActorPendingSagas).toHaveBeenCalledTimes(1)
+    );
+
+    fireEvent(window, new Event("online"));
+    await waitFor(() =>
+      expect(sagaMocks.recoverActorPendingSagas).toHaveBeenCalledTimes(2)
+    );
+    await waitFor(() =>
+      expect(sagaMocks.notifyError).toHaveBeenCalledWith(
+        permErr,
+        "Não foi possível concluir uma rolagem pendente."
+      )
+    );
+  });
+
+  it("CMB-8: useRefereeLoop repassa activeSceneId, tokensLoaded e charactersLoaded ao evaluatePendingMessage", async () => {
+    let onDataCb = null;
+    refereeMocks.subscribePendingHitEvaluations.mockImplementation(({ onData }) => {
+      onDataCb = onData;
+      return () => {};
+    });
+    refereeMocks.evaluatePendingMessage.mockResolvedValue({ updated: true });
+
+    function RefereeHarness() {
+      useRefereeLoop({
+        campaignId: "camp_1",
+        isRealGM: true,
+        isMainWindow: true,
+        tokens: [{ id: "tok_1", sceneId: "sc_1" }],
+        tokenSecretsById: {},
+        characters: [],
+        activeSceneId: "sc_1",
+        tokensLoaded: true,
+        charactersLoaded: true
+      });
+      return null;
+    }
+
+    render(<RefereeHarness />);
+    await waitFor(() => expect(typeof onDataCb).toBe("function"));
+
+    onDataCb([{ id: "msg_pend_1", roll: { targets: [] } }]);
+    await waitFor(() =>
+      expect(refereeMocks.evaluatePendingMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          activeSceneId: "sc_1",
+          tokensLoaded: true,
+          charactersLoaded: true
+        })
+      )
+    );
   });
 });

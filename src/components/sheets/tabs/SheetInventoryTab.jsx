@@ -364,11 +364,24 @@ export default function SheetInventoryTab({
                       effectType: effType,
                       savingThrow: inspectedItem.savingThrow || null,
                       deferSecondaryDamage: false,
-                      icon: resolveItemIcon(inspectedItem)
+                      icon: resolveItemIcon(inspectedItem),
+                      ...(inspectedItem.consumeOnUse
+                        ? {
+                            consumableItem: {
+                              itemId: inspectedItem.id,
+                              name: inspectedItem.name,
+                              consumeOnUse: true,
+                              qty: Number(inspectedItem.qty ?? 0)
+                            }
+                          }
+                        : {})
                     });
-                    // Fase 6.4 (A23): só consome item se a rolagem não foi bloqueada (ex.: Modo de Turno)
-                    if (rollAccepted !== false && inspectedItem.consumeOnUse) {
-                      handleAdjustItemQty(inspectedItem.id, -1);
+                    if (
+                      rollAccepted !== false &&
+                      inspectedItem.consumeOnUse &&
+                      (Number(inspectedItem.qty) || 0) <= 1
+                    ) {
+                      dispatchInventory({ type: "CLEAR_INSPECTED" });
                     }
                   } finally {
                     usingItemRef.current = false;

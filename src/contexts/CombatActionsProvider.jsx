@@ -7,7 +7,6 @@ import { composeDamageFormula } from "../engines/rolls/index.js";
 import {
   applyCombatEffect,
   consumeCombatCosts,
-  deductActorResources,
   spawnCharacterTokenToScene,
   syncTokenUpdatesToCharacter
 } from "../services/combatService.js";
@@ -195,6 +194,15 @@ export default function CombatActionsProvider({
         return false;
       }
 
+      if (rollParams.consumableItem?.consumeOnUse && rollParams.consumableItem?.itemId) {
+        const liveItem = actor?.inventory?.[rollParams.consumableItem.itemId];
+        const availableQty = Math.round(Number(liveItem?.qty ?? 0));
+        if (!liveItem || availableQty <= 0) {
+          notifyError("O item não possui unidades disponíveis para consumo.");
+          return false;
+        }
+      }
+
       try {
         const sentMsg = await executeRoll({
           ...rollParams,
@@ -209,27 +217,9 @@ export default function CombatActionsProvider({
                 ? [primaryTarget]
                 : [],
           allCharacters,
-          onDeductResource: async (charId, resKey, nextVal, meta = {}) => {
-            const payer = allCharacters.find((c) => c.id === charId) || actor;
-            const amount =
-              Number(meta.amount) ||
-              Math.max(
-                0,
-                Number(payer?.resources?.[resKey]?.current ?? 0) -
-                  Number(nextVal)
-              );
-            return await deductActorResources({
-              campaignId,
-              campaign,
-              user,
-              character: payer,
-              actorToken: resolveActorToken(payer),
-              sceneId: resolvedSceneId,
-              costs: { [resKey]: amount },
-              updateCharacterResource,
-              opId: meta.opId || null
-            });
-          }
+          consumableItem: rollParams.consumableItem || null,
+          updateCharacterResource,
+          consumeCharacterItem
         });
         if (!sentMsg) return false;
 
@@ -255,10 +245,8 @@ export default function CombatActionsProvider({
       resolveActorToken,
       resolvedSceneId,
       allCharacters,
-      campaignId,
-      campaign,
-      user,
       updateCharacterResource,
+      consumeCharacterItem,
       onAfterRollOrPing
     ]
   );

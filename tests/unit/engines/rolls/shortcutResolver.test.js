@@ -433,5 +433,40 @@ describe("engines/rolls/shortcutResolver", () => {
       expect(emptyParams.rollKind).toBe(ROLL_KINDS.CHECK);
       expect(emptyParams.effectType).toBeNull();
     });
+
+    it("CMB-6: propaga consumableItem e deferSecondaryDamage=false apenas para itens consumíveis vinculados", () => {
+      const resolvedItem = resolveDynamicRollEntry(
+        {
+          id: "r_item",
+          source: { type: ROLL_SOURCE_TYPES.ITEM, id: "inv_1" }
+        },
+        SAMPLE_CHARACTER
+      );
+      const itemParams = buildShortcutRollParams(resolvedItem, SAMPLE_CHARACTER);
+      expect(itemParams).toMatchObject({
+        primaryLabel: "Uso / Efeito",
+        primaryFormula: "2d4 + 2",
+        deferSecondaryDamage: false,
+        consumableItem: {
+          itemId: "inv_1",
+          name: "Poção de Mana",
+          consumeOnUse: true,
+          qty: 3
+        }
+      });
+
+      const nonConsumableParams = buildShortcutRollParams({
+        ...resolvedItem,
+        consumeOnUse: false
+      });
+      expect(nonConsumableParams.deferSecondaryDamage).toBe(false);
+      expect(nonConsumableParams.consumableItem).toBeUndefined();
+
+      const missingParams = buildShortcutRollParams({
+        ...resolvedItem,
+        isLinkedMissing: true
+      });
+      expect(missingParams.consumableItem).toBeUndefined();
+    });
   });
 });

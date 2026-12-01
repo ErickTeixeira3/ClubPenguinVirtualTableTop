@@ -86,6 +86,8 @@ export default function StandaloneSheetApp({ sheetId }) {
     user,
     allCharacters: standaloneApi.allCharacters,
     liveTokens: liveTokensWithSecrets,
+    characterIdFilter: sheetId,
+    activeSceneId,
     ready: Boolean(
       campaignId &&
         user?.uid &&

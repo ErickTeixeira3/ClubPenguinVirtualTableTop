@@ -53,12 +53,14 @@ const {
   cloneJournalNoteToTarget,
   shareJournalNoteWithTarget
 } = await import("../../src/services/journalService.js");
-const { spawnCharacterTokenToScene } = await import("../../src/services/combatService.js");
+const {
+  executeChatRollMessage,
+  spawnCharacterTokenToScene
+} = await import("../../src/services/combatService.js");
 const {
   sendEmoteChatMessage,
   sendTextChatMessage,
-  sendSkillPingChatMessage,
-  executeChatRollMessage
+  sendSkillPingChatMessage
 } = await import("../../src/services/chatMessageService.js");
 const { useScenes } = await import("../../src/hooks/useScenes.js");
 const { useSceneTokens } = await import("../../src/hooks/useSceneTokens.js");

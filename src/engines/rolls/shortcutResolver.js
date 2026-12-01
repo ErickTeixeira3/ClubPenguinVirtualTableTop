@@ -383,7 +383,8 @@ export function buildShortcutRollParams(resolvedRoll, character = null) {
   }
 
   const cost = normalizeCost(resolvedRoll.cost);
-  const hitFormula = resolvedRoll.hitFormula || "";
+  const isItemSource = resolvedRoll.source?.type === ROLL_SOURCE_TYPES.ITEM;
+  const hitFormula = resolvedRoll.hitFormula || (isItemSource ? "1d20" : "");
   const effectFormula = resolvedRoll.effectFormula || "";
   const effectType =
     resolvedRoll.effectType || (effectFormula ? EFFECT_TYPES.DAMAGE : null);
@@ -396,7 +397,22 @@ export function buildShortcutRollParams(resolvedRoll, character = null) {
       ? "Acerto"
       : rollKind === ROLL_KINDS.SAVING_THROW
         ? "Resistência"
-        : "Rolagem";
+        : isItemSource
+          ? "Uso / Efeito"
+          : "Rolagem";
+
+  const consumableItem =
+    isItemSource &&
+    resolvedRoll.consumeOnUse &&
+    resolvedRoll.source?.id &&
+    !resolvedRoll.isLinkedMissing
+      ? {
+          itemId: resolvedRoll.source.id,
+          name: resolvedRoll.name || DEFAULT_NAMES.roll,
+          consumeOnUse: true,
+          qty: Number.isFinite(Number(resolvedRoll.qty)) ? Number(resolvedRoll.qty) : 0
+        }
+      : null;
 
   return {
     title: resolvedRoll.name || DEFAULT_NAMES.roll,
@@ -414,6 +430,8 @@ export function buildShortcutRollParams(resolvedRoll, character = null) {
     aoe: resolvedRoll.aoe || null,
     savingThrow: resolvedRoll.savingThrow || null,
     cost: cost.amount > 0 ? cost : null,
+    ...(isItemSource ? { deferSecondaryDamage: false } : {}),
+    ...(consumableItem ? { consumableItem } : {}),
     character: character || null
   };
 }

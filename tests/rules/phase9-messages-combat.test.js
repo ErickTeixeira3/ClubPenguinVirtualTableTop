@@ -32,14 +32,15 @@ const { applyPendingAllyCost } = await import(
 );
 const {
   createChatMessage,
-  executeChatRollMessage,
   sendSavingThrowResponse
 } = await import("../../src/services/chatMessageService.js");
 const {
   applyCombatEffect,
+  executeChatRollMessage,
   executeCostedRollSaga,
   recoverActorPendingSagas
 } = await import("../../src/services/combatService.js");
+const { applyRtdbResourceDelta } = await import("../../src/infra/transactions.js");
 const { buildPendingOperationsQuery } = await import(
   "../../src/services/operationRunner.js"
 );
@@ -1237,5 +1238,232 @@ describe("B7 & D-DER-3 — contenção, sagas e avaliação híbrida", () => {
       await rtdbGet(rtdbRef(gmRtdb, tokenSecretPath(CAMPAIGN, "scene_1", "tok_npc_1")))
     ).val();
     expect(npcSecretAfterEffect.hp.current).toBe(12); // 18 - 6
+  });
+
+  it("Fase 4 (TST-2, CMB-2, CMB-5, CMB-7, CMB-8): saga de produção executeChatRollMessage, no_pool no RTDB, item ally deleteField e árbitro finito no emulador", async () => {
+    const p1Fs = fsAs("p1");
+    const gmFs = fsAs("gm1");
+    const gmRtdb = rtdbAs("gm1");
+
+    const charP1 = {
+      id: "char_p1",
+      campaignId: CAMPAIGN,
+      type: "pc",
+      ownerId: "p1",
+      resources: { hp: { current: 25, max: 25 }, mp: { current: 10, max: 10 } }
+    };
+
+    // 1. TST-2 / CMB-2: saga de produção executeChatRollMessage falha antes e depois do desconto e recupera sem cobrança dupla
+    await expect(
+      executeChatRollMessage({
+        firestoreDb: p1Fs,
+        campaignId: CAMPAIGN,
+        gmId: "gm1",
+        user: { uid: "p1" },
+        character: charP1,
+        title: "Raio Congelante",
+        primaryFormula: "1d20 + 4",
+        rollKind: "attack",
+        cost: { resource: "mp", amount: 2 },
+        opId: "op_prod_before",
+        onBeforeEffects: async () => {
+          throw new Error("queda antes dos efeitos");
+        }
+      })
+    ).rejects.toThrow("queda antes dos efeitos");
+
+    await expect(
+      executeChatRollMessage({
+        firestoreDb: p1Fs,
+        campaignId: CAMPAIGN,
+        gmId: "gm1",
+        user: { uid: "p1" },
+        character: charP1,
+        title: "Nevasca",
+        primaryFormula: "1d20 + 4",
+        rollKind: "attack",
+        cost: { resource: "mp", amount: 3 },
+        opId: "op_prod_after",
+        onAfterEffects: async () => {
+          throw new Error("queda apos efeitos");
+        }
+      })
+    ).rejects.toThrow("queda apos efeitos");
+
+    const recovery = await recoverActorPendingSagas({
+      firestoreDb: p1Fs,
+      campaignId: CAMPAIGN,
+      uid: "p1",
+      isGM: false,
+      allCharacters: [charP1]
+    });
+    expect(recovery.failed).toEqual([]);
+    expect(recovery.recovered).toHaveLength(2);
+    const p1After = (await getDoc(doc(p1Fs, `campaigns/${CAMPAIGN}/characters/char_p1`))).data();
+    expect(p1After.resources.mp.current).toBe(5);
+
+    // 2. CMB-7: applyPendingAllyCost remove última unidade do inventário (deleteField) e bloqueia qty <= 0
+    await seed(async (fsDb, rtDb) => {
+      await setDoc(doc(fsDb, `campaigns/${CAMPAIGN}/characters/char_p2`), {
+        campaignId: CAMPAIGN,
+        name: "Defensor",
+        type: "pc",
+        ownerId: "p2",
+        visibleTo: ["ALL", "p2"],
+        editableBy: ["p2"],
+        defense: 14,
+        resources: { hp: { current: 20, max: 20 }, mp: { current: 10, max: 10 } },
+        inventory: {
+          item_one: { id: "item_one", name: "Cristal", qty: 1, consumeOnUse: true }
+        },
+        recentOps: {},
+        rev: 0,
+        isDeleted: false
+      });
+      await setDoc(doc(fsDb, `campaigns/${CAMPAIGN}/pendingCosts/op_ally_del`), {
+        opId: "op_ally_del",
+        campaignId: CAMPAIGN,
+        characterId: "char_p2",
+        sourceMessageId: "msg_src",
+        costs: { mp: 1 },
+        itemId: "item_one",
+        createdBy: "p1",
+        status: "pending",
+        appliedBy: null,
+        appliedAt: null,
+        createdAt: serverTimestamp()
+      });
+      await rtdbSet(rtdbRef(rtDb, `vtt_realtime/${CAMPAIGN}/meta`), {
+        gmId: "gm1",
+        members: { gm1: true, p1: true, p2: true, p3: true }
+      });
+      await rtdbSet(rtdbRef(rtDb, tokenPath(CAMPAIGN, "scene_1", "tok_free_nopool")), {
+        id: "tok_free_nopool",
+        kind: "free",
+        ownerId: "gm1",
+        controlledBy: { gm1: true },
+        layer: "tokens",
+        hidden: false,
+        label: "Totem",
+        x: 0,
+        y: 0,
+        sizeInCells: 1,
+        rotation: 0,
+        ringColor: "#3090f0",
+        showName: true,
+        rev: 1
+      });
+      await rtdbSet(rtdbRef(rtDb, tokenSecretPath(CAMPAIGN, "scene_1", "tok_free_nopool")), {
+        defense: 12,
+        showBarsToPlayers: false,
+        hp: { current: 10, max: 10 }
+      });
+    });
+
+    const allyDone = await applyPendingAllyCost({
+      firestoreDb: fsAs("p2"),
+      campaignId: CAMPAIGN,
+      opId: "op_ally_del",
+      appliedBy: "p2"
+    });
+    expect(allyDone.applied).toBe(true);
+    const p2After = (await getDoc(doc(fsAs("p2"), `campaigns/${CAMPAIGN}/characters/char_p2`))).data();
+    expect(p2After.inventory.item_one).toBeUndefined();
+    expect(p2After.resources.mp.current).toBe(9);
+
+    // 3. CMB-5: token RTDB sem pool de MP aborta sem sujar recentOps nem appliedEffects
+    const noPoolTx = await applyRtdbResourceDelta(
+      rtdbRef(gmRtdb, tokenSecretPath(CAMPAIGN, "scene_1", "tok_free_nopool")),
+      { resourceKey: "mp", delta: -2, opId: "op_rtdb_nopool" }
+    );
+    expect(noPoolTx).toMatchObject({ applied: false, aborted: true, reason: "no_pool" });
+    const secretAfterNoPool = (
+      await rtdbGet(rtdbRef(gmRtdb, tokenSecretPath(CAMPAIGN, "scene_1", "tok_free_nopool")))
+    ).val();
+    expect(secretAfterNoPool.recentOps).toBeUndefined();
+
+    const freeMsg = await createChatMessage({
+      firestoreDb: gmFs,
+      campaignId: CAMPAIGN,
+      gmId: "gm1",
+      type: "roll",
+      sender: { uid: "gm1", characterId: null, displayName: "Mestre", image: { mediaId: null, url: null } },
+      roll: roll({
+        kind: "mp_damage",
+        targets: [{ tokenId: "tok_free_nopool", sceneId: "scene_1", characterId: null, label: "Totem" }],
+        hitEvaluation: { status: "none", results: [] }
+      })
+    });
+    await expect(
+      applyCombatEffect({
+        firestoreDb: gmFs,
+        realtimeDb: gmRtdb,
+        campaignId: CAMPAIGN,
+        user: { uid: "gm1" },
+        message: freeMsg,
+        opId: "op_eff_free_nopool",
+        targetTokenId: "tok_free_nopool",
+        baseValue: 4,
+        effectType: "mp_damage",
+        targetToken: { id: "tok_free_nopool", kind: "free", label: "Totem", rev: 1 }
+      })
+    ).rejects.toThrow();
+    const freeMsgAfter = (
+      await getDoc(doc(gmFs, `campaigns/${CAMPAIGN}/messages/${freeMsg.id}`))
+    ).data();
+    expect(freeMsgAfter.roll.appliedEffects).toEqual({});
+
+    // 4. CMB-8: árbitro ignora mensagem soft-deleted e fecha alvo removido como done
+    const deletedPendingMsg = await createChatMessage({
+      firestoreDb: p1Fs,
+      campaignId: CAMPAIGN,
+      gmId: "gm1",
+      type: "roll",
+      sender: { uid: "p1", characterId: "char_p1", displayName: "P1", image: { mediaId: null, url: null } },
+      roll: roll({
+        targets: [{ tokenId: "tok_gone", sceneId: "scene_1", characterId: null, label: "Fantasma" }],
+        hitEvaluation: { status: "pending", results: [] }
+      })
+    });
+    await updateDoc(doc(gmFs, `campaigns/${CAMPAIGN}/messages/${deletedPendingMsg.id}`), {
+      isDeleted: true,
+      deletedAt: serverTimestamp(),
+      deletedBy: "gm1",
+      updatedAt: serverTimestamp()
+    });
+
+    const activeRemovedMsg = await createChatMessage({
+      firestoreDb: p1Fs,
+      campaignId: CAMPAIGN,
+      gmId: "gm1",
+      type: "roll",
+      sender: { uid: "p1", characterId: "char_p1", displayName: "P1", image: { mediaId: null, url: null } },
+      roll: roll({
+        targets: [{ tokenId: "tok_gone", sceneId: "scene_1", characterId: null, label: "Removido" }],
+        hitEvaluation: { status: "pending", results: [] }
+      })
+    });
+
+    const refereeOutcomes = await processPendingHitEvaluations({
+      firestoreDb: gmFs,
+      campaignId: CAMPAIGN,
+      resolveContext: () => ({
+        tokens: [],
+        tokenSecretsById: {},
+        characters: [],
+        activeSceneId: "scene_1",
+        tokensLoaded: true,
+        charactersLoaded: true
+      })
+    });
+    expect(refereeOutcomes).toHaveLength(1);
+    expect(refereeOutcomes[0]).toMatchObject({
+      updated: true,
+      evaluation: { status: "done", results: [] }
+    });
+    const closedMsg = (
+      await getDoc(doc(gmFs, `campaigns/${CAMPAIGN}/messages/${activeRemovedMsg.id}`))
+    ).data();
+    expect(closedMsg.roll.hitEvaluation).toEqual({ status: "done", results: [] });
   });
 });

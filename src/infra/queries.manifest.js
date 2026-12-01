@@ -167,7 +167,10 @@ export const FIRESTORE_QUERIES_MANIFEST = deepFreeze([
     source: "src/services/refereeService.js",
     collectionGroup: "messages",
     queryScope: "COLLECTION",
-    filters: [{ fieldPath: "roll.hitEvaluation.status", op: "==" }],
+    filters: [
+      { fieldPath: "isDeleted", op: "==" },
+      { fieldPath: "roll.hitEvaluation.status", op: "==" }
+    ],
     orderBy: [{ fieldPath: "seq", direction: "ASCENDING" }]
   },
   {
