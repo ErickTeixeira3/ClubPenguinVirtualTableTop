@@ -82,6 +82,8 @@ export default function MainApp() {
     hiddenTokens: tokensApi.hiddenTokens,
     tokensLoaded: tokensApi.loaded,
     fog: fogApi.fog,
+    fogLoaded: fogApi.loaded,
+    fogSceneKey: fogApi.loadedSceneKey,
     cellSizePx
   });
 

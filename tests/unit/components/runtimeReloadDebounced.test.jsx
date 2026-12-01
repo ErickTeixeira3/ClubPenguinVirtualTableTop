@@ -26,10 +26,11 @@ const runtimeConfigService = await import(
 );
 
 function ReloadHarness({ onReload }) {
-  const { updateRequired, requestReload } = useRuntimeConfig();
+  const { updateRequired, clientVersionBlocked, requestReload } = useRuntimeConfig();
   return (
     <div>
       <span data-testid="update-flag">{String(updateRequired)}</span>
+      <span data-testid="blocked-flag">{String(clientVersionBlocked)}</span>
       <button
         type="button"
         onClick={() =>
@@ -87,6 +88,7 @@ describe("DebouncedField + RuntimeConfigProvider (proteção de recarga)", () =>
     });
 
     expect(screen.getByTestId("update-flag").textContent).toBe("true");
+    expect(screen.getByTestId("blocked-flag").textContent).toBe("true");
     expect(runtimeConfigService.isClientVersionBlocked()).toBe(true);
 
     const input = screen.getByDisplayValue("10");

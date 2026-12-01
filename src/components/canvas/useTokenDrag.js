@@ -157,7 +157,7 @@ export function useTokenDrag({
           return;
         }
 
-        moveToken(tokId, finalX, finalY);
+        Promise.resolve(moveToken(tokId, finalX, finalY)).catch(() => {});
         if (turnPolicy.isActive && tokenLayer === "tokens" && distanceMeters > 0.05) {
           turnPolicy.consumeMovement(tokenObj, distanceMeters);
         }

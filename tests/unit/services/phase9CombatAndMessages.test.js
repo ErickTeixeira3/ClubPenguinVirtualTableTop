@@ -13,10 +13,15 @@ const {
   sendTextChatMessage
 } = await import("../../../src/services/chatMessageService.js");
 const {
+  applyCharacterCostsIdempotently,
   applyCombatEffect,
   consumeCombatCosts,
   recoverActorPendingSagas
 } = await import("../../../src/services/combatService.js");
+const runtimeConfigService = await import(
+  "../../../src/services/runtimeConfigService.js"
+);
+const { ERROR_CODES } = await import("../../../src/domain/errors.js");
 const { evaluatePendingMessage } = await import(
   "../../../src/services/refereeService.js"
 );
@@ -292,11 +297,76 @@ describe("Fase 9 — speakerIdentity, chatMessageService, combatService e refere
     expect(
       fakeDb.writes.some(
         (w) =>
-          w.op === "update" &&
+          w.op === "txUpdate" &&
           w.path === "campaigns/camp_1/messages/msg_dmg" &&
           "roll.appliedEffects.op_eff_1" in (w.payload || {})
       )
     ).toBe(true);
+  });
+
+  it("CMB-1 e INT-2: applyCombatEffect é idempotente em retry com mesmo opId e respeita trava de versão", async () => {
+    fakeDb.collections.set("campaigns/camp_1/characters", [
+      {
+        id: "char_pc2",
+        campaignId: "camp_1",
+        type: "pc",
+        ownerId: "p2",
+        resources: { hp: { current: 20, max: 20 }, mp: { current: 10, max: 10 } },
+        recentOps: { op_dup_1: 1000 },
+        rev: 1
+      }
+    ]);
+    fakeDb.collections.set("campaigns/camp_1/messages", [
+      { id: "msg_dup", roll: { appliedEffects: { op_dup_1: { finalValue: 7 } } } }
+    ]);
+
+    const dupRes = await applyCombatEffect({
+      campaignId: "camp_1",
+      user: { uid: "gm1" },
+      opId: "op_dup_1",
+      message: {
+        id: "msg_dup",
+        roll: {
+          targets: [
+            { tokenId: "tok_pc2", sceneId: "sc_1", characterId: "char_pc2", label: "Defensor" }
+          ]
+        }
+      },
+      baseValue: 7,
+      scaleMode: "full",
+      effectType: "damage",
+      targetCharacter: { id: "char_pc2", type: "pc", name: "Defensor" }
+    });
+    expect(dupRes.duplicate).toBe(true);
+    expect(fakeDb.writes.filter((w) => w.op === "txUpdate")).toHaveLength(0);
+
+    runtimeConfigService.setClientVersionBlocked(true);
+    try {
+      await expect(
+        applyCharacterCostsIdempotently({
+          campaignId: "camp_1",
+          characterId: "char_pc2",
+          costs: { mp: 2 },
+          opId: "op_blocked"
+        })
+      ).rejects.toMatchObject({ code: ERROR_CODES.CLIENT_OUTDATED });
+
+      await expect(
+        applyCombatEffect({
+          campaignId: "camp_1",
+          user: { uid: "gm1" },
+          message: {
+            id: "msg_dup",
+            roll: { targets: [{ tokenId: "tok_pc2", sceneId: "sc_1" }] }
+          },
+          baseValue: 5,
+          scaleMode: "full",
+          effectType: "damage"
+        })
+      ).rejects.toMatchObject({ code: ERROR_CODES.CLIENT_OUTDATED });
+    } finally {
+      runtimeConfigService.setClientVersionBlocked(false);
+    }
   });
 
   it("buildPendingAllyCost valida campos obrigatórios e recoverActorPendingSagas conclui pending sem erro", async () => {
@@ -437,5 +507,25 @@ describe("Fase 9 — speakerIdentity, chatMessageService, combatService e refere
       }
     });
     expect(ping.skillPing.rollKind).toBe("heal");
+  });
+
+  it("FUN-3: executeChatRollMessage preserva secondary.critFormula no payload da mensagem", async () => {
+    const res = await executeChatRollMessage({
+      campaignId: "camp_1",
+      gmId: "gm1",
+      user: { uid: "p1" },
+      character: { id: "char_1", name: "Rookie", type: "pc", ownerId: "p1", attributes: { forca: { key: "forca", value: 2 } } },
+      title: "Martelada",
+      primaryFormula: "1d20 + @forca",
+      secondaryFormula: "1d8 + @forca",
+      secondaryCritFormula: "3d8 + @forca",
+      deferSecondaryDamage: true,
+      rollKind: "attack"
+    });
+    expect(res.roll.secondary).toMatchObject({
+      formula: "1d8 + @forca",
+      critFormula: "3d8 + @forca",
+      deferred: true
+    });
   });
 });

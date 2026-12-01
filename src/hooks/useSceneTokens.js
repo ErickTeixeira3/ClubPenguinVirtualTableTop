@@ -53,9 +53,9 @@ export function useSceneTokens(sceneId, { fog = null, cellSizePx = 64 } = {}) {
     });
   }, [currentSceneKey, campaignId, sceneId, isRealGM]);
 
-  const activeState = currentSceneKey ? tokenState : EMPTY_STATE;
-  const loading = Boolean(currentSceneKey && loadedSceneKey !== currentSceneKey);
   const loaded = Boolean(currentSceneKey && loadedSceneKey === currentSceneKey);
+  const loading = Boolean(currentSceneKey && !loaded);
+  const activeState = loaded ? tokenState : EMPTY_STATE;
 
   // Na Visão Player do Mestre real, mostra apenas tokens públicos (hiddenTokens fica oculto).
   const visibleTokens = useMemo(() => {

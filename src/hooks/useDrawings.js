@@ -21,18 +21,26 @@ export function useDrawings(sceneId) {
   const { user } = useAuth();
   const { campaignId, campaign, isGM } = useCampaign();
   const [drawings, setDrawings] = useState(EMPTY_DRAWINGS);
+  const [loadedSceneKey, setLoadedSceneKey] = useState(null);
 
   const active = Boolean(user?.uid && campaignId && sceneId && campaign);
+  const currentSceneKey = active ? `${campaignId}:${sceneId}` : null;
 
   useEffect(() => {
-    if (!active) return undefined;
+    if (!currentSceneKey) return undefined;
     return subscribeDrawings({
       campaignId,
       sceneId,
-      onData: setDrawings,
+      onData: (data) => {
+        setDrawings(data);
+        setLoadedSceneKey(currentSceneKey);
+      },
       onError: notifyError
     });
-  }, [active, campaignId, sceneId]);
+  }, [currentSceneKey, campaignId, sceneId]);
+
+  const loaded = Boolean(currentSceneKey && loadedSceneKey === currentSceneKey);
+  const loading = Boolean(currentSceneKey && !loaded);
 
   const canEditDrawing = useCallback(
     (drawing) => canEditDrawingRule(drawing, { uid: user?.uid, isGM }),
@@ -212,7 +220,9 @@ export function useDrawings(sceneId) {
   );
 
   return {
-    drawings: active ? drawings : EMPTY_DRAWINGS,
+    drawings: loaded ? drawings : EMPTY_DRAWINGS,
+    loaded,
+    loading,
     canEditDrawing,
     addStroke,
     addShape,

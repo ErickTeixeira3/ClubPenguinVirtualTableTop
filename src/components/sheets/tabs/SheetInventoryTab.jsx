@@ -311,7 +311,16 @@ export default function SheetInventoryTab({
                   <CPButton
                     type="button"
                     style={{ padding: "1px 6px", fontSize: "11px" }}
-                    onClick={() => handleAdjustItemQty(inspectedItem.id, -1)}
+                    onClick={() => {
+                      if ((Number(inspectedItem.qty) || 0) <= 1) {
+                        dispatchInventory({
+                          type: "OPEN_DELETE_CONFIRM",
+                          payload: { id: inspectedItem.id, label: inspectedItem.name }
+                        });
+                        return;
+                      }
+                      handleAdjustItemQty(inspectedItem.id, -1);
+                    }}
                   >
                     -
                   </CPButton>

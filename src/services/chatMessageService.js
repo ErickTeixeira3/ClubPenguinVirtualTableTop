@@ -586,6 +586,10 @@ export async function executeChatRollMessage(options = {}) {
     messageId: resolvedMessageId,
     createdBy: sender.uid
   });
+  const secondaryCritFormula =
+    typeof (options.secondaryCritFormula ?? options.critFormula) === "string"
+      ? (options.secondaryCritFormula ?? options.critFormula).trim()
+      : "";
   const roll = {
     kind,
     title: options.title || "Rolagem",
@@ -618,6 +622,7 @@ export async function executeChatRollMessage(options = {}) {
     secondary: hasSecondary
       ? {
           formula: secondaryFormula,
+          ...(secondaryCritFormula ? { critFormula: secondaryCritFormula } : {}),
           label: options.secondaryLabel || "Efeito",
           effectType: resolvedEffectType || "damage",
           deferred: Boolean(isAttackWithDeferredSecondary || isStandaloneDeferredDamage),

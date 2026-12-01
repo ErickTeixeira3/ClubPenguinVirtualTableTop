@@ -184,8 +184,13 @@ export function subscribeSceneTokens({
 
   let publicMap = {};
   let hiddenMap = {};
+  let publicLoaded = false;
+  let hiddenLoaded = !isRealGM;
 
   const emit = () => {
+    if (!publicLoaded || !hiddenLoaded) {
+      return;
+    }
     const publicTokens = Object.entries(publicMap)
       .filter(([, raw]) => raw && typeof raw === "object")
       .map(([id, raw]) => tokenMapper.fromRtdb(raw, { id }))
@@ -219,6 +224,7 @@ export function subscribeSceneTokens({
     ref(realtimeDb, sceneTokensPath(campaignId, sceneId)),
     (snap) => {
       publicMap = snap.exists() ? snap.val() || {} : {};
+      publicLoaded = true;
       emit();
     },
     (err) => {
@@ -232,6 +238,7 @@ export function subscribeSceneTokens({
       ref(realtimeDb, sceneHiddenTokensPath(campaignId, sceneId)),
       (snap) => {
         hiddenMap = snap.exists() ? snap.val() || {} : {};
+        hiddenLoaded = true;
         emit();
       },
       (err) => {
@@ -843,19 +850,60 @@ export async function updateTokenAdmin({
     ? hiddenTokenPath(campaignId, sceneId, token.id)
     : tokenPath(campaignId, sceneId, token.id);
 
-  const multiUpdates = {
-    [relativeToCampaign(campaignId, newPath)]: toWireToken(nextToken)
-  };
+  const relOldPath = relativeToCampaign(campaignId, oldPath);
+  const relNewPath = relativeToCampaign(campaignId, newPath);
+  const multiUpdates = {};
+
   if (oldPath !== newPath) {
-    multiUpdates[relativeToCampaign(campaignId, oldPath)] = null;
-  }
-  if (token.kind !== TOKEN_KINDS.PC && secretPatch && nextSecret) {
-    multiUpdates[
-      relativeToCampaign(campaignId, tokenSecretPath(campaignId, sceneId, token.id))
-    ] = toWireSecret(nextSecret);
+    multiUpdates[relNewPath] = toWireToken(nextToken);
+    multiUpdates[relOldPath] = null;
+  } else {
+    const wireToken = toWireToken(nextToken);
+    const fieldsToWrite = new Set(Object.keys(patch || {}));
+    if (
+      token.kind !== TOKEN_KINDS.PC &&
+      secretPatch &&
+      ("hp" in secretPatch || "mp" in secretPatch || "showBarsToPlayers" in secretPatch)
+    ) {
+      fieldsToWrite.add("bars");
+    }
+    if (fieldsToWrite.size > 0) {
+      fieldsToWrite.add("rev");
+      fieldsToWrite.add("updatedAt");
+      fieldsToWrite.add("updatedBy");
+      for (const field of fieldsToWrite) {
+        multiUpdates[`${relNewPath}/${field}`] =
+          field in wireToken ? wireToken[field] : null;
+      }
+    }
   }
 
-  await rtdbUpdate(ref(realtimeDb, campaignRtdbRootPath(campaignId)), multiUpdates);
+  if (token.kind !== TOKEN_KINDS.PC && secretPatch && nextSecret) {
+    const relSecretPath = relativeToCampaign(
+      campaignId,
+      tokenSecretPath(campaignId, sceneId, token.id)
+    );
+    const wireSecret = toWireSecret(nextSecret);
+    if (currentSecret) {
+      for (const field of Object.keys(secretPatch)) {
+        if (
+          field === "defense" ||
+          field === "showBarsToPlayers" ||
+          field === "hp" ||
+          field === "mp"
+        ) {
+          multiUpdates[`${relSecretPath}/${field}`] =
+            field in wireSecret ? wireSecret[field] : null;
+        }
+      }
+    } else {
+      multiUpdates[relSecretPath] = wireSecret;
+    }
+  }
+
+  if (Object.keys(multiUpdates).length > 0) {
+    await rtdbUpdate(ref(realtimeDb, campaignRtdbRootPath(campaignId)), multiUpdates);
+  }
 
   return {
     token: nextToken,
@@ -1031,6 +1079,7 @@ export async function projectCharacterToSceneTokens({
   realtimeDb = rtdb,
   firestoreDb = db
 }) {
+  assertClientUpToDate();
   if (!campaignId || !sceneId || !character?.id || !user?.uid) {
     return { updatedCount: 0 };
   }
@@ -1148,6 +1197,7 @@ export async function reconcileScenePcProjections({
   realtimeDb = rtdb,
   firestoreDb = db
 }) {
+  assertClientUpToDate();
   if (!campaignId || !sceneId || !user?.uid) {
     return { updatedCount: 0 };
   }
@@ -1212,6 +1262,7 @@ export async function reconcileSceneFogPartition({
   realtimeDb = rtdb,
   firestoreDb = db
 }) {
+  assertClientUpToDate();
   if (!isGM || !campaignId || !sceneId || !user?.uid) {
     return { movedCount: 0 };
   }

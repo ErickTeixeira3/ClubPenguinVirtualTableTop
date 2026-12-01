@@ -67,6 +67,7 @@ export default function RuntimeConfigProvider({ children }) {
       runtimeConfig: activeState.config,
       runtimeConfigExists: activeState.exists,
       updateRequired: activeState.updateRequired,
+      clientVersionBlocked: activeState.updateRequired,
       clientVersion: activeState.clientVersion,
       runtimeConfigError: activeState.error,
       hasUnsavedChanges,

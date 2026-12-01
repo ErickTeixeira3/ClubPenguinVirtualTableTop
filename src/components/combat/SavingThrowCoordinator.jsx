@@ -12,7 +12,6 @@ export default function SavingThrowCoordinator({
   messages = [],
   externalAnsweredSaveIds = null,
   allCharacters = [],
-  liveTokens = [],
   standaloneSheetId = null,
   showDamageModal = true
 }) {
@@ -51,9 +50,6 @@ export default function SavingThrowCoordinator({
       const targetCharacter = req.targetCharacterId
         ? allCharacters.find((c) => c.id === req.targetCharacterId) || null
         : null;
-      const targetToken = req.targetTokenId
-        ? liveTokens.find((token) => token.id === req.targetTokenId) || null
-        : null;
 
       if (
         !isUserResponsibleForSavingThrow({
@@ -61,8 +57,7 @@ export default function SavingThrowCoordinator({
           isGM,
           savingThrowRequest: req,
           campaignGmId: campaign?.gmId,
-          targetCharacter,
-          targetToken
+          targetCharacter
         })
       ) {
         continue;
@@ -88,7 +83,6 @@ export default function SavingThrowCoordinator({
     campaign?.gmId,
     standaloneSheetId,
     allCharacters,
-    liveTokens,
     hasSheetOpen
   ]);
 

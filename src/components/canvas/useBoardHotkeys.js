@@ -21,6 +21,7 @@ export function useBoardHotkeys({
   snowballAimActive,
   hasLockedMeasure = false,
   hasInlineTextEditor = false,
+  hasOpenModal = false,
   hasSelection = false,
   onCancelAoe,
   onCancelSnowball,
@@ -42,6 +43,7 @@ export function useBoardHotkeys({
       snowballAimActive,
       hasLockedMeasure,
       hasInlineTextEditor,
+      hasOpenModal,
       hasSelection,
       onCancelAoe,
       onCancelSnowball,
@@ -62,6 +64,9 @@ export function useBoardHotkeys({
       }
 
       const h = handlersRef.current;
+      if (h.hasOpenModal) {
+        return;
+      }
 
       if (e.key === "Escape") {
         if (h.aoeDemarcateConfig) {

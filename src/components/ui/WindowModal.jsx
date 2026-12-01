@@ -82,6 +82,10 @@ export default function WindowModal({
             : buildLightOverlayStyle(resolvedZIndex, overlayStyle)
       }
       onClick={closeOnOverlayClick ? onClose : undefined}
+      onMouseDown={(e) => e.stopPropagation()}
+      onMouseMove={(e) => e.stopPropagation()}
+      onMouseUp={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
     >
       {isBare ? (
         children

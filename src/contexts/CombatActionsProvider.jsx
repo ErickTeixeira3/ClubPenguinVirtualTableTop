@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { ROLL_KINDS } from "../domain/constants.js";
-import { hasControlledByAccess, isUserResponsibleForSavingThrow } from "../domain/permissions.js";
+import { canRespondToSavingThrow, hasControlledByAccess } from "../domain/permissions.js";
 import { resolveSpeakerIdentity } from "../domain/speakerIdentity.js";
 import { summarizeCombatEntryCosts } from "../engines/combat/index.js";
 import { composeDamageFormula } from "../engines/rolls/index.js";
@@ -146,25 +146,19 @@ export default function CombatActionsProvider({
       const targetCharacter = req.targetCharacterId
         ? allCharacters.find((c) => c.id === req.targetCharacterId) || null
         : null;
-      const targetToken = req.targetTokenId
-        ? liveTokens.find((t) => t.id === req.targetTokenId) || null
-        : null;
       if (
-        !isGM &&
-        !isUserResponsibleForSavingThrow({
+        !canRespondToSavingThrow({
           uid: user?.uid,
           isGM,
           savingThrowRequest: req,
-          campaignGmId: campaign?.gmId,
-          targetCharacter,
-          targetToken
+          targetCharacter
         })
       ) {
         return;
       }
       setManualSavingThrowReq(req);
     },
-    [allCharacters, liveTokens, isGM, user?.uid, campaign?.gmId]
+    [allCharacters, isGM, user?.uid]
   );
 
   const handleExecuteSheetRoll = useCallback(
@@ -566,6 +560,7 @@ export default function CombatActionsProvider({
     async ({
       msg,
       targetTokenId = null,
+      opId = null,
       baseValue,
       scaleMode = "full",
       customValue = null,
@@ -597,6 +592,7 @@ export default function CombatActionsProvider({
           campaignId,
           user,
           message: msg,
+          opId,
           targetTokenId: targetRef?.tokenId || null,
           baseValue,
           scaleMode,
@@ -676,6 +672,7 @@ export default function CombatActionsProvider({
         });
       } catch (err) {
         notifyError(err, "Erro ao sincronizar token com a ficha.");
+        throw err;
       }
     },
     [allCharacters, campaign, canEditCharacter, updateCharacter, notifyError]

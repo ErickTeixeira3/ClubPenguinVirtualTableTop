@@ -210,16 +210,17 @@ export const DEFAULT_ATTRIBUTES = deepFreeze([
   { key: "espirito", label: "Espírito", value: 2 }
 ]);
 
-export const SAVE_ATTRIBUTES = deepFreeze([
-  { id: "forca", label: "Força", formula: "@forca" },
-  { id: "agilidade", label: "Agilidade", formula: "@agilidade" },
-  { id: "intelecto", label: "Intelecto", formula: "@intelecto" },
-  { id: "presenca", label: "Presença", formula: "@presenca" },
-  { id: "vigor", label: "Vigor", formula: "@vigor" },
-  { id: "fortitude", label: "Fortitude", formula: "@vigor + @fortitude" },
-  { id: "reflexos", label: "Reflexos", formula: "@agilidade + @reflexos" },
-  { id: "vontade", label: "Vontade", formula: "@presenca + @vontade" },
+export const EXTRA_SAVE_ATTRIBUTES = deepFreeze([
   { id: "resistencia", label: "Resistência", formula: "@vigor + @resistencia" }
+]);
+
+export const SAVE_ATTRIBUTES = deepFreeze([
+  ...DEFAULT_ATTRIBUTES.map((attr) => ({
+    id: attr.key,
+    label: attr.label,
+    formula: `@${attr.key}`
+  })),
+  ...EXTRA_SAVE_ATTRIBUTES
 ]);
 
 export const RESERVED_FORMULA_KEYS = deepFreeze([

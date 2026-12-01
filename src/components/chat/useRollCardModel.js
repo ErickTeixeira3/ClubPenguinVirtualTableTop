@@ -5,8 +5,8 @@ import {
   ROLL_KINDS
 } from "../../domain/constants.js";
 import {
-  canSeeTargetOutcome,
-  isUserResponsibleForSavingThrow
+  canRespondToSavingThrow,
+  canSeeTargetOutcome
 } from "../../domain/permissions.js";
 import { evaluateSavingThrowOutcome } from "../../engines/combat/index.js";
 import { isAttackRollMessage } from "../../engines/rolls/rollClassifier.js";
@@ -172,17 +172,14 @@ export function buildRollCardModel({
       : null;
 
   const canRespondToSave = saveReq
-    ? Boolean(
-        isGM ||
-          isUserResponsibleForSavingThrow({
-            uid: user?.uid,
-            isGM,
-            savingThrowRequest: saveReq,
-            targetCharacter: saveReq.targetCharacterId
-              ? findCharacterById(allCharacters, saveReq.targetCharacterId)
-              : null
-          })
-      )
+    ? canRespondToSavingThrow({
+        uid: user?.uid,
+        isGM,
+        savingThrowRequest: saveReq,
+        targetCharacter: saveReq.targetCharacterId
+          ? findCharacterById(allCharacters, saveReq.targetCharacterId)
+          : null
+      })
     : false;
 
   const resourceCost =

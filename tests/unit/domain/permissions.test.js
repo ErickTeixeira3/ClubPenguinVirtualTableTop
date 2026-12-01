@@ -6,6 +6,7 @@ import {
   canEditResource,
   canManageResourceAccess,
   canReadResource,
+  canRespondToSavingThrow,
   canSeeSecret,
   canSeeTargetOutcome,
   canUserWriteTokenProjection,
@@ -352,66 +353,44 @@ describe("domain/permissions", () => {
         })
       ).toBe(false);
 
-      // GM NPC (ignores ALL in controlledBy)
+      // GM NPC (auto-abre apenas para GM, ignora targetToken.controlledBy)
       expect(
         isUserResponsibleForSavingThrow({
           uid: "gm1",
           isGM: true,
           campaignGMId: "gm1",
-          savingThrowRequest: { targetTokenId: "tok_npc" },
-          targetToken: {
-            id: "tok_npc",
-            kind: "npc",
-            ownerId: "gm1",
-            controlledBy: { ALL: true }
-          }
+          savingThrowRequest: { targetCharacterId: "char_npc", targetTokenId: "tok_npc" },
+          targetCharacter: { id: "char_npc", type: "npc", ownerId: "gm1", editableBy: ["u3"] }
         })
       ).toBe(true);
 
       expect(
         isUserResponsibleForSavingThrow({
-          uid: "gm1",
+          uid: "u3",
           isGM: false,
           campaignGMId: "gm1",
-          savingThrowRequest: { targetTokenId: "tok_npc" },
-          targetToken: {
-            id: "tok_npc",
-            kind: "npc",
-            ownerId: "gm1",
-            controlledBy: { ALL: true }
-          }
+          savingThrowRequest: { targetCharacterId: "char_npc", targetTokenId: "tok_npc" },
+          targetCharacter: { id: "char_npc", type: "npc", ownerId: "gm1", editableBy: ["u3"] }
         })
       ).toBe(false);
 
-      // Player-controlled free token: player responsible, GM NOT responsible
+      // Token livre (sem ficha): auto-abre apenas para GM (Opção A)
       expect(
         isUserResponsibleForSavingThrow({
           uid: "u3",
           isGM: false,
           campaignGmId: "gm1",
-          savingThrowRequest: { targetTokenId: "tok_free" },
-          targetToken: {
-            id: "tok_free",
-            kind: "free",
-            ownerId: "gm1",
-            controlledBy: { u3: true }
-          }
+          savingThrowRequest: { targetTokenId: "tok_free" }
         })
-      ).toBe(true);
+      ).toBe(false);
       expect(
         isUserResponsibleForSavingThrow({
           uid: "gm1",
           isGM: true,
           campaignGmId: "gm1",
-          savingThrowRequest: { targetTokenId: "tok_free" },
-          targetToken: {
-            id: "tok_free",
-            kind: "free",
-            ownerId: "gm1",
-            controlledBy: { u3: true }
-          }
+          savingThrowRequest: { targetTokenId: "tok_free" }
         })
-      ).toBe(false);
+      ).toBe(true);
 
       // Player PC whose token was spawned by GM (token.ownerId === gmId): GM NOT responsible
       expect(
@@ -551,19 +530,12 @@ describe("domain/permissions", () => {
         })
       ).toBe(false);
 
-      // Finding 1: targetCharacter null/mismatched with GM-spawned token must NOT shadow targetOwnerId
+      // Finding 1: targetCharacter null/mismatched with snapshot fallback preserves targetOwnerId
       const shadowedTargetReq = {
         targetCharacterId: "char_pc",
         targetTokenId: "tok_pc",
         targetOwnerId: "u5",
         targetEditableBy: []
-      };
-      const gmSpawnedToken = {
-        id: "tok_pc",
-        kind: "pc",
-        characterId: "char_pc",
-        ownerId: "gm1",
-        controlledBy: {}
       };
       expect(
         isUserResponsibleForSavingThrow({
@@ -571,8 +543,7 @@ describe("domain/permissions", () => {
           isGM: false,
           campaignGmId: "gm1",
           savingThrowRequest: shadowedTargetReq,
-          targetCharacter: null,
-          targetToken: gmSpawnedToken
+          targetCharacter: null
         })
       ).toBe(true);
       expect(
@@ -581,20 +552,18 @@ describe("domain/permissions", () => {
           isGM: true,
           campaignGmId: "gm1",
           savingThrowRequest: shadowedTargetReq,
-          targetCharacter: null,
-          targetToken: gmSpawnedToken
+          targetCharacter: null
         })
       ).toBe(false);
 
-      // Finding 2: whitespace-only ownerId/tokenOwner falls back to GM; padded UIDs match trimmed safeUid
+      // Finding 2: whitespace-only ownerId falls back to GM; padded UIDs match trimmed safeUid
       expect(
         isUserResponsibleForSavingThrow({
           uid: "gm1",
           isGM: true,
           campaignGmId: "gm1",
           savingThrowRequest: { targetCharacterId: "char_ws", targetTokenId: "tok_ws" },
-          targetCharacter: { id: "char_ws", type: "pc", ownerId: "   ", editableBy: [] },
-          targetToken: { id: "tok_ws", kind: "free", ownerId: "   ", controlledBy: {} }
+          targetCharacter: { id: "char_ws", type: "pc", ownerId: "   ", editableBy: [] }
         })
       ).toBe(true);
       expect(
@@ -616,7 +585,7 @@ describe("domain/permissions", () => {
         })
       ).toBe(false);
 
-      // Finding 3: omitted campaignGmId with isGM: true still prevents GM false positive on PC token
+      // Finding 3: omitted campaignGmId with isGM: true still prevents GM false positive on PC
       expect(
         isUserResponsibleForSavingThrow({
           uid: "gm1",
@@ -630,13 +599,6 @@ describe("domain/permissions", () => {
             type: "pc",
             ownerId: "u1",
             editableBy: ["u1"]
-          },
-          targetToken: {
-            id: "tok_pc",
-            kind: "pc",
-            characterId: "char_pc",
-            ownerId: "gm1",
-            controlledBy: { u1: true }
           }
         })
       ).toBe(false);
@@ -645,45 +607,104 @@ describe("domain/permissions", () => {
         isUserResponsibleForSavingThrow({
           uid: "gm1",
           isGM: true,
-          savingThrowRequest: { targetTokenId: "tok_npc" },
-          targetToken: {
-            id: "tok_npc",
-            kind: "npc",
-            ownerId: "gm1",
-            controlledBy: { ALL: true }
-          }
+          savingThrowRequest: { targetTokenId: "tok_npc" }
+        })
+      ).toBe(true);
+    });
+
+    it("FUN-4 (Opção A): canRespondToSavingThrow espelha firestore.rules para PC, NPC e token livre", () => {
+      const pc = {
+        id: "char_pc",
+        type: "pc",
+        ownerId: "p1",
+        editableBy: ["p2"]
+      };
+      const pcAll = {
+        id: "char_pc_all",
+        type: "pc",
+        ownerId: "p1",
+        editableBy: ["ALL"]
+      };
+      const npc = {
+        id: "char_npc",
+        type: "npc",
+        ownerId: "gm1",
+        editableBy: ["p1", "ALL"]
+      };
+
+      // PC: dono, editor, "ALL" e Mestre podem responder
+      expect(
+        canRespondToSavingThrow({
+          uid: "p1",
+          isGM: false,
+          savingThrowRequest: { targetCharacterId: "char_pc" },
+          targetCharacter: pc
+        })
+      ).toBe(true);
+      expect(
+        canRespondToSavingThrow({
+          uid: "p2",
+          isGM: false,
+          savingThrowRequest: { targetCharacterId: "char_pc" },
+          targetCharacter: pc
+        })
+      ).toBe(true);
+      expect(
+        canRespondToSavingThrow({
+          uid: "gm1",
+          isGM: true,
+          savingThrowRequest: { targetCharacterId: "char_pc" },
+          targetCharacter: pc
+        })
+      ).toBe(true);
+      expect(
+        canRespondToSavingThrow({
+          uid: "p3",
+          isGM: false,
+          savingThrowRequest: { targetCharacterId: "char_pc" },
+          targetCharacter: pc
+        })
+      ).toBe(false);
+      expect(
+        canRespondToSavingThrow({
+          uid: "p3",
+          isGM: false,
+          savingThrowRequest: { targetCharacterId: "char_pc_all" },
+          targetCharacter: pcAll
         })
       ).toBe(true);
 
-      // Line 337 branch: non-GM tokenOwner directly responsible without controlledBy or character owner
+      // NPC e token livre: apenas Mestre pode responder (espelhando firestore.rules)
       expect(
-        isUserResponsibleForSavingThrow({
-          uid: "u4",
+        canRespondToSavingThrow({
+          uid: "p1",
           isGM: false,
-          campaignGmId: "gm1",
-          savingThrowRequest: { targetTokenId: "tok_owned_p4" },
-          targetToken: {
-            id: "tok_owned_p4",
-            kind: "free",
-            ownerId: " u4 ",
-            controlledBy: {}
-          }
+          savingThrowRequest: { targetCharacterId: "char_npc" },
+          targetCharacter: npc
+        })
+      ).toBe(false);
+      expect(
+        canRespondToSavingThrow({
+          uid: "gm1",
+          isGM: true,
+          savingThrowRequest: { targetCharacterId: "char_npc" },
+          targetCharacter: npc
         })
       ).toBe(true);
       expect(
-        isUserResponsibleForSavingThrow({
-          uid: "u9",
+        canRespondToSavingThrow({
+          uid: "p1",
           isGM: false,
-          campaignGmId: "gm1",
-          savingThrowRequest: { targetTokenId: "tok_owned_p4" },
-          targetToken: {
-            id: "tok_owned_p4",
-            kind: "free",
-            ownerId: " u4 ",
-            controlledBy: {}
-          }
+          savingThrowRequest: { targetCharacterId: null, targetTokenId: "tok_free" }
         })
       ).toBe(false);
+      expect(
+        canRespondToSavingThrow({
+          uid: "gm1",
+          isGM: true,
+          savingThrowRequest: { targetCharacterId: null, targetTokenId: "tok_free" }
+        })
+      ).toBe(true);
     });
   });
 });

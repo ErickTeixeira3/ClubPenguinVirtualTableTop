@@ -234,8 +234,11 @@ function normalizeSecondary(rawSec) {
   if (!isPlainRecord(rawSec)) {
     return null;
   }
+  const critFormula =
+    typeof rawSec.critFormula === "string" ? rawSec.critFormula.trim() : "";
   return {
     formula: typeof rawSec.formula === "string" ? rawSec.formula : "",
+    ...(critFormula ? { critFormula } : {}),
     label: trimOrEmpty(rawSec.label) || "Dano",
     effectType:
       rawSec.effectType === undefined || rawSec.effectType === null

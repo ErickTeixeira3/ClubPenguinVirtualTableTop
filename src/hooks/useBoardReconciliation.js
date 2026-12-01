@@ -21,6 +21,8 @@ export function useBoardReconciliation({
   hiddenTokens = [],
   tokensLoaded = false,
   fog = null,
+  fogLoaded = false,
+  fogSceneKey = null,
   cellSizePx = DEFAULT_CELL_SIZE_PX
 }) {
   const { user } = useAuth();
@@ -82,10 +84,14 @@ export function useBoardReconciliation({
 
   // 2. Partição público/oculto pela névoa (Mestre real apenas)
   useEffect(() => {
+    const currentSceneKey =
+      campaignId && sceneId ? `${campaignId}:${sceneId}` : null;
     if (
       clientVersionBlocked ||
       !isRealGM ||
       !tokensLoaded ||
+      !fogLoaded ||
+      (fogSceneKey && currentSceneKey && fogSceneKey !== currentSceneKey) ||
       !campaignId ||
       !sceneId ||
       !user?.uid
@@ -124,6 +130,8 @@ export function useBoardReconciliation({
     clientVersionBlocked,
     isRealGM,
     tokensLoaded,
+    fogLoaded,
+    fogSceneKey,
     campaignId,
     sceneId,
     user,

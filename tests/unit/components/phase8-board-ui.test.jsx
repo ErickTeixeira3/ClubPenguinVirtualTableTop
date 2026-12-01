@@ -14,6 +14,7 @@ import BoardTextEditor from "../../../src/components/canvas/BoardTextEditor.jsx"
 import { BoardToolsContext } from "../../../src/components/canvas/BoardToolsContext.js";
 import { BoardMeasureBadge } from "../../../src/components/canvas/BoardHud.jsx";
 import TokenModal from "../../../src/components/canvas/TokenModal.jsx";
+import WindowModal from "../../../src/components/ui/WindowModal.jsx";
 import TokenSpeechBubble from "../../../src/components/canvas/TokenSpeechBubble.jsx";
 import TokenSprite from "../../../src/components/canvas/TokenSprite.jsx";
 import { useAoeDemarcation } from "../../../src/components/canvas/useAoeDemarcation.js";
@@ -34,7 +35,7 @@ let mockCampaignState = {
   isGM: false,
   isRealGM: false
 };
-let mockRuntimeConfigState = { clientVersionBlocked: false };
+let mockRuntimeConfigState = { updateRequired: false, clientVersionBlocked: false };
 let mockDrawingsFeed = [];
 const reconcilePcMock = vi.fn(async () => ({ updatedCount: 0 }));
 const reconcileFogMock = vi.fn(async () => ({ movedCount: 0 }));
@@ -96,7 +97,7 @@ afterEach(() => {
     isGM: false,
     isRealGM: false
   };
-  mockRuntimeConfigState = { clientVersionBlocked: false };
+  mockRuntimeConfigState = { updateRequired: false, clientVersionBlocked: false };
   mockDrawingsFeed = [];
   reconcilePcMock.mockReset().mockResolvedValue({ updatedCount: 0 });
   reconcileFogMock.mockReset().mockResolvedValue({ movedCount: 0 });
@@ -461,7 +462,7 @@ describe("Fase 8 UI — TargetSelectionContext (INT-17), PERF-06, Toolbar & U6/U
   });
 
   it("useBoardReconciliation respeita clientVersionBlocked e reexecuta pendente após finally", async () => {
-    mockRuntimeConfigState = { clientVersionBlocked: true };
+    mockRuntimeConfigState = { updateRequired: true, clientVersionBlocked: true };
     const baseProps = {
       sceneId: "sc1",
       characters: [{ id: "pc1", type: "pc", rev: 2 }],
@@ -482,7 +483,7 @@ describe("Fase 8 UI — TargetSelectionContext (INT-17), PERF-06, Toolbar & U6/U
           releaseFirstRun = () => resolve({ updatedCount: 1 });
         })
     );
-    mockRuntimeConfigState = { clientVersionBlocked: false };
+    mockRuntimeConfigState = { updateRequired: false, clientVersionBlocked: false };
 
     rerender({ ...baseProps, publicTokens: [{ id: "t1", kind: "pc", characterId: "pc1", rev: 1 }] });
     expect(reconcilePcMock).toHaveBeenCalledTimes(1);
@@ -749,5 +750,152 @@ describe("Fase 8 UI — TargetSelectionContext (INT-17), PERF-06, Toolbar & U6/U
       addSpy.mockRestore();
       removeSpy.mockRestore();
     }
+  });
+
+  it("FUN-1 e FUN-8: WindowModal barra propagação de mouse/pointer e useBoardHotkeys bloqueia T/Delete/Backspace com modal aberto", () => {
+    const parentMouseDown = vi.fn();
+    const parentMouseMove = vi.fn();
+    const parentMouseUp = vi.fn();
+    const parentPointerDown = vi.fn();
+
+    render(
+      <div
+        onMouseDown={parentMouseDown}
+        onMouseMove={parentMouseMove}
+        onMouseUp={parentMouseUp}
+        onPointerDown={parentPointerDown}
+      >
+        <WindowModal onClose={vi.fn()}>
+          <button type="button">Botão interno</button>
+        </WindowModal>
+      </div>
+    );
+
+    const innerBtn = screen.getByText("Botão interno");
+    fireEvent.mouseDown(innerBtn);
+    fireEvent.mouseMove(innerBtn);
+    fireEvent.mouseUp(innerBtn);
+    fireEvent.pointerDown(innerBtn);
+
+    expect(parentMouseDown).not.toHaveBeenCalled();
+    expect(parentMouseMove).not.toHaveBeenCalled();
+    expect(parentMouseUp).not.toHaveBeenCalled();
+    expect(parentPointerDown).not.toHaveBeenCalled();
+
+    const onDeleteSelected = vi.fn();
+    const onToggleTargetByHotkey = vi.fn();
+    const { rerender } = renderHook(
+      ({ hasOpenModal }) =>
+        useBoardHotkeys({
+          toolMode: "select",
+          hasSelection: true,
+          hasOpenModal,
+          onDeleteSelected,
+          onToggleTargetByHotkey
+        }),
+      { initialProps: { hasOpenModal: true } }
+    );
+
+    fireEvent.keyDown(window, { key: "Delete" });
+    fireEvent.keyDown(window, { key: "Backspace" });
+    fireEvent.keyDown(window, { key: "t" });
+    expect(onDeleteSelected).not.toHaveBeenCalled();
+    expect(onToggleTargetByHotkey).not.toHaveBeenCalled();
+
+    rerender({ hasOpenModal: false });
+    fireEvent.keyDown(window, { key: "Delete" });
+    fireEvent.keyDown(window, { key: "t" });
+    expect(onDeleteSelected).toHaveBeenCalledTimes(1);
+    expect(onToggleTargetByHotkey).toHaveBeenCalledTimes(1);
+  });
+
+  it("INT-1: TokenModal envia dirtyFields e resourceDeltas e permanece aberto quando onSave falha", async () => {
+    const onSave = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Falha ao sincronizar"))
+      .mockResolvedValueOnce(undefined);
+    const onClose = vi.fn();
+
+    render(
+      <TokenModal
+        initialToken={{
+          id: "tok_pc_1",
+          kind: "pc",
+          characterId: "pc1",
+          label: "Pinguim",
+          layer: "tokens",
+          hidden: false,
+          sizeInCells: 1,
+          ringColor: "#3090f0",
+          showName: true,
+          controlledBy: { p1: true }
+        }}
+        linkedCharacter={{
+          id: "pc1",
+          type: "pc",
+          defense: 12,
+          resources: { hp: { current: 20, max: 25 }, mp: { current: 10, max: 15 } }
+        }}
+        isGM={false}
+        canDelete={false}
+        onSave={onSave}
+        onDelete={null}
+        onClose={onClose}
+      />
+    );
+
+    const hpInput = screen.getByPlaceholderText("HP Atual");
+    fireEvent.change(hpInput, { target: { value: "14" } });
+
+    await act(async () => {
+      fireEvent.click(screen.getByText("Salvar Token"));
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText("Falha ao sincronizar")).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(screen.getByText("Salvar Token"));
+    });
+    expect(onSave).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        dirtyFields: { hpCurrent: true },
+        resourceDeltas: { hp: -6, mp: null }
+      }),
+      null
+    );
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("SEG-2 e INT-11: useBoardReconciliation bloqueia reconcileSceneFogPartition sem fogLoaded ou com fogSceneKey divergente", () => {
+    mockCampaignState = {
+      campaignId: "camp1",
+      campaign: { id: "camp1", gmId: "gm1", activeSceneId: "sc2" },
+      isGM: true,
+      isRealGM: true
+    };
+    mockAuthState = { user: { uid: "gm1", displayName: "GM" } };
+    mockRuntimeConfigState = { updateRequired: false, clientVersionBlocked: false };
+
+    const baseProps = {
+      sceneId: "sc2",
+      characters: [],
+      publicTokens: [{ id: "npc1", kind: "npc", hidden: false }],
+      hiddenTokens: [],
+      tokensLoaded: true,
+      fog: { enabled: true, areas: {} },
+      fogLoaded: false,
+      fogSceneKey: "camp1:sc1"
+    };
+
+    const { rerender } = renderHook((props) => useBoardReconciliation(props), {
+      initialProps: baseProps
+    });
+    expect(reconcileFogMock).not.toHaveBeenCalled();
+
+    rerender({ ...baseProps, fogLoaded: true, fogSceneKey: "camp1:sc1" });
+    expect(reconcileFogMock).not.toHaveBeenCalled();
+
+    rerender({ ...baseProps, fogLoaded: true, fogSceneKey: "camp1:sc2" });
+    expect(reconcileFogMock).toHaveBeenCalledTimes(1);
   });
 });

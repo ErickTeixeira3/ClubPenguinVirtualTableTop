@@ -28,6 +28,7 @@ vi.mock("../../../src/services/refereeService.js", () => refereeMocks);
 vi.mock("../../../src/services/allyCostService.js", () => allyMocks);
 
 import ChatSidebarPanel from "../../../src/components/chat/ChatSidebarPanel.jsx";
+import EffectApplyMenu from "../../../src/components/chat/EffectApplyMenu.jsx";
 import RollMessageCard from "../../../src/components/chat/RollMessageCard.jsx";
 import SkillPingCard from "../../../src/components/chat/SkillPingCard.jsx";
 import CombatModals from "../../../src/components/combat/CombatModals.jsx";
@@ -773,5 +774,142 @@ describe("Fase 9 UI — Chat, RollMessageCard, SkillPingCard e CombatModals", ()
     // Submissão retornando false NÃO fecha nem descarta a resistência
     expect(onDismiss).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("CMB-1: EffectApplyMenu trava duplo clique durante submit e reutiliza o mesmo opId em retry após falha", async () => {
+    let releaseFirst;
+    const onApplyEffect = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            releaseFirst = () => resolve(null);
+          })
+      )
+      .mockResolvedValueOnce({ opId: "op_fixed_1" });
+    const onClose = vi.fn();
+
+    render(
+      <EffectApplyMenu
+        msg={baseAttackMsg}
+        baseEffectVal={10}
+        targetEntries={[
+          { tokenId: "tok_npc", sceneId: "sc_1", characterId: "char_npc", label: "Herbert" }
+        ]}
+        onApplyEffect={onApplyEffect}
+        onClose={onClose}
+        createOpId={() => "op_fixed_1"}
+      />
+    );
+
+    const fullBtn = screen.getByRole("button", { name: /Completo \(10\)/i });
+    fireEvent.click(fullBtn);
+    expect(fullBtn.disabled).toBe(true);
+    fireEvent.click(fullBtn);
+    expect(onApplyEffect).toHaveBeenCalledTimes(1);
+
+    await waitFor(async () => {
+      releaseFirst();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(fullBtn.disabled).toBe(false));
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.click(fullBtn);
+    await waitFor(() => expect(onApplyEffect).toHaveBeenCalledTimes(2));
+    expect(onApplyEffect.mock.calls[0][0].opId).toBe("op_fixed_1");
+    expect(onApplyEffect.mock.calls[1][0].opId).toBe("op_fixed_1");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("FUN-3: DamageRollModal lê roll.rolls[0].isCrit para sugerir Crítico", () => {
+    const attacker = { id: "char_p1", name: "Rookie", type: "pc", abilities: {}, inventory: {} };
+    const critAttackMsg = {
+      ...baseAttackMsg,
+      roll: {
+        ...baseAttackMsg.roll,
+        rolls: [{ label: "Acerto", total: 25, isCrit: true, isFumble: false }]
+      }
+    };
+    render(
+      <DamageRollModal
+        open={true}
+        onClose={() => {}}
+        attackMessage={critAttackMsg}
+        character={attacker}
+        allCharacters={[attacker]}
+        onExecuteDamageRoll={() => {}}
+      />
+    );
+    expect(screen.getByText("CRÍTICO!")).toBeTruthy();
+  });
+
+  it("FUN-4 (Opção A): RollMessageCard restringe ROLAR de NPC/token livre apenas ao Mestre", () => {
+    const npcChar = { id: "char_npc", type: "npc", name: "Goblin", ownerId: "gm1", editableBy: ["p2"] };
+    const npcSaveMsg = {
+      id: "msg_npc_save",
+      type: "roll",
+      seq: 12,
+      visibility: "public",
+      visibleTo: ["ALL"],
+      sender: { uid: "p1", characterId: "char_p1", displayName: "Rookie", image: { mediaId: null, url: null } },
+      status: "committed",
+      content: "",
+      roll: {
+        kind: "attack",
+        title: "Feitiço",
+        icon: "snowflake",
+        color: "#38bdf8",
+        rolls: [{ label: "Acerto", total: 15, isCrit: false, isFumble: false }],
+        costs: [],
+        targets: [],
+        hitEvaluation: { status: "none", results: [] },
+        savingThrowRequest: {
+          id: "save_npc_1",
+          targetCharacterId: "char_npc",
+          targetTokenId: "tok_npc",
+          targetSceneId: "sc_1",
+          dc: 14,
+          attributeKey: "vigor",
+          effectDescription: "",
+          sourceName: "Feitiço"
+        },
+        respondsTo: null,
+        secondary: null,
+        allyCostOps: [],
+        appliedEffects: {}
+      }
+    };
+
+    const { rerender } = render(
+      <RollMessageCard
+        msg={npcSaveMsg}
+        targetedToken={null}
+        allCharacters={[npcChar]}
+        characters={[]}
+        user={{ uid: "p2" }}
+        isGM={false}
+        isSecret={false}
+        messages={[npcSaveMsg]}
+        campaignId="camp_1"
+      />
+    );
+    expect(screen.queryByRole("button", { name: /Resistência/i })).toBeNull();
+    expect(screen.getByText("AGUARDANDO")).toBeTruthy();
+
+    rerender(
+      <RollMessageCard
+        msg={npcSaveMsg}
+        targetedToken={null}
+        allCharacters={[npcChar]}
+        characters={[]}
+        user={{ uid: "gm1" }}
+        isGM={true}
+        isSecret={false}
+        messages={[npcSaveMsg]}
+        campaignId="camp_1"
+      />
+    );
+    expect(screen.getByRole("button", { name: /Resistência.*ROLAR/i })).toBeTruthy();
   });
 });

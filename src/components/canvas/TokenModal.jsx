@@ -66,7 +66,34 @@ export default function TokenModal({
             }
           : null;
 
-      await onSave(
+      const computeDelta = (rawNext, rawInitial) => {
+        if (
+          rawNext === "" ||
+          rawInitial === "" ||
+          rawInitial === null ||
+          rawInitial === undefined
+        ) {
+          return null;
+        }
+        const nextNum = Number(rawNext);
+        const initNum = Number(rawInitial);
+        if (!Number.isFinite(nextNum) || !Number.isFinite(initNum)) {
+          return null;
+        }
+        return Math.max(0, nextNum) - Math.max(0, initNum);
+      };
+      const resourceDeltas = {
+        hp:
+          isEditing && state.dirtyFields?.hpCurrent
+            ? computeDelta(state.hpCurrent, state.initialValues?.hpCurrent)
+            : null,
+        mp:
+          isEditing && state.dirtyFields?.mpCurrent
+            ? computeDelta(state.mpCurrent, state.initialValues?.mpCurrent)
+            : null
+      };
+
+      const saveResult = await onSave(
         {
           label: state.label.trim(),
           layer: isGM ? state.layer : "tokens",
@@ -81,12 +108,16 @@ export default function TokenModal({
           mp,
           defense:
             state.defense !== "" ? Math.max(0, Number(state.defense) || 0) : DEFAULT_FREE_TOKEN_DEFENSE,
-          showBarsToPlayers: Boolean(state.showBarsToPlayers)
+          showBarsToPlayers: Boolean(state.showBarsToPlayers),
+          dirtyFields: { ...(state.dirtyFields || {}) },
+          resourceDeltas
         },
         state.compressedImage
       );
       dispatch({ type: "SUBMIT_DONE" });
-      onClose();
+      if (saveResult !== false) {
+        onClose();
+      }
     } catch (err) {
       dispatch({
         type: "SUBMIT_ERROR",
@@ -485,9 +516,21 @@ export default function TokenModal({
           {isEditing && canDelete && onDelete && (
             <CPButton
               variant="orange"
+              disabled={state.submitting || compressing}
               onClick={async () => {
-                await onDelete(initialToken);
-                onClose();
+                dispatch({ type: "SUBMIT_START" });
+                try {
+                  const deleted = await onDelete(initialToken);
+                  dispatch({ type: "SUBMIT_DONE" });
+                  if (deleted !== false) {
+                    onClose();
+                  }
+                } catch (err) {
+                  dispatch({
+                    type: "SUBMIT_ERROR",
+                    message: err?.message || "Erro ao remover token."
+                  });
+                }
               }}
             >
               Remover

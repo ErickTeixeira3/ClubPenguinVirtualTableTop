@@ -37,11 +37,25 @@ export default function SavingThrowModal({
   const [assistDropdownId, setAssistDropdownId] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  // Opções de Atributos + Perícias da ficha do defensor
+  // Opções de Atributos + Perícias da ficha do defensor (extensível a partir de atributos/perícias dinâmicos)
   const attributeOptions = useMemo(() => {
     const map = new Map();
+    if (defenderCharacter?.attributes && typeof defenderCharacter.attributes === "object") {
+      Object.values(defenderCharacter.attributes).forEach((attr) => {
+        const key = attr?.key || normalizeFormulaKey(attr?.label || "");
+        if (!key || map.has(key)) return;
+        map.set(key, {
+          id: key,
+          label: attr.label || key,
+          formula: `@${key}`
+        });
+      });
+    }
+
     SAVE_ATTRIBUTES.forEach((sa) => {
-      map.set(sa.id, { id: sa.id, label: sa.label, formula: sa.formula });
+      if (!map.has(sa.id)) {
+        map.set(sa.id, { id: sa.id, label: sa.label, formula: sa.formula });
+      }
     });
 
     if (defenderCharacter) {

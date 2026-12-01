@@ -1,5 +1,9 @@
-import { useState } from "react";
-import { EFFECT_TYPE_META, EFFECT_TYPES } from "../../domain/constants.js";
+import { useRef, useState } from "react";
+import {
+  EFFECT_TYPE_META,
+  EFFECT_TYPES,
+  ID_PREFIXES
+} from "../../domain/constants.js";
 import { computeModifiedEffectValue } from "../../engines/combat/index.js";
 import { EFFECT_TYPE_LABELS } from "./useRollCardModel.js";
 
@@ -20,7 +24,8 @@ export default function EffectApplyMenu({
   sourceChar = null,
   targetedToken = null,
   onApplyEffect,
-  onClose
+  onClose,
+  createOpId = null
 }) {
   const [effectType, setEffectType] = useState(
     EFFECT_TYPE_LABELS[defaultEffectType]
@@ -32,6 +37,10 @@ export default function EffectApplyMenu({
   const [selectedTargetId, setSelectedTargetId] = useState(
     targetEntries[0]?.tokenId || ""
   );
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  const attemptOpRef = useRef({ key: null, opId: null });
+  const opSeqRef = useRef(0);
 
   const activeTarget =
     targetEntries.find((entry) => entry.tokenId === selectedTargetId) ||
@@ -86,18 +95,57 @@ export default function EffectApplyMenu({
   });
 
   const handleApply = async (scaleMode, extra = {}) => {
-    await onApplyEffect?.({
-      msg,
+    if (submittingRef.current) return;
+
+    const resolvedModifiers = extra.manualModifiers ?? manualMods;
+    const signature = JSON.stringify({
+      messageId: msg?.id || null,
       targetTokenId: activeTarget?.tokenId || null,
-      baseValue: baseEffectVal,
       scaleMode,
       effectType,
-      manualModifiers: extra.manualModifiers ?? manualMods,
-      ...(extra.customValue !== undefined
-        ? { customValue: extra.customValue }
-        : {})
+      customValue: extra.customValue ?? null,
+      manualModifiers: resolvedModifiers
     });
-    onClose?.();
+
+    if (attemptOpRef.current.key !== signature || !attemptOpRef.current.opId) {
+      opSeqRef.current += 1;
+      let nextOpId = null;
+      if (typeof createOpId === "function") {
+        nextOpId = createOpId();
+      } else {
+        const suffix =
+          typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+            ? crypto.randomUUID().replace(/-/g, "").slice(0, 12)
+            : `${Date.now().toString(36)}_${opSeqRef.current}`;
+        nextOpId = `${ID_PREFIXES.OPERATION}_${suffix}`;
+      }
+      attemptOpRef.current = { key: signature, opId: nextOpId };
+    }
+
+    const opId = attemptOpRef.current.opId;
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+      const result = await onApplyEffect?.({
+        msg,
+        opId,
+        targetTokenId: activeTarget?.tokenId || null,
+        baseValue: baseEffectVal,
+        scaleMode,
+        effectType,
+        manualModifiers: resolvedModifiers,
+        ...(extra.customValue !== undefined
+          ? { customValue: extra.customValue }
+          : {})
+      });
+      if (result) {
+        attemptOpRef.current = { key: null, opId: null };
+        onClose?.();
+      }
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -175,6 +223,7 @@ export default function EffectApplyMenu({
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "5px" }}>
         <button
           type="button"
+          disabled={submitting}
           onClick={() => handleApply("full")}
           style={{
             padding: "5px 6px",
@@ -184,7 +233,8 @@ export default function EffectApplyMenu({
             color: "#ffffff",
             fontSize: "10px",
             fontWeight: 900,
-            cursor: "pointer"
+            cursor: submitting ? "not-allowed" : "pointer",
+            opacity: submitting ? 0.6 : 1
           }}
         >
           Completo ({fullPreview?.finalValue ?? baseEffectVal})
@@ -192,6 +242,7 @@ export default function EffectApplyMenu({
 
         <button
           type="button"
+          disabled={submitting}
           onClick={() => handleApply("half")}
           style={{
             padding: "5px 6px",
@@ -201,7 +252,8 @@ export default function EffectApplyMenu({
             color: "#ffffff",
             fontSize: "10px",
             fontWeight: 900,
-            cursor: "pointer"
+            cursor: submitting ? "not-allowed" : "pointer",
+            opacity: submitting ? 0.6 : 1
           }}
         >
           Metade ({halfPreview?.finalValue ?? Math.floor(baseEffectVal / 2)})
@@ -227,6 +279,7 @@ export default function EffectApplyMenu({
         />
         <button
           type="button"
+          disabled={submitting}
           onClick={() =>
             handleApply("custom", {
               customValue: Number(customVal) || 0,
@@ -242,7 +295,8 @@ export default function EffectApplyMenu({
             color: "#ffffff",
             fontSize: "10px",
             fontWeight: 900,
-            cursor: "pointer"
+            cursor: submitting ? "not-allowed" : "pointer",
+            opacity: submitting ? 0.6 : 1
           }}
         >
           Personalizado

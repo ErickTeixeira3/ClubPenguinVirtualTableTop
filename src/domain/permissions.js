@@ -299,14 +299,49 @@ export function canSeeTargetOutcome({
   return canSeeSecret(token, character, { uid: safeUid, isGM: false });
 }
 
+export function canRespondToSavingThrow({
+  uid,
+  isGM = false,
+  savingThrowRequest,
+  targetCharacter = null
+} = {}) {
+  const safeUid = trimNonEmpty(uid);
+  if (!safeUid || !savingThrowRequest || typeof savingThrowRequest !== "object") {
+    return false;
+  }
+  if (isGM) {
+    return true;
+  }
+  const targetCharacterId = trimNonEmpty(savingThrowRequest.targetCharacterId);
+  if (!targetCharacterId) {
+    return false;
+  }
+  const validChar =
+    targetCharacter &&
+    typeof targetCharacter === "object" &&
+    targetCharacter.id === targetCharacterId
+      ? targetCharacter
+      : null;
+  if (!validChar || validChar.type !== "pc") {
+    return false;
+  }
+  const ownerId = trimNonEmpty(validChar.ownerId) || null;
+  if (ownerId && ownerId === safeUid) {
+    return true;
+  }
+  const editableBy = Array.isArray(validChar.editableBy)
+    ? validChar.editableBy.map((id) => trimNonEmpty(id)).filter(Boolean)
+    : [];
+  return editableBy.includes(safeUid) || editableBy.includes("ALL");
+}
+
 export function isUserResponsibleForSavingThrow({
   uid,
   isGM = false,
   savingThrowRequest,
   campaignGmId,
   campaignGMId,
-  targetCharacter = null,
-  targetToken = null
+  targetCharacter = null
 } = {}) {
   const safeUid = trimNonEmpty(uid);
   if (!safeUid || !savingThrowRequest || typeof savingThrowRequest !== "object") {
@@ -316,23 +351,32 @@ export function isUserResponsibleForSavingThrow({
   const gmId = trimNonEmpty(campaignGmId ?? campaignGMId) || null;
   const effectiveGmId = gmId || (isGM ? safeUid : null);
 
+  const targetCharacterId = trimNonEmpty(savingThrowRequest.targetCharacterId);
   const validChar =
     targetCharacter &&
     typeof targetCharacter === "object" &&
-    (!savingThrowRequest.targetCharacterId ||
+    (!targetCharacterId ||
       (Boolean(targetCharacter.id) &&
-        targetCharacter.id === savingThrowRequest.targetCharacterId))
+        targetCharacter.id === targetCharacterId))
       ? targetCharacter
       : null;
 
-  const validToken =
-    targetToken &&
-    typeof targetToken === "object" &&
-    (!savingThrowRequest.targetTokenId ||
-      (Boolean(targetToken.id) &&
-        targetToken.id === savingThrowRequest.targetTokenId))
-      ? targetToken
-      : null;
+  if (validChar?.type === "npc") {
+    return Boolean(isGM);
+  }
+  if (
+    !targetCharacterId &&
+    !trimNonEmpty(savingThrowRequest.targetOwnerId) &&
+    !(
+      Array.isArray(savingThrowRequest.targetEditableBy) &&
+      savingThrowRequest.targetEditableBy.some((id) => {
+        const clean = trimNonEmpty(id);
+        return clean.length > 0 && clean !== "ALL" && clean !== effectiveGmId;
+      })
+    )
+  ) {
+    return Boolean(isGM);
+  }
 
   const ownerId = validChar
     ? trimNonEmpty(validChar.ownerId) || null
@@ -350,27 +394,13 @@ export function isUserResponsibleForSavingThrow({
     .map((id) => trimNonEmpty(id))
     .filter((id) => id.length > 0 && id !== "ALL" && id !== effectiveGmId);
 
-  const tokenOwner = trimNonEmpty(validToken?.ownerId) || null;
-  const nonGmControllers = validToken
-    ? normalizeControlledByList(validToken.controlledBy).filter(
-        (id) => id !== "ALL" && id !== effectiveGmId
-      )
-    : [];
-
   const hasPlayerResponsible =
-    Boolean(ownerId && ownerId !== effectiveGmId) ||
-    nonGmEditors.length > 0 ||
-    Boolean(tokenOwner && tokenOwner !== effectiveGmId) ||
-    nonGmControllers.length > 0;
+    Boolean(ownerId && ownerId !== effectiveGmId) || nonGmEditors.length > 0;
 
   if (hasPlayerResponsible) {
     return (
       Boolean(ownerId && ownerId !== effectiveGmId && ownerId === safeUid) ||
-      nonGmEditors.includes(safeUid) ||
-      Boolean(
-        tokenOwner && tokenOwner !== effectiveGmId && tokenOwner === safeUid
-      ) ||
-      nonGmControllers.includes(safeUid)
+      nonGmEditors.includes(safeUid)
     );
   }
 

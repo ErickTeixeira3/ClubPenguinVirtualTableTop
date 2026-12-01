@@ -95,7 +95,7 @@ describe("domain/models/character", () => {
           savingThrow: {
             enabled: true,
             dcFormula: "0",
-            attribute: "reflexos"
+            attribute: "resistencia"
           }
         }
       ],
@@ -163,7 +163,7 @@ describe("domain/models/character", () => {
     expect(converted.abilities.ab_1.savingThrow).toEqual({
       enabled: true,
       dcFormula: "0",
-      attributeKey: "reflexos",
+      attributeKey: "resistencia",
       effectDescription: ""
     });
     expect(converted.inventory.inv_1.qty).toBe(3);

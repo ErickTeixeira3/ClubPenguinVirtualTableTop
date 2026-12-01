@@ -29,18 +29,10 @@ export function createInitialTokenModalState({
     ? linkedCharacter?.defense ?? DEFAULT_FREE_TOKEN_DEFENSE
     : initialSecret?.defense ?? DEFAULT_FREE_TOKEN_DEFENSE;
 
-  return {
+  const initialValues = {
     label: initialToken?.label || "",
     layer: initialToken?.layer || (isGM ? defaultLayer : "tokens"),
-    compressedImage: null,
     externalUrl: initialToken?.image?.url || "",
-    hasExistingImage: Boolean(
-      initialToken?.image?.mediaId || initialToken?.image?.url
-    ),
-    hadExternalUrlOnly: Boolean(
-      initialToken?.image?.url && !initialToken?.image?.mediaId
-    ),
-    imageCleared: false,
     sizeInCells: initialToken?.sizeInCells || 1,
     ringColor: initialToken?.ringColor || DEFAULT_COLORS.tokenRing,
     hidden: initialToken ? Boolean(initialToken.hidden) : false,
@@ -55,7 +47,21 @@ export function createInitialTokenModalState({
       ? normalizeControlledByList(initialToken.controlledBy)
       : isGM
         ? ["ALL"]
-        : [],
+        : []
+  };
+
+  return {
+    ...initialValues,
+    compressedImage: null,
+    hasExistingImage: Boolean(
+      initialToken?.image?.mediaId || initialToken?.image?.url
+    ),
+    hadExternalUrlOnly: Boolean(
+      initialToken?.image?.url && !initialToken?.image?.mediaId
+    ),
+    imageCleared: false,
+    initialValues,
+    dirtyFields: {},
     submitting: false,
     errorMsg: ""
   };
@@ -64,8 +70,10 @@ export function createInitialTokenModalState({
 export function tokenModalReducer(state, action) {
   switch (action.type) {
     case "SET_FIELD": {
-      const next = { ...state, [action.field]: action.value };
+      const nextDirty = { ...state.dirtyFields, [action.field]: true };
+      const next = { ...state, [action.field]: action.value, dirtyFields: nextDirty };
       if (action.field === "externalUrl") {
+        nextDirty.image = true;
         const trimmed = String(action.value || "").trim();
         if (trimmed) {
           next.imageCleared = false;
@@ -75,20 +83,28 @@ export function tokenModalReducer(state, action) {
       }
       return next;
     }
-    case "SET_IMAGE":
+    case "SET_IMAGE": {
+      const autoLabel = !state.label.trim() && Boolean(action.fallbackName);
       return {
         ...state,
         compressedImage: action.compressed,
         imageCleared: false,
         label: state.label.trim() ? state.label : action.fallbackName || state.label,
+        dirtyFields: {
+          ...state.dirtyFields,
+          image: true,
+          ...(autoLabel ? { label: true } : {})
+        },
         errorMsg: ""
       };
+    }
     case "CLEAR_IMAGE":
       return {
         ...state,
         compressedImage: null,
         externalUrl: "",
         imageCleared: true,
+        dirtyFields: { ...state.dirtyFields, image: true },
         errorMsg: ""
       };
     case "TOGGLE_CONTROLLER": {
@@ -96,14 +112,19 @@ export function tokenModalReducer(state, action) {
       if (target === "ALL") {
         return {
           ...state,
-          controlledBy: state.controlledBy.includes("ALL") ? [] : ["ALL"]
+          controlledBy: state.controlledBy.includes("ALL") ? [] : ["ALL"],
+          dirtyFields: { ...state.dirtyFields, controlledBy: true }
         };
       }
       const withoutAll = state.controlledBy.filter((id) => id !== "ALL");
       const next = withoutAll.includes(target)
         ? withoutAll.filter((id) => id !== target)
         : [...withoutAll, target];
-      return { ...state, controlledBy: next };
+      return {
+        ...state,
+        controlledBy: next,
+        dirtyFields: { ...state.dirtyFields, controlledBy: true }
+      };
     }
     case "SUBMIT_START":
       return { ...state, submitting: true, errorMsg: "" };

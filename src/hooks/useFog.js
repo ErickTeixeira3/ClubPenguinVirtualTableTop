@@ -20,20 +20,27 @@ export function useFog(sceneId) {
   const { user } = useAuth();
   const { campaignId, campaign, isGM } = useCampaign();
   const [fog, setFog] = useState(EMPTY_FOG);
+  const [loadedSceneKey, setLoadedSceneKey] = useState(null);
 
   const active = Boolean(user?.uid && campaignId && sceneId && campaign);
+  const currentSceneKey = active ? `${campaignId}:${sceneId}` : null;
 
   useEffect(() => {
-    if (!active) return undefined;
+    if (!currentSceneKey) return undefined;
     return subscribeFog({
       campaignId,
       sceneId,
-      onData: setFog,
+      onData: (data) => {
+        setFog(data);
+        setLoadedSceneKey(currentSceneKey);
+      },
       onError: notifyError
     });
-  }, [active, campaignId, sceneId]);
+  }, [currentSceneKey, campaignId, sceneId]);
 
-  const currentFog = active ? fog : EMPTY_FOG;
+  const loaded = Boolean(currentSceneKey && loadedSceneKey === currentSceneKey);
+  const loading = Boolean(currentSceneKey && !loaded);
+  const currentFog = loaded ? fog : EMPTY_FOG;
 
   const toggleFogEnabled = useCallback(
     async (enabled) => {
@@ -88,6 +95,9 @@ export function useFog(sceneId) {
 
   return {
     fog: currentFog,
+    loaded,
+    loading,
+    loadedSceneKey: loaded ? loadedSceneKey : null,
     toggleFogEnabled,
     addFogArea,
     resetFogCoverAll,

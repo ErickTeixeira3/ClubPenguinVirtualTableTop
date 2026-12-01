@@ -33,6 +33,7 @@ const {
   createPermissiveTurnPolicy
 } = await import("../../../src/engines/turn/index.js");
 const tokenService = await import("../../../src/services/tokenService.js");
+const runtimeConfigService = await import("../../../src/services/runtimeConfigService.js");
 const drawingService = await import("../../../src/services/drawingService.js");
 const pingService = await import("../../../src/services/pingService.js");
 const fogService = await import("../../../src/services/fogService.js");
@@ -712,5 +713,124 @@ describe("Fase 8 — drawingService (INT-19 multi-caminho), pingService (onDisco
       sizeInCells: 2,
       rev: 3
     });
+  });
+
+  it("INT-1: updateTokenAdmin grava por campo sem sobrescrever x/y ou recentOps quando não muda de bucket", async () => {
+    const npcTok = {
+      id: "tok_npc_1",
+      kind: TOKEN_KINDS.NPC,
+      ownerId: "gm1",
+      controlledBy: {},
+      layer: LAYER_NAMES.TOKENS,
+      hidden: false,
+      label: "Bandido",
+      x: 128,
+      y: 256,
+      sizeInCells: 1,
+      rotation: 0,
+      ringColor: "#3090f0",
+      showName: true,
+      bars: { hpCurrent: 12, hpMax: 12 },
+      rev: 2
+    };
+    const currentSecret = {
+      defense: 12,
+      showBarsToPlayers: true,
+      hp: { current: 12, max: 12 },
+      recentOps: { op_keep: 1000 }
+    };
+
+    await tokenService.updateTokenAdmin({
+      campaignId: "camp1",
+      sceneId: "sc1",
+      token: npcTok,
+      currentSecret,
+      patch: { label: "Bandido Chefe" },
+      secretPatch: { defense: 15 },
+      user: { uid: "gm1" },
+      isGM: true
+    });
+
+    const rtdbUpdates = fakeDb.writes.filter((w) => w.store === "rtdb" && w.op === "update");
+    expect(rtdbUpdates).toHaveLength(1);
+    const payload = rtdbUpdates[0].payload;
+    expect(payload["tokens/sc1/tok_npc_1/label"]).toBe("Bandido Chefe");
+    expect(payload["tokenSecrets/sc1/tok_npc_1/defense"]).toBe(15);
+    expect(payload["tokens/sc1/tok_npc_1/x"]).toBeUndefined();
+    expect(payload["tokens/sc1/tok_npc_1/y"]).toBeUndefined();
+    expect(payload["tokenSecrets/sc1/tok_npc_1/recentOps"]).toBeUndefined();
+    expect(payload["tokens/sc1/tok_npc_1"]).toBeUndefined();
+    expect(payload["tokenSecrets/sc1/tok_npc_1"]).toBeUndefined();
+  });
+
+  it("SEG-2: subscribeSceneTokens para Mestre aguarda tokens/ e hiddenTokens/ antes de emitir", () => {
+    const callbacks = {};
+    const onValueSpy = vi
+      .spyOn(rtdbModule, "onValue")
+      .mockImplementation((targetRef, cb) => {
+        callbacks[targetRef.path] = cb;
+        return () => {};
+      });
+
+    try {
+      const onData = vi.fn();
+      tokenService.subscribeSceneTokens({
+        campaignId: "camp1",
+        sceneId: "sc1",
+        isRealGM: true,
+        onData
+      });
+
+      const pubPath = "vtt_realtime/camp1/tokens/sc1";
+      const hidPath = "vtt_realtime/camp1/hiddenTokens/sc1";
+
+      callbacks[pubPath]({
+        exists: () => true,
+        val: () => ({ t1: { id: "t1", kind: "npc", ownerId: "gm1" } })
+      });
+      expect(onData).not.toHaveBeenCalled();
+
+      callbacks[hidPath]({
+        exists: () => true,
+        val: () => ({ t2: { id: "t2", kind: "npc", ownerId: "gm1", hidden: true } })
+      });
+      expect(onData).toHaveBeenCalledTimes(1);
+      expect(onData.mock.calls[0][0].tokens.map((t) => t.id)).toEqual(["t1", "t2"]);
+    } finally {
+      onValueSpy.mockRestore();
+    }
+  });
+
+  it("INT-2: trava de versão mínima bloqueia projectCharacterToSceneTokens, reconcileScenePcProjections e reconcileSceneFogPartition", async () => {
+    runtimeConfigService.setClientVersionBlocked(true);
+    try {
+      await expect(
+        tokenService.projectCharacterToSceneTokens({
+          campaignId: "camp1",
+          sceneId: "sc1",
+          character: { id: "pc1", type: CHARACTER_TYPES.PC },
+          user: { uid: "gm1" }
+        })
+      ).rejects.toMatchObject({ code: ERROR_CODES.CLIENT_OUTDATED });
+
+      await expect(
+        tokenService.reconcileScenePcProjections({
+          campaignId: "camp1",
+          sceneId: "sc1",
+          user: { uid: "gm1" }
+        })
+      ).rejects.toMatchObject({ code: ERROR_CODES.CLIENT_OUTDATED });
+
+      await expect(
+        tokenService.reconcileSceneFogPartition({
+          campaignId: "camp1",
+          sceneId: "sc1",
+          user: { uid: "gm1" },
+          isGM: true
+        })
+      ).rejects.toMatchObject({ code: ERROR_CODES.CLIENT_OUTDATED });
+    } finally {
+      runtimeConfigService.setClientVersionBlocked(false);
+    }
   });
 });

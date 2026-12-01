@@ -162,7 +162,7 @@ describe("domain/constants", () => {
     });
   });
 
-  it("preserves distinct DEFAULT_ATTRIBUTES (with espirito) and SAVE_ATTRIBUTES (with presenca & vontade)", () => {
+  it("deriva SAVE_ATTRIBUTES a partir de DEFAULT_ATTRIBUTES e EXTRA_SAVE_ATTRIBUTES sem chaves fantasmas", () => {
     expect(constants.DEFAULT_ATTRIBUTES).toHaveLength(5);
     expect(constants.DEFAULT_ATTRIBUTES.map((a) => a.key)).toEqual([
       "forca",
@@ -173,20 +173,20 @@ describe("domain/constants", () => {
     ]);
     expect(constants.DEFAULT_ATTRIBUTES.every((a) => a.value === 2)).toBe(true);
 
-    expect(constants.SAVE_ATTRIBUTES).toHaveLength(9);
+    expect(constants.SAVE_ATTRIBUTES).toHaveLength(6);
     expect(constants.SAVE_ATTRIBUTES.map((a) => a.id)).toEqual([
       "forca",
       "agilidade",
       "intelecto",
-      "presenca",
       "vigor",
-      "fortitude",
-      "reflexos",
-      "vontade",
+      "espirito",
       "resistencia"
     ]);
-    expect(constants.SAVE_ATTRIBUTES.find((a) => a.id === "vontade").formula).toBe(
-      "@presenca + @vontade"
+    expect(constants.SAVE_ATTRIBUTES.find((a) => a.id === "espirito").formula).toBe(
+      "@espirito"
+    );
+    expect(constants.SAVE_ATTRIBUTES.find((a) => a.id === "resistencia").formula).toBe(
+      "@vigor + @resistencia"
     );
   });
 

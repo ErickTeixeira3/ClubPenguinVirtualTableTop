@@ -11,6 +11,7 @@ import {
   TOKEN_KINDS
 } from "../../domain/constants.js";
 import { DEFAULT_GRID_CONFIG } from "../../domain/defaults.js";
+import { AppError, ERROR_CODES } from "../../domain/errors.js";
 import { toControlledByMap } from "../../domain/permissions.js";
 import {
   computeRulerStats,
@@ -187,8 +188,15 @@ export default function BoardViewport({
 
   const [tokenModalState, setTokenModalState] = useState({
     open: false,
-    editingToken: null
+    editingTokenId: null
   });
+  const editingToken = useMemo(
+    () =>
+      tokenModalState.editingTokenId
+        ? tokens.find((t) => t.id === tokenModalState.editingTokenId) || null
+        : null,
+    [tokenModalState.editingTokenId, tokens]
+  );
   const [confirmAction, setConfirmAction] = useState(null); // "clearDrawings" | "resetFog" | null
 
   const pingHoldTimerRef = useRef(null);
@@ -369,19 +377,35 @@ export default function BoardViewport({
   ]);
 
   const handleDeleteSelected = useCallback(async () => {
-    if (activeSelectedDrawingIds.length > 0) {
-      await deleteDrawings(activeSelectedDrawingIds);
-      const deletedSet = new Set(activeSelectedDrawingIds);
-      setSelectedDrawingIds((prev) => prev.filter((id) => !deletedSet.has(id)));
-    }
-    if (selectedTokenIds.length > 0) {
-      for (const tokId of selectedTokenIds) {
-        const tok = tokens.find((t) => t.id === tokId);
-        if (tok && canDeleteToken(tok)) {
-          await removeToken(tok);
+    try {
+      if (activeSelectedDrawingIds.length > 0) {
+        await deleteDrawings(activeSelectedDrawingIds);
+        const deletedSet = new Set(activeSelectedDrawingIds);
+        setSelectedDrawingIds((prev) => prev.filter((id) => !deletedSet.has(id)));
+      }
+      if (selectedTokenIds.length > 0) {
+        const deletableTokens = selectedTokenIds
+          .map((tokId) => tokens.find((t) => t.id === tokId))
+          .filter((tok) => tok && canDeleteToken(tok));
+        if (deletableTokens.length > 0) {
+          const results = await Promise.allSettled(
+            deletableTokens.map((tok) => removeToken(tok))
+          );
+          const removedIds = new Set();
+          results.forEach((result, idx) => {
+            if (result.status === "fulfilled") {
+              removedIds.add(deletableTokens[idx].id);
+            }
+          });
+          if (removedIds.size > 0) {
+            setSelectedTokenIds((prev) =>
+              prev.filter((id) => !removedIds.has(id))
+            );
+          }
         }
       }
-      setSelectedTokenIds([]);
+    } catch {
+      // Erros de remoção já notificados pelos hooks de serviço.
     }
   }, [
     activeSelectedDrawingIds,
@@ -398,6 +422,7 @@ export default function BoardViewport({
     snowballAimActive,
     hasLockedMeasure: Boolean(activeMeasureLine?.locked),
     hasInlineTextEditor: Boolean(inlineTextEditor),
+    hasOpenModal: Boolean(tokenModalState.open || confirmAction),
     hasSelection: activeSelectedDrawingIds.length > 0 || selectedTokenIds.length > 0,
     onCancelAoe: onCloseAoeDemarcate,
     onCancelSnowball: onDeactivateSnowballAim,
@@ -892,7 +917,9 @@ export default function BoardViewport({
   };
 
   const handleSaveTokenModal = async (formData, compressedImage) => {
-    const editingToken = tokenModalState.editingToken;
+    if (tokenModalState.editingTokenId && !editingToken) {
+      throw new AppError(ERROR_CODES.NOT_FOUND, "O token não está mais no mapa.");
+    }
     const isEditingPc = editingToken?.kind === TOKEN_KINDS.PC;
     let nextImage = null;
     if (compressedImage) {
@@ -913,78 +940,124 @@ export default function BoardViewport({
     }
 
     if (editingToken) {
+      const dirty =
+        formData.dirtyFields && typeof formData.dirtyFields === "object"
+          ? formData.dirtyFields
+          : null;
+      const isDirty = (field) => (dirty ? Boolean(dirty[field]) : true);
+      const imageChanged =
+        isDirty("image") || Boolean(compressedImage) || Boolean(formData.imageCleared);
       const resolvedImage = formData.imageCleared
         ? { mediaId: null, url: null }
         : (nextImage ?? editingToken.image);
 
       if (editingToken.kind === TOKEN_KINDS.PC) {
-        const prevControlled = toControlledByMap(editingToken.controlledBy);
-        const nextControlled = toControlledByMap(formData.controlledBy);
-        const prevKeys = Object.keys(prevControlled).sort();
-        const nextKeys = Object.keys(nextControlled).sort();
-        const controlledChanged =
-          prevKeys.length !== nextKeys.length ||
-          prevKeys.some((k, idx) => k !== nextKeys[idx]);
-        const adminFieldsChanged =
-          formData.layer !== editingToken.layer ||
-          Boolean(formData.hidden) !== Boolean(editingToken.hidden) ||
-          controlledChanged;
-
-        if (isGM && adminFieldsChanged) {
-          await updateTokenAdmin(editingToken, {
-            layer: formData.layer,
-            hidden: formData.hidden,
-            controlledBy: formData.controlledBy
-          });
+        const adminPatch = {};
+        if (isGM) {
+          if (isDirty("layer") && formData.layer !== editingToken.layer) {
+            adminPatch.layer = formData.layer;
+          }
+          if (
+            isDirty("hidden") &&
+            Boolean(formData.hidden) !== Boolean(editingToken.hidden)
+          ) {
+            adminPatch.hidden = formData.hidden;
+          }
+          if (isDirty("controlledBy")) {
+            const prevControlled = toControlledByMap(editingToken.controlledBy);
+            const nextControlled = toControlledByMap(formData.controlledBy);
+            const prevKeys = Object.keys(prevControlled).sort();
+            const nextKeys = Object.keys(nextControlled).sort();
+            const controlledChanged =
+              prevKeys.length !== nextKeys.length ||
+              prevKeys.some((k, idx) => k !== nextKeys[idx]);
+            if (controlledChanged) {
+              adminPatch.controlledBy = formData.controlledBy;
+            }
+          }
+          if (Object.keys(adminPatch).length > 0) {
+            await updateTokenAdmin(editingToken, adminPatch);
+          }
         }
 
-        // U3: para PC, grava na ficha (Firestore); projeção atualiza o RTDB.
-        await onSyncTokenToCharacter?.(editingToken, {
-          label: formData.label,
-          ringColor: formData.ringColor,
-          showName: formData.showName,
-          sizeInCells: formData.sizeInCells,
-          image: resolvedImage,
-          defense: formData.defense,
-          hpCurrent: formData.hp?.current ?? null,
-          hpMax: formData.hp?.max ?? null,
-          mpCurrent: formData.mp?.current ?? null,
-          mpMax: formData.mp?.max ?? null
-        });
+        // U3: ajustes de HP/MP atual de PC vão como delta transacional; demais campos sincronizam na ficha.
+        const hpDelta = formData.resourceDeltas?.hp;
+        const mpDelta = formData.resourceDeltas?.mp;
+        const pcUpdates = {};
+        if (isDirty("label")) pcUpdates.label = formData.label;
+        if (isDirty("ringColor")) pcUpdates.ringColor = formData.ringColor;
+        if (isDirty("showName")) pcUpdates.showName = formData.showName;
+        if (isDirty("sizeInCells")) pcUpdates.sizeInCells = formData.sizeInCells;
+        if (imageChanged) pcUpdates.image = resolvedImage;
+        if (isDirty("defense")) pcUpdates.defense = formData.defense;
+        if (isDirty("hpMax") && formData.hp?.max != null) {
+          pcUpdates.hpMax = formData.hp.max;
+        }
+        if (isDirty("mpMax") && formData.mp?.max != null) {
+          pcUpdates.mpMax = formData.mp.max;
+        }
+
+        if (isDirty("hpCurrent")) {
+          if (typeof hpDelta === "number" && Number.isFinite(hpDelta)) {
+            if (hpDelta !== 0) {
+              await onAdjustPcResource?.(editingToken.characterId, "hp", hpDelta);
+            }
+          } else if (formData.hp?.current != null) {
+            pcUpdates.hpCurrent = formData.hp.current;
+          }
+        }
+        if (isDirty("mpCurrent")) {
+          if (typeof mpDelta === "number" && Number.isFinite(mpDelta)) {
+            if (mpDelta !== 0) {
+              await onAdjustPcResource?.(editingToken.characterId, "mp", mpDelta);
+            }
+          } else if (formData.mp?.current != null) {
+            pcUpdates.mpCurrent = formData.mp.current;
+          }
+        }
+
+        if (Object.keys(pcUpdates).length > 0) {
+          await onSyncTokenToCharacter?.(editingToken, pcUpdates);
+        }
         return;
       }
 
       if (isGM) {
-        await updateTokenAdmin(
-          editingToken,
-          {
-            label: formData.label,
-            layer: formData.layer,
-            hidden: formData.hidden,
-            controlledBy: formData.controlledBy,
-            sizeInCells: formData.sizeInCells,
-            ringColor: formData.ringColor,
-            showName: formData.showName,
-            image: resolvedImage
-          },
-          {
+        const tokenPatch = {};
+        if (isDirty("label")) tokenPatch.label = formData.label;
+        if (isDirty("layer")) tokenPatch.layer = formData.layer;
+        if (isDirty("hidden")) tokenPatch.hidden = formData.hidden;
+        if (isDirty("controlledBy")) tokenPatch.controlledBy = formData.controlledBy;
+        if (isDirty("sizeInCells")) tokenPatch.sizeInCells = formData.sizeInCells;
+        if (isDirty("ringColor")) tokenPatch.ringColor = formData.ringColor;
+        if (isDirty("showName")) tokenPatch.showName = formData.showName;
+        if (imageChanged) tokenPatch.image = resolvedImage;
+
+        const secretPatch = {};
+        if (isDirty("defense")) secretPatch.defense = formData.defense;
+        if (isDirty("hpCurrent") || isDirty("hpMax")) secretPatch.hp = formData.hp;
+        if (isDirty("mpCurrent") || isDirty("mpMax")) secretPatch.mp = formData.mp;
+        if (isDirty("showBarsToPlayers")) {
+          secretPatch.showBarsToPlayers = formData.showBarsToPlayers;
+        }
+
+        const hasSecretUpdates = Object.keys(secretPatch).length > 0;
+        if (Object.keys(tokenPatch).length > 0 || hasSecretUpdates) {
+          await updateTokenAdmin(editingToken, tokenPatch, {
             currentSecret: secretsByTokenId[editingToken.id] || null,
-            secretPatch: {
-              defense: formData.defense,
-              hp: formData.hp,
-              mp: formData.mp,
-              showBarsToPlayers: formData.showBarsToPlayers
-            }
-          }
-        );
+            secretPatch: hasSecretUpdates ? secretPatch : null
+          });
+        }
       } else {
-        await updateTokenEditable(editingToken, {
-          label: formData.label,
-          sizeInCells: formData.sizeInCells,
-          ringColor: formData.ringColor,
-          showName: formData.showName,
-          image: resolvedImage
-        });
+        const editablePatch = {};
+        if (isDirty("label")) editablePatch.label = formData.label;
+        if (isDirty("sizeInCells")) editablePatch.sizeInCells = formData.sizeInCells;
+        if (isDirty("ringColor")) editablePatch.ringColor = formData.ringColor;
+        if (isDirty("showName")) editablePatch.showName = formData.showName;
+        if (imageChanged) editablePatch.image = resolvedImage;
+        if (Object.keys(editablePatch).length > 0) {
+          await updateTokenEditable(editingToken, editablePatch);
+        }
       }
       return;
     }
@@ -1002,29 +1075,41 @@ export default function BoardViewport({
 
   const handleQuickToggleVisibility = async (token) => {
     if (!isGM) return;
-    await setTokenVisibility(token, !token.hidden);
+    try {
+      await setTokenVisibility(token, !token.hidden);
+    } catch {
+      // Erro já notificado pelo hook.
+    }
   };
 
   const handleQuickToggleName = async (token) => {
     if (!token || (!isGM && !canControlToken(token))) return;
     const nextShowName = token.showName === false;
-    if (token.kind === TOKEN_KINDS.PC) {
-      await onSyncTokenToCharacter?.(token, { showName: nextShowName });
-    } else if (isGM) {
-      await updateTokenAdmin(token, { showName: nextShowName });
-    } else {
-      await updateTokenEditable(token, { showName: nextShowName });
+    try {
+      if (token.kind === TOKEN_KINDS.PC) {
+        await onSyncTokenToCharacter?.(token, { showName: nextShowName });
+      } else if (isGM) {
+        await updateTokenAdmin(token, { showName: nextShowName });
+      } else {
+        await updateTokenEditable(token, { showName: nextShowName });
+      }
+    } catch {
+      // Erro já notificado pelo hook/provider.
     }
   };
 
   // Ajuste rápido de HP: PC → Firestore (U3); NPC/livre → transação em `tokenSecrets`
   const handleQuickAdjustHp = async (token, delta) => {
     if (!token || (!isGM && !canControlToken(token)) || !delta) return;
-    if (token.kind === TOKEN_KINDS.PC && token.characterId) {
-      await onAdjustPcResource?.(token.characterId, "hp", delta);
-      return;
+    try {
+      if (token.kind === TOKEN_KINDS.PC && token.characterId) {
+        await onAdjustPcResource?.(token.characterId, "hp", delta);
+        return;
+      }
+      await adjustTokenResource(token, "hp", delta);
+    } catch {
+      // Erro já notificado pelo hook.
     }
-    await adjustTokenResource(token, "hp", delta);
   };
 
   if (!activeScene) {
@@ -1099,7 +1184,9 @@ export default function BoardViewport({
         onQuickToggleVisibility={handleQuickToggleVisibility}
         onQuickToggleName={handleQuickToggleName}
         onQuickAdjustHp={handleQuickAdjustHp}
-        onOpenEditModal={(tok) => setTokenModalState({ open: true, editingToken: tok })}
+        onOpenEditModal={(tok) =>
+          setTokenModalState({ open: true, editingTokenId: tok?.id || null })
+        }
       />
     ));
   };
@@ -1134,8 +1221,8 @@ export default function BoardViewport({
       })
   };
 
-  const editingTokenLinkedChar = tokenModalState.editingToken?.characterId
-    ? allCharacters.find((c) => c.id === tokenModalState.editingToken.characterId) || null
+  const editingTokenLinkedChar = editingToken?.characterId
+    ? allCharacters.find((c) => c.id === editingToken.characterId) || null
     : null;
 
   return (
@@ -1181,7 +1268,7 @@ export default function BoardViewport({
           handleChangeCellSize={handleChangeCellSize}
           onOpenScenesManager={onOpenScenesManager}
           onOpenNewTokenModal={() =>
-            setTokenModalState({ open: true, editingToken: null })
+            setTokenModalState({ open: true, editingTokenId: null })
           }
           zoom={camera.zoom}
           onZoomIn={camera.zoomIn}
@@ -1459,65 +1546,61 @@ export default function BoardViewport({
             setSelectedTokenIds([]);
           }}
         />
-
-        {tokenModalState.open && (
-          <TokenModal
-            initialToken={tokenModalState.editingToken}
-            initialSecret={
-              tokenModalState.editingToken
-                ? secretsByTokenId[tokenModalState.editingToken.id] || null
-                : null
-            }
-            linkedCharacter={editingTokenLinkedChar}
-            defaultLayer={tools.effectiveLayer}
-            members={members}
-            isGM={isGM}
-            canDelete={canDeleteToken(tokenModalState.editingToken)}
-            onSave={handleSaveTokenModal}
-            onDelete={
-              tokenModalState.editingToken &&
-              canDeleteToken(tokenModalState.editingToken)
-                ? removeToken
-                : null
-            }
-            onClose={() => setTokenModalState({ open: false, editingToken: null })}
-          />
-        )}
-
-        {/* U6 / U6a: confirmação exclusivamente para as 2 ações destrutivas de "tudo" do Mestre */}
-        {confirmAction === "clearDrawings" && (
-          <ConfirmDialog
-            variant="cp"
-            title="Apagar Todos os Desenhos"
-            question="Apagar todos os desenhos desta cena?"
-            confirmLabel="Apagar Tudo"
-            cancelLabel="Cancelar"
-            confirmVariant="orange"
-            onConfirm={async () => {
-              setConfirmAction(null);
-              await clearAllDrawings();
-              setSelectedDrawingIds([]);
-            }}
-            onCancel={() => setConfirmAction(null)}
-          />
-        )}
-
-        {confirmAction === "resetFog" && (
-          <ConfirmDialog
-            variant="cp"
-            title="Recobrir Mapa"
-            question="Recobrir o mapa inteiro com a névoa de guerra?"
-            confirmLabel="Cobrir Tudo"
-            cancelLabel="Cancelar"
-            confirmVariant="orange"
-            onConfirm={async () => {
-              setConfirmAction(null);
-              await resetFogCoverAll();
-            }}
-            onCancel={() => setConfirmAction(null)}
-          />
-        )}
       </div>
+
+      {tokenModalState.open && (
+        <TokenModal
+          key={tokenModalState.editingTokenId || "new-token"}
+          initialToken={editingToken}
+          initialSecret={
+            editingToken ? secretsByTokenId[editingToken.id] || null : null
+          }
+          linkedCharacter={editingTokenLinkedChar}
+          defaultLayer={tools.effectiveLayer}
+          members={members}
+          isGM={isGM}
+          canDelete={canDeleteToken(editingToken)}
+          onSave={handleSaveTokenModal}
+          onDelete={
+            editingToken && canDeleteToken(editingToken) ? removeToken : null
+          }
+          onClose={() => setTokenModalState({ open: false, editingTokenId: null })}
+        />
+      )}
+
+      {/* U6 / U6a: confirmação exclusivamente para as 2 ações destrutivas de "tudo" do Mestre */}
+      {confirmAction === "clearDrawings" && (
+        <ConfirmDialog
+          variant="cp"
+          title="Apagar Todos os Desenhos"
+          question="Apagar todos os desenhos desta cena?"
+          confirmLabel="Apagar Tudo"
+          cancelLabel="Cancelar"
+          confirmVariant="orange"
+          onConfirm={async () => {
+            setConfirmAction(null);
+            await clearAllDrawings();
+            setSelectedDrawingIds([]);
+          }}
+          onCancel={() => setConfirmAction(null)}
+        />
+      )}
+
+      {confirmAction === "resetFog" && (
+        <ConfirmDialog
+          variant="cp"
+          title="Recobrir Mapa"
+          question="Recobrir o mapa inteiro com a névoa de guerra?"
+          confirmLabel="Cobrir Tudo"
+          cancelLabel="Cancelar"
+          confirmVariant="orange"
+          onConfirm={async () => {
+            setConfirmAction(null);
+            await resetFogCoverAll();
+          }}
+          onCancel={() => setConfirmAction(null)}
+        />
+      )}
     </BoardToolsContext.Provider>
   );
 }

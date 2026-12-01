@@ -170,7 +170,7 @@ function getNextOrder(mapOrList) {
   return maxOrder + 1;
 }
 
-function normalizeSavingThrowInput(rawSave) {
+function normalizeSavingThrowInput(rawSave, currentChar = null) {
   const src = rawSave && typeof rawSave === "object" ? rawSave : {};
   const enabled = Boolean(src.enabled);
   const dcFormula =
@@ -182,7 +182,11 @@ function normalizeSavingThrowInput(rawSave) {
       "Fórmula de CD do teste de resistência é obrigatória quando habilitado."
     );
   }
-  if (!VALID_SAVE_ATTRS.has(rawAttr)) {
+  const hasDynamicAttr = Boolean(
+    (currentChar?.attributes && Object.hasOwn(currentChar.attributes, rawAttr)) ||
+      (currentChar?.skills && Object.hasOwn(currentChar.skills, rawAttr))
+  );
+  if (!VALID_SAVE_ATTRS.has(rawAttr) && !hasDynamicAttr) {
     throw new AppError(
       ERROR_CODES.VALIDATION_FAILED,
       `Atributo de resistência inválido: "${rawAttr}".`
@@ -370,7 +374,7 @@ function buildAbilityEntry(raw, currentChar, { existingId = null } = {}) {
   const rollKind = VALID_ROLL_KINDS.has(raw?.rollKind)
     ? raw.rollKind
     : inferAbilityRollKind({ hitFormula, effectFormula, effectType });
-  const savingThrow = normalizeSavingThrowInput(raw?.savingThrow);
+  const savingThrow = normalizeSavingThrowInput(raw?.savingThrow, currentChar);
 
   return {
     id,
@@ -431,7 +435,7 @@ function buildInventoryEntry(raw, currentChar, { existingId = null } = {}) {
           effectType
         })
       : null;
-  const savingThrow = normalizeSavingThrowInput(raw?.savingThrow);
+  const savingThrow = normalizeSavingThrowInput(raw?.savingThrow, currentChar);
 
   return {
     id,
@@ -476,7 +480,11 @@ function buildRollGroupEntry(raw, currentChar, { existingId = null } = {}) {
   };
 }
 
-function buildRollShortcutEntry(raw, currentGroup, { existingId = null } = {}) {
+function buildRollShortcutEntry(
+  raw,
+  currentGroup,
+  { existingId = null, currentChar = null } = {}
+) {
   const id = existingId || trimString(raw?.id) || createId(ID_PREFIXES.ROLL);
   const rawSource =
     raw?.source && typeof raw.source === "object"
@@ -554,7 +562,7 @@ function buildRollShortcutEntry(raw, currentGroup, { existingId = null } = {}) {
       rollKind,
       effectType,
       cost,
-      savingThrow: normalizeSavingThrowInput(customSrc?.savingThrow)
+      savingThrow: normalizeSavingThrowInput(customSrc?.savingThrow, currentChar)
     };
   }
 
@@ -933,7 +941,7 @@ export async function addEntry({
         "Grupo de rolagens não encontrado."
       );
     }
-    built = buildRollShortcutEntry(entry, group);
+    built = buildRollShortcutEntry(entry, group, { currentChar });
     entryKey = built.id;
     fieldPath = `rollGroups.${cleanGroupId}.rolls.${entryKey}`;
   } else {
@@ -1041,7 +1049,7 @@ export async function updateEntry({
         id: cleanKey
       },
       group,
-      { existingId: cleanKey }
+      { existingId: cleanKey, currentChar }
     );
     basePath = `rollGroups.${cleanGroupId}.rolls.${cleanKey}`;
   } else {

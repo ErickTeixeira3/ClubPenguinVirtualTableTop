@@ -1,16 +1,18 @@
-import { doc, serverTimestamp, updateDoc } from "firebase/firestore";
+import { doc, runTransaction, serverTimestamp } from "firebase/firestore";
 import { ID_PREFIXES } from "../domain/constants.js";
 import { AppError, ERROR_CODES } from "../domain/errors.js";
 import { computeModifiedEffectValue } from "../engines/combat/index.js";
+import { systemClock } from "../infra/clock.js";
 import { db } from "../infra/firebase.js";
 import { characterDocPath, messageDocPath } from "../infra/firestorePaths.js";
 import { createDeterministicSaveId, createId } from "../infra/ids.js";
 import {
-  applyFirestoreResourceDelta,
+  pruneRecentOps,
   runFirestoreIdempotentTransaction
 } from "../infra/transactions.js";
 import { consumeItem } from "./characterService.js";
 import { recoverPendingOperations, runSagaOperation } from "./operationRunner.js";
+import { assertClientUpToDate } from "./runtimeConfigService.js";
 import {
   adjustTokenResource,
   spawnCharacterToken
@@ -104,6 +106,7 @@ export async function applyCharacterCostsIdempotently({
   costs = {},
   opId
 }) {
+  assertClientUpToDate();
   const characterRef = doc(
     firestoreDb,
     characterDocPath(campaignId, characterId)
@@ -447,6 +450,10 @@ export async function recoverActorPendingSagas({
   });
 }
 
+export function createCombatEffectOpId() {
+  return createId(ID_PREFIXES.OPERATION);
+}
+
 /**
  * GM-only effect command for message v2. The target comes exclusively from
  * the immutable message snapshot; UI selection can never redirect it.
@@ -468,6 +475,7 @@ export async function applyCombatEffect({
   targetCharacter = null,
   targetToken = null
 }) {
+  assertClientUpToDate();
   if (!message?.id) {
     throw new AppError(ERROR_CODES.MISSING_REQUIRED_FIELD, "message.id is required.");
   }
@@ -484,7 +492,7 @@ export async function applyCombatEffect({
   if (targetToken?.id && targetToken.id !== target.tokenId) {
     throw new AppError(ERROR_CODES.INVALID_REFERENCE, "Token alvo divergente da mensagem.");
   }
-  const resolvedOpId = opId || createId(ID_PREFIXES.OPERATION);
+  const resolvedOpId = opId || createCombatEffectOpId();
   const computed = computeModifiedEffectValue({
     baseValue,
     scaleMode,
@@ -496,40 +504,6 @@ export async function applyCombatEffect({
     manualModifiers
   });
   const resourceKey = computed.resourceKey || null;
-  let authorityResult = { applied: false };
-
-  if (resourceKey && computed.resourceDelta !== 0) {
-    if (targetCharacter?.type === "pc") {
-      authorityResult = await applyFirestoreResourceDelta(
-        firestoreDb,
-        doc(firestoreDb, characterDocPath(campaignId, targetCharacter.id)),
-        {
-          resourceKey,
-          delta: computed.resourceDelta,
-          opId: resolvedOpId
-        }
-      );
-    } else {
-      if (!targetToken || !target.sceneId) {
-        throw new AppError(
-          ERROR_CODES.INVALID_REFERENCE,
-          "Segredo autoritativo do token alvo indisponível."
-        );
-      }
-      authorityResult = await adjustTokenResource({
-        ...(realtimeDb ? { realtimeDb } : {}),
-        campaignId,
-        sceneId: target.sceneId,
-        token: targetToken,
-        inHiddenBucket: Boolean(targetToken.inHiddenBucket || targetToken.hidden),
-        resourceKey,
-        delta: computed.resourceDelta,
-        opId: resolvedOpId,
-        user
-      });
-    }
-  }
-
   const appliedEffect = {
     effectType: computed.effectType,
     scaleMode,
@@ -539,15 +513,145 @@ export async function applyCombatEffect({
     appliedBy: user?.uid || null,
     at: serverTimestamp()
   };
-  await updateDoc(
-    doc(firestoreDb, messageDocPath(campaignId, message.id)),
-    {
+
+  const msgRef = doc(firestoreDb, messageDocPath(campaignId, message.id));
+  let authorityResult = { applied: false };
+
+  if (resourceKey && computed.resourceDelta !== 0 && targetCharacter?.type === "pc") {
+    const charRef = doc(firestoreDb, characterDocPath(campaignId, targetCharacter.id));
+    const txOutcome = await runTransaction(firestoreDb, async (tx) => {
+      const [charSnap, msgSnap] = await Promise.all([
+        tx.get(charRef),
+        tx.get(msgRef)
+      ]);
+      if (!charSnap.exists()) {
+        throw new AppError(
+          ERROR_CODES.INVALID_REFERENCE,
+          "Ficha do alvo não encontrada.",
+          { characterId: targetCharacter.id }
+        );
+      }
+      if (!msgSnap.exists()) {
+        throw new AppError(
+          ERROR_CODES.INVALID_REFERENCE,
+          "Mensagem de combate não encontrada.",
+          { messageId: message.id }
+        );
+      }
+      const msgData = msgSnap.data() || {};
+      if (
+        msgData.roll?.appliedEffects &&
+        Object.hasOwn(msgData.roll.appliedEffects, resolvedOpId)
+      ) {
+        return {
+          authorityResult: { applied: false, duplicate: true },
+          duplicate: true
+        };
+      }
+
+      const charData = charSnap.data() || {};
+      const pruned = pruneRecentOps(
+        charData.recentOps,
+        resolvedOpId,
+        systemClock.now()
+      );
+      let charResult = { applied: false, duplicate: true, resourceKey };
+      if (!pruned.alreadyApplied) {
+        const pool = charData.resources?.[resourceKey];
+        const currentVal = Number(pool?.current ?? 0);
+        const hasMax = typeof pool?.max === "number" && Number.isFinite(pool.max);
+        const maxVal = hasMax ? pool.max : Number.POSITIVE_INFINITY;
+        const nextVal = Math.max(0, Math.min(maxVal, currentVal + computed.resourceDelta));
+        const nextRev =
+          (Number.isInteger(charData.rev) ? charData.rev : Number(charData.rev) || 0) + 1;
+        const charPatch =
+          pool && typeof pool === "object"
+            ? { [`resources.${resourceKey}.current`]: nextVal }
+            : {
+                [`resources.${resourceKey}`]: {
+                  current: nextVal,
+                  max: hasMax ? maxVal : Math.max(nextVal, 0)
+                }
+              };
+        tx.update(charRef, {
+          ...charPatch,
+          recentOps: pruned.recentOps,
+          rev: nextRev,
+          updatedAt: serverTimestamp()
+        });
+        charResult = {
+          applied: true,
+          duplicate: false,
+          rev: nextRev,
+          resourceKey,
+          previousValue: currentVal,
+          value: nextVal
+        };
+      }
+
+      tx.update(msgRef, {
+        [`roll.appliedEffects.${resolvedOpId}`]: appliedEffect,
+        updatedAt: serverTimestamp()
+      });
+
+      return { authorityResult: charResult, duplicate: false };
+    });
+    authorityResult = txOutcome.authorityResult;
+    return {
+      opId: resolvedOpId,
+      duplicate: Boolean(txOutcome.duplicate),
+      computed,
+      authorityResult,
+      appliedEffect
+    };
+  }
+
+  if (resourceKey && computed.resourceDelta !== 0) {
+    if (!targetToken || !target.sceneId) {
+      throw new AppError(
+        ERROR_CODES.INVALID_REFERENCE,
+        "Segredo autoritativo do token alvo indisponível."
+      );
+    }
+    authorityResult = await adjustTokenResource({
+      ...(realtimeDb ? { realtimeDb } : {}),
+      campaignId,
+      sceneId: target.sceneId,
+      token: targetToken,
+      inHiddenBucket: Boolean(targetToken.inHiddenBucket || targetToken.hidden),
+      resourceKey,
+      delta: computed.resourceDelta,
+      opId: resolvedOpId,
+      user
+    });
+  }
+
+  const msgDuplicate = await runTransaction(firestoreDb, async (tx) => {
+    const msgSnap = await tx.get(msgRef);
+    if (!msgSnap.exists()) {
+      throw new AppError(
+        ERROR_CODES.INVALID_REFERENCE,
+        "Mensagem de combate não encontrada.",
+        { messageId: message.id }
+      );
+    }
+    const msgData = msgSnap.data() || {};
+    if (
+      msgData.roll?.appliedEffects &&
+      Object.hasOwn(msgData.roll.appliedEffects, resolvedOpId)
+    ) {
+      return true;
+    }
+    tx.update(msgRef, {
       [`roll.appliedEffects.${resolvedOpId}`]: appliedEffect,
       updatedAt: serverTimestamp()
-    }
-  );
+    });
+    return false;
+  });
+
   return {
     opId: resolvedOpId,
+    duplicate: msgDuplicate,
     computed,
     authorityResult,
     appliedEffect

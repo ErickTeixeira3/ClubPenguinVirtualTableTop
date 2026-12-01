@@ -1,4 +1,5 @@
 import { ID_PREFIXES } from "../domain/constants.js";
+import { AppError } from "../domain/errors.js";
 import { systemClock } from "../infra/clock.js";
 import { createId } from "../infra/ids.js";
 
@@ -105,16 +106,42 @@ export function createNotificationStore({
   };
 
   const notifyError = (errorOrMessage, options = {}) => {
+    const fallbackMessage =
+      typeof options === "string"
+        ? options.trim()
+        : options &&
+            typeof options === "object" &&
+            typeof options.fallbackMessage === "string"
+          ? options.fallbackMessage.trim()
+          : "";
+    const normalizedOptions =
+      options && typeof options === "object" && !Array.isArray(options)
+        ? { ...options }
+        : {};
+    delete normalizedOptions.fallbackMessage;
+
     const isErrorObj =
       errorOrMessage !== null && typeof errorOrMessage === "object";
+    const isAppError =
+      isErrorObj &&
+      (errorOrMessage instanceof AppError ||
+        errorOrMessage.name === "AppError");
+    const rawErrorMessage =
+      isErrorObj && typeof errorOrMessage.message === "string"
+        ? errorOrMessage.message.trim()
+        : "";
     const message = isErrorObj
-      ? errorOrMessage.message || "Ocorreu um erro inesperado."
-      : errorOrMessage;
+      ? isAppError
+        ? rawErrorMessage || fallbackMessage || "Ocorreu um erro inesperado."
+        : fallbackMessage || rawErrorMessage || "Ocorreu um erro inesperado."
+      : typeof errorOrMessage === "string"
+        ? errorOrMessage.trim() || fallbackMessage
+        : errorOrMessage;
     const code = isErrorObj
-      ? options.code ?? errorOrMessage.code ?? null
-      : options.code ?? null;
+      ? normalizedOptions.code ?? errorOrMessage.code ?? null
+      : normalizedOptions.code ?? null;
     return notify({
-      ...options,
+      ...normalizedOptions,
       type: NOTIFICATION_TYPES.ERROR,
       message,
       code

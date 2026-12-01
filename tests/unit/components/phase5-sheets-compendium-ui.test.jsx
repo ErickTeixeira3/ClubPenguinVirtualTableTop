@@ -178,6 +178,30 @@ describe("Fase 5 UI — Ficha de Personagem e Compêndio", () => {
       type: "OPEN_DELETE_CONFIRM",
       payload: { id: "it1", label: "Poção" }
     });
+
+    // UX-1: clicar "-" com qty === 1 exige confirmação em vez de excluir diretamente
+    dispatchInv.mockClear();
+    rerender(
+      <SheetInventoryTab
+        inventory={[{ ...baseChar.inventory.it1, qty: 1 }]}
+        inspectedItemId="it1"
+        inspectedIconPickerOpen={false}
+        confirmDeleteItem={null}
+        dispatchInventory={dispatchInv}
+        canEdit
+        triggerRoll={vi.fn(async () => true)}
+        pinToRollGroup={() => {}}
+        onUpdateCharacter={() => {}}
+        onRemoveCharacterEntry={onRemoveEntry}
+        character={baseChar}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: "-" }));
+    expect(onRemoveEntry).not.toHaveBeenCalled();
+    expect(dispatchInv).toHaveBeenCalledWith({
+      type: "OPEN_DELETE_CONFIRM",
+      payload: { id: "it1", label: "Poção" }
+    });
   });
 
   it("SheetRollsTab oferece ↑ e ↓, passa skillId de origem na AoE e não adivinha arco", () => {

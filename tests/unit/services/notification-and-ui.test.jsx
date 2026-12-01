@@ -7,6 +7,7 @@ import ConfirmDeleteModal from "../../../src/components/ui/ConfirmDeleteModal.js
 import ConfirmDialog from "../../../src/components/ui/ConfirmDialog.jsx";
 import Toast from "../../../src/components/ui/Toast.jsx";
 import WindowModal from "../../../src/components/ui/WindowModal.jsx";
+import { AppError, ERROR_CODES } from "../../../src/domain/errors.js";
 import { createFixedClock } from "../../../src/infra/clock.js";
 import {
   clearNotifications,
@@ -70,6 +71,30 @@ describe("notificationService + useNotifications + Toast", () => {
     fireEvent.click(closeButtons[0]);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByRole("status").textContent).toContain("Ficha salva!");
+  });
+
+  it("ERR-1: prioriza fallback PT-BR sobre erro cru de SDK e preserva mensagem de AppError", () => {
+    const clock = createFixedClock(5000);
+    const store = createNotificationStore({ clock, random: () => 0.5 });
+
+    store.notifyError(
+      new Error("Missing or insufficient permissions."),
+      "Não foi possível salvar os dados."
+    );
+    expect(store.getAll()[0]).toMatchObject({
+      type: "error",
+      message: "Não foi possível salvar os dados."
+    });
+
+    store.notifyError(
+      new AppError(ERROR_CODES.PERMISSION_DENIED, "Apenas o Mestre pode editar."),
+      "Fallback genérico."
+    );
+    expect(store.getAll()[1]).toMatchObject({
+      type: "error",
+      message: "Apenas o Mestre pode editar.",
+      code: ERROR_CODES.PERMISSION_DENIED
+    });
   });
 });
 

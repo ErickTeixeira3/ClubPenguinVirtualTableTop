@@ -41,7 +41,7 @@ export default function DamageRollModal({
     [explicitCritFormula, baseFormula]
   );
 
-  const isCritSuggested = Boolean(roll.primary?.isCrit);
+  const isCritSuggested = Boolean(roll.rolls?.[0]?.isCrit);
 
   // Coleta habilidades e itens elegíveis como gatilho de acerto
   const availableTriggers = useMemo(() => {
