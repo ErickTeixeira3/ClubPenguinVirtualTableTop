@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useEffect } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import CPButton from "../../../src/components/ui/CPButton.jsx";
@@ -8,6 +9,7 @@ import ConfirmDialog from "../../../src/components/ui/ConfirmDialog.jsx";
 import Toast from "../../../src/components/ui/Toast.jsx";
 import WindowModal from "../../../src/components/ui/WindowModal.jsx";
 import { AppError, ERROR_CODES } from "../../../src/domain/errors.js";
+import { notifyError as notifyErrorStatic } from "../../../src/hooks/useNotifications.js";
 import { createFixedClock } from "../../../src/infra/clock.js";
 import {
   clearNotifications,
@@ -95,6 +97,55 @@ describe("notificationService + useNotifications + Toast", () => {
       message: "Apenas o Mestre pode editar.",
       code: ERROR_CODES.PERMISSION_DENIED
     });
+  });
+
+  it("ERR-2: suprime toast duplicado para a mesma instância de Error (inclusive congelada) e permite force: true", () => {
+    const clock = createFixedClock(5000);
+    const store = createNotificationStore({ clock, random: () => 0.5 });
+
+    const frozenErr = Object.freeze(new Error("Falha de rede"));
+    const firstId = store.notifyError(frozenErr, "Erro na operação.");
+    const secondId = store.notifyError(frozenErr, "Fallback secundário.");
+    expect(firstId).toBeTruthy();
+    expect(secondId).toBeNull();
+    expect(store.getAll()).toHaveLength(1);
+
+    const forcedId = store.notifyError(frozenErr, {
+      fallbackMessage: "Tentativa manual.",
+      force: true
+    });
+    expect(forcedId).toBeTruthy();
+    expect(store.getAll()).toHaveLength(2);
+  });
+
+  it("CUS-5: consumidor que importa notifyError estático de useNotifications.js não re-renderiza ao emitir ou fechar toasts", () => {
+    const onRender = vi.fn();
+    function StaticConsumer() {
+      useEffect(() => {
+        onRender();
+      });
+      return (
+        <button type="button" onClick={() => notifyErrorStatic("Erro estático", { durationMs: 0 })}>
+          Disparar
+        </button>
+      );
+    }
+
+    render(
+      <>
+        <StaticConsumer />
+        <Toast />
+      </>
+    );
+    expect(onRender).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Disparar" }));
+    expect(screen.getByRole("alert").textContent).toContain("Erro estático");
+    expect(onRender).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Fechar" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(onRender).toHaveBeenCalledTimes(1);
   });
 });
 

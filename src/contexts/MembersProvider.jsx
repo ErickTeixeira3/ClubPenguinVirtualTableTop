@@ -23,11 +23,29 @@ export default function MembersProvider({ children }) {
   const [resolvedAvatars, setResolvedAvatars] = useState({});
   const avatarRequestsRef = useRef(new Set());
   const pendingAvatarAttemptedRef = useRef(new Set());
+  const mountedRef = useRef(true);
+  const activeKeyRef = useRef(null);
+  const resolvedAvatarsRef = useRef(resolvedAvatars);
 
   const uid = user?.uid || null;
   const campaignReady = Boolean(campaign);
   const gmId = campaign?.gmId || null;
   const activeKey = uid && campaignId && campaignReady ? `${uid}:${campaignId}` : null;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    activeKeyRef.current = activeKey;
+  }, [activeKey]);
+
+  useEffect(() => {
+    resolvedAvatarsRef.current = resolvedAvatars;
+  }, [resolvedAvatars]);
 
   useEffect(() => {
     if (!activeKey) return undefined;
@@ -48,7 +66,7 @@ export default function MembersProvider({ children }) {
           items: [],
           error: msg
         });
-        notifyError(msg);
+        notifyError(err, "Erro ao carregar membros da campanha.");
       }
     });
   }, [activeKey, campaignId]);
@@ -65,7 +83,7 @@ export default function MembersProvider({ children }) {
         });
       },
       onError: (err) => {
-        notifyError(err?.message || "Erro ao carregar convites da campanha.");
+        notifyError(err, "Erro ao carregar convites da campanha.");
       }
     });
   }, [activeKey, campaignId, isRealGM]);
@@ -83,48 +101,65 @@ export default function MembersProvider({ children }) {
     [activeKey, isRealGM, invitesState]
   );
 
-  // Resolve avatares em cache / Firestore media para exibição na UI
+  // Resolve avatares em cache / Firestore media em paralelo sem cancelar buscas em voo (FUN-9)
   useEffect(() => {
     if (!activeKey || members.length === 0) return;
 
-    let cancelled = false;
+    const reqActiveKey = activeKey;
+    const syncBatch = {};
+
     for (const member of members) {
       const mediaId = member?.avatar?.mediaId;
       if (!mediaId) continue;
       const cacheKey = `${campaignId}:${mediaId}`;
-      if (resolvedAvatars[cacheKey] || avatarRequestsRef.current.has(cacheKey)) {
+      if (
+        resolvedAvatarsRef.current[cacheKey] ||
+        avatarRequestsRef.current.has(cacheKey)
+      ) {
         continue;
       }
-      const syncUrl = getCachedMediaSync(mediaId, campaignId);
+      const syncUrl = getCachedMediaSync(campaignId, mediaId);
       if (syncUrl) {
-        avatarRequestsRef.current.add(cacheKey);
-        Promise.resolve().then(() => {
-          if (!cancelled) {
-            setResolvedAvatars((prev) =>
-              prev[cacheKey] === syncUrl ? prev : { ...prev, [cacheKey]: syncUrl }
-            );
-          }
-        });
+        syncBatch[cacheKey] = syncUrl;
         continue;
       }
 
       avatarRequestsRef.current.add(cacheKey);
       getMediaDataUrl(mediaId, campaignId)
         .then((dataUrl) => {
-          if (!cancelled && dataUrl) {
-            setResolvedAvatars((prev) => ({ ...prev, [cacheKey]: dataUrl }));
+          if (mountedRef.current && activeKeyRef.current === reqActiveKey && dataUrl) {
+            setResolvedAvatars((prev) =>
+              prev[cacheKey] === dataUrl ? prev : { ...prev, [cacheKey]: dataUrl }
+            );
           }
         })
         .catch((err) => {
+          if (mountedRef.current && activeKeyRef.current === reqActiveKey) {
+            notifyError(err, "Não foi possível carregar o avatar do membro.");
+          }
+        })
+        .finally(() => {
           avatarRequestsRef.current.delete(cacheKey);
-          notifyError(err?.message || "Não foi possível carregar o avatar do membro.");
         });
     }
 
-    return () => {
-      cancelled = true;
-    };
-  }, [activeKey, campaignId, members, resolvedAvatars]);
+    if (Object.keys(syncBatch).length > 0) {
+      Promise.resolve().then(() => {
+        if (!mountedRef.current || activeKeyRef.current !== reqActiveKey) return;
+        setResolvedAvatars((prev) => {
+          let changed = false;
+          const next = { ...prev };
+          for (const [key, url] of Object.entries(syncBatch)) {
+            if (next[key] !== url) {
+              next[key] = url;
+              changed = true;
+            }
+          }
+          return changed ? next : prev;
+        });
+      });
+    }
+  }, [activeKey, campaignId, members]);
 
   const myMember = useMemo(
     () => (uid ? members.find((m) => m.uid === uid) || null : null),
@@ -153,7 +188,7 @@ export default function MembersProvider({ children }) {
         }
       })
       .catch((err) => {
-        notifyError(err?.message || "Falha ao enviar a foto de cadastro.");
+        notifyError(err, "Falha ao enviar a foto de cadastro.");
       });
   }, [activeKey, campaignId, uid, myMember]);
 
@@ -168,7 +203,7 @@ export default function MembersProvider({ children }) {
     for (const member of members) {
       const mediaId = member?.avatar?.mediaId;
       if (mediaId && !out[mediaId]) {
-        const syncUrl = getCachedMediaSync(mediaId, campaignId);
+        const syncUrl = getCachedMediaSync(campaignId, mediaId);
         if (syncUrl) {
           out[mediaId] = syncUrl;
         }
@@ -213,7 +248,7 @@ export default function MembersProvider({ children }) {
           defaultDisplayName
         });
       } catch (err) {
-        notifyError(err?.message || "Erro ao enviar convite.");
+        notifyError(err, "Erro ao enviar convite.");
         throw err;
       }
     },
@@ -230,7 +265,7 @@ export default function MembersProvider({ children }) {
           currentGmId: gmId
         });
       } catch (err) {
-        notifyError(err?.message || "Erro ao remover membro.");
+        notifyError(err, "Erro ao remover membro.");
         throw err;
       }
     },
@@ -247,7 +282,7 @@ export default function MembersProvider({ children }) {
           currentGmId: gmId
         });
       } catch (err) {
-        notifyError(err?.message || "Erro ao remover convite.");
+        notifyError(err, "Erro ao remover convite.");
         throw err;
       }
     },
@@ -273,7 +308,7 @@ export default function MembersProvider({ children }) {
         }
         return res;
       } catch (err) {
-        notifyError(err?.message || "Erro ao atualizar perfil.");
+        notifyError(err, "Erro ao atualizar perfil.");
         throw err;
       }
     },

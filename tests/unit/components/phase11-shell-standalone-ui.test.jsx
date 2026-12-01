@@ -72,8 +72,17 @@ vi.mock("../../../src/contexts/PresenceContext.js", () => ({
 }));
 
 vi.mock("../../../src/hooks/useNotifications.js", () => ({
-  useNotifications: () => ({ notifyError: state.notifyError })
+  useNotifications: () => ({ notifyError: state.notifyError }),
+  notifyError: state.notifyError
 }));
+
+vi.mock("../../../src/services/notificationService.js", async () => {
+  const actual = await vi.importActual("../../../src/services/notificationService.js");
+  return {
+    ...actual,
+    notifyError: state.notifyError
+  };
+});
 
 vi.mock("../../../src/hooks/useStandaloneCharacter.js", () => ({
   useStandaloneCharacter: () => state.standaloneApi

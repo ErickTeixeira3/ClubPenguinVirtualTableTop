@@ -7,6 +7,7 @@ import {
   initializeTestEnvironment
 } from "@firebase/rules-unit-testing";
 import {
+  arrayUnion,
   collection,
   deleteDoc,
   deleteField,
@@ -500,6 +501,52 @@ describe("B4 — Mídia v2 imutável, audiência monotônica e chunks bloqueados
     await assertFails(
       updateDoc(doc(gm, `campaigns/${CAMPAIGN}/media/med_1`), {
         visibleTo: ["player1"]
+      })
+    );
+  });
+
+  it("B4.3b (CUS-1): arrayUnion em visibleTo de media funciona nas regras sem leitura prévia e bloqueia estranho", async () => {
+    await seedStandardCampaign();
+    await seed(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), `campaigns/${CAMPAIGN}/media/med_union`), {
+        campaignId: CAMPAIGN,
+        category: "token",
+        mimeType: "image/webp",
+        widthPx: 64,
+        heightPx: 64,
+        byteLength: 27,
+        dataUrl: "data:image/webp;base64,QUFB",
+        uploadedBy: "player1",
+        visibleTo: ["player1"]
+      });
+    });
+
+    const p1 = fsAs("player1");
+    const p2 = fsAs("player2");
+    const outsider = fsAs("outsider");
+
+    await assertFails(
+      updateDoc(doc(outsider, `campaigns/${CAMPAIGN}/media/med_union`), {
+        visibleTo: arrayUnion("outsider")
+      })
+    );
+
+    await assertSucceeds(
+      updateDoc(doc(p1, `campaigns/${CAMPAIGN}/media/med_union`), {
+        visibleTo: arrayUnion("player2")
+      })
+    );
+
+    // No-op idempotente quando player2 já está presente
+    await assertSucceeds(
+      updateDoc(doc(p1, `campaigns/${CAMPAIGN}/media/med_union`), {
+        visibleTo: arrayUnion("player2")
+      })
+    );
+
+    await assertSucceeds(
+      updateDoc(doc(p2, `campaigns/${CAMPAIGN}/media/med_union`), {
+        visibleTo: arrayUnion("ALL")
       })
     );
   });

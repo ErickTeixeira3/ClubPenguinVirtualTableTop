@@ -19,6 +19,7 @@ vi.mock("firebase/firestore", () => ({
   },
   setDoc: async () => {},
   updateDoc: async () => {},
+  arrayUnion: (...items) => ({ __op: "arrayUnion", items }),
   serverTimestamp: () => "__SERVER_TIMESTAMP__"
 }));
 vi.mock("../../../src/infra/firebase.js", () => ({ db: {}, DEFAULT_CAMPAIGN_ID: "main-table" }));
@@ -100,6 +101,8 @@ function createFakeIndexedDbFactory() {
 
 beforeEach(async () => {
   mockDocs.clear();
+  mediaService.clearMediaMetadataCache();
+  mediaService.clearMediaAudienceCache();
   await clearMediaCache({ closeDb: true });
 });
 
@@ -185,14 +188,45 @@ describe("mediaCache", () => {
     expect(await cache.resolve("camp_1", "med_fail", succeeding)).toBe("data:image/webp;base64,OK");
   });
 
-  it("mediaService.getMediaDataUrl isola campanhas e não usa fallback sem campanha", async () => {
+  it("mediaService.getMediaDataUrl isola campanhas e não usa fallback sem campanha (ERR-5 assinatura alinhada)", async () => {
     mockDocs.set("campaigns/camp_1/media/med_1", {
-      dataUrl: "data:image/webp;base64,CAMP1"
+      dataUrl: "data:image/webp;base64,CAMP1",
+      byteLength: 1024,
+      mimeType: "image/webp",
+      widthPx: 400,
+      heightPx: 300
     });
     const url1 = await mediaService.getMediaDataUrl("med_1", "camp_1");
     expect(url1).toBe("data:image/webp;base64,CAMP1");
-    expect(mediaService.getCachedMediaSync("med_1", "camp_1")).toBe("data:image/webp;base64,CAMP1");
-    expect(mediaService.getCachedMediaSync("med_1", "camp_2")).toBeNull();
+    expect(mediaService.getCachedMediaSync("camp_1", "med_1")).toBe("data:image/webp;base64,CAMP1");
+    expect(mediaService.getCachedMediaSync("camp_2", "med_1")).toBeNull();
     expect(await mediaService.getMediaDataUrl("med_1", "camp_2")).toBeNull();
+  });
+
+  it("CUS-2: persiste metadata junto ao dataUrl no IndexedDB, hidrata após reload em memória e lê legado em string pura", async () => {
+    const fakeIdb = createFakeIndexedDbFactory();
+    const cache = createMediaCache({ indexedDBFactory: fakeIdb.factory });
+
+    const meta = {
+      mediaId: "med_meta_1",
+      byteLength: 4096,
+      mimeType: "image/webp",
+      widthPx: 800,
+      heightPx: 600,
+      formattedSize: "4.0 KB"
+    };
+    await cache.set("camp_1", "med_meta_1", "data:image/webp;base64,META", meta);
+    expect(cache.getMetadataSync("camp_1", "med_meta_1")).toEqual(meta);
+
+    // Simula reload da aba (limpa apenas memória, mantém IndexedDB)
+    await cache.clear({ closeDb: false });
+    expect(cache.getMetadataSync("camp_1", "med_meta_1")).toBeNull();
+    expect(await cache.get("camp_1", "med_meta_1")).toBe("data:image/webp;base64,META");
+    expect(cache.getMetadataSync("camp_1", "med_meta_1")).toEqual(meta);
+
+    // Registro legado salvo como string pura continua legível sem erro
+    fakeIdb.records.set("camp_1:med_legacy", "data:image/webp;base64,LEGACY");
+    expect(await cache.get("camp_1", "med_legacy")).toBe("data:image/webp;base64,LEGACY");
+    expect(cache.getMetadataSync("camp_1", "med_legacy")).toBeNull();
   });
 });

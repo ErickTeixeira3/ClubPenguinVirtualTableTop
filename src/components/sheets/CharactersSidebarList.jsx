@@ -5,7 +5,7 @@ import {
   collectDescendantFolderIds,
   validateFolderMove
 } from "../../engines/folders/index.js";
-import { useNotifications } from "../../hooks/useNotifications";
+import { notifyError } from "../../hooks/useNotifications";
 import ConfirmDeleteModal from "../ui/ConfirmDeleteModal";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import CharacterTreeView from "./CharacterTreeView";
@@ -51,7 +51,6 @@ export default function CharactersSidebarList({
   onMoveFolder,
   onTransferFolderOwnership = null
 }) {
-  const { notifyError } = useNotifications();
   const [collapsedMap, setCollapsedMap] = useState({});
   const [createConfig, setCreateConfig] = useState(null);
   const [movingChar, setMovingChar] = useState(null);

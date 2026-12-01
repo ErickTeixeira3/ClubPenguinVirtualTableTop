@@ -21,7 +21,7 @@ import { useCampaign } from "../contexts/CampaignContext";
 import { useCharacterActions } from "./useCharacterActions.js";
 import { useFolders } from "./useFolders";
 
-export function useCharacters() {
+export function useCharacters({ boardTokens = null, boardTokensRef = null } = {}) {
   const { user } = useAuth();
   const { campaignId, campaign, isRealGM, isGM } = useCampaign();
   const [rawItems, setRawItems] = useState([]);
@@ -108,6 +108,8 @@ export function useCharacters() {
   const actions = useCharacterActions({
     rawCharacters,
     rawFolders,
+    boardTokens,
+    boardTokensRef,
     onOptimisticInsert: handleOptimisticInsert
   });
 
@@ -296,22 +298,42 @@ export function useCharacters() {
     [user, campaignId, isGM, gmId, rawFolders, rawCharacters]
   );
 
-  return {
-    characters,
-    allCharacters: rawCharacters,
-    folders,
-    loaded,
-    canEditCharacter,
-    canEditFolder,
-    canDeleteCharacter,
-    canDeleteFolder,
-    ...actions,
-    createFolder,
-    renameFolder,
-    updateFolder,
-    transferFolderOwnership,
-    deleteFolder,
-    moveCharacterToFolder,
-    moveFolder
-  };
+  return useMemo(
+    () => ({
+      characters,
+      allCharacters: rawCharacters,
+      folders,
+      loaded,
+      canEditCharacter,
+      canEditFolder,
+      canDeleteCharacter,
+      canDeleteFolder,
+      ...actions,
+      createFolder,
+      renameFolder,
+      updateFolder,
+      transferFolderOwnership,
+      deleteFolder,
+      moveCharacterToFolder,
+      moveFolder
+    }),
+    [
+      characters,
+      rawCharacters,
+      folders,
+      loaded,
+      canEditCharacter,
+      canEditFolder,
+      canDeleteCharacter,
+      canDeleteFolder,
+      actions,
+      createFolder,
+      renameFolder,
+      updateFolder,
+      transferFolderOwnership,
+      deleteFolder,
+      moveCharacterToFolder,
+      moveFolder
+    ]
+  );
 }

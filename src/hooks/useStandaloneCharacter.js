@@ -6,7 +6,10 @@ import { subscribeCharacterById } from "../services/characterService.js";
 import { notifyError } from "../services/notificationService.js";
 import { useCharacterActions } from "./useCharacterActions.js";
 
-export function useStandaloneCharacter(sheetId) {
+export function useStandaloneCharacter(
+  sheetId,
+  { boardTokens = null, boardTokensRef = null } = {}
+) {
   const { user } = useAuth();
   const { campaignId, campaign, isGM } = useCampaign();
   const [state, setState] = useState({
@@ -55,7 +58,9 @@ export function useStandaloneCharacter(sheetId) {
 
   const actions = useCharacterActions({
     rawCharacters,
-    rawFolders: emptyFolders
+    rawFolders: emptyFolders,
+    boardTokens,
+    boardTokensRef
   });
 
   const canEdit = useMemo(

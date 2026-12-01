@@ -30,7 +30,8 @@ vi.mock("../../../src/contexts/MembersContext", () => ({
   })
 }));
 vi.mock("../../../src/hooks/useNotifications.js", () => ({
-  useNotifications: () => ({ notifyError: notifyMocks.notifyError })
+  useNotifications: () => ({ notifyError: notifyMocks.notifyError }),
+  notifyError: notifyMocks.notifyError
 }));
 
 import ChatComposer from "../../../src/components/chat/ChatComposer.jsx";

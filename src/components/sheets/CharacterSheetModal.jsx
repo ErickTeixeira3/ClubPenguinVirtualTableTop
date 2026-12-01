@@ -6,7 +6,7 @@ import {
   resolveDynamicRollEntry
 } from "../../engines/rolls";
 import { useMediaUrl } from "../../hooks/useMediaUrl";
-import { useNotifications } from "../../hooks/useNotifications.js";
+import { notifyError } from "../../hooks/useNotifications.js";
 import WindowModal from "../ui/WindowModal";
 import HotbarSlotModal from "./HotbarSlotModal";
 import PlayerCardLeftPanel from "./PlayerCardLeftPanel";
@@ -60,7 +60,6 @@ export default function CharacterSheetModal({
   isStandaloneWindow = false,
   onStartAoeDemarcate = null
 }) {
-  const { notifyError } = useNotifications();
   const [activeTab, setActiveTab] = useState("inventory");
   const [tabMenuOpen, setTabMenuOpen] = useState(false);
   const [showPermissions, setShowPermissions] = useState(false);

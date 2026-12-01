@@ -4,7 +4,6 @@ import { canRespondToSavingThrow, hasControlledByAccess } from "../domain/permis
 import { resolveSpeakerIdentity } from "../domain/speakerIdentity.js";
 import { summarizeCombatEntryCosts } from "../engines/combat/index.js";
 import { composeDamageFormula } from "../engines/rolls/index.js";
-import { useNotifications } from "../hooks/useNotifications.js";
 import {
   applyCombatEffect,
   consumeCombatCosts,
@@ -12,6 +11,7 @@ import {
   spawnCharacterTokenToScene,
   syncTokenUpdatesToCharacter
 } from "../services/combatService.js";
+import { notifyError } from "../services/notificationService.js";
 import { useAuth } from "./AuthContext.js";
 import { useCampaign } from "./CampaignContext.js";
 import { CombatActionsContext } from "./CombatActionsContext.js";
@@ -47,7 +47,6 @@ export default function CombatActionsProvider({
   const { myMember, membersByUid } = useMembers();
   const turnPolicy = useTurnPolicy();
   const { targetedTokens } = useTargetSelection();
-  const { notifyError } = useNotifications();
 
   const [damageModalMsg, setDamageModalMsg] = useState(null);
   const [manualSavingThrowReq, setManualSavingThrowReq] = useState(null);
@@ -252,7 +251,6 @@ export default function CombatActionsProvider({
       turnPolicy,
       isGM,
       onActionBlocked,
-      notifyError,
       executeRoll,
       resolveActorToken,
       resolvedSceneId,
@@ -284,8 +282,7 @@ export default function CombatActionsProvider({
       sendSkillPing,
       activeCharacter,
       rollVisibility,
-      onAfterRollOrPing,
-      notifyError
+      onAfterRollOrPing
     ]
   );
 
@@ -432,7 +429,6 @@ export default function CombatActionsProvider({
     },
     [
       allCharacters,
-      notifyError,
       executeRoll,
       rollVisibility,
       resolveActorToken,
@@ -551,8 +547,7 @@ export default function CombatActionsProvider({
       consumeCharacterItem,
       onSaveAnswered,
       handleDismissSavingThrow,
-      onAfterDamageOrSave,
-      notifyError
+      onAfterDamageOrSave
     ]
   );
 
@@ -608,7 +603,7 @@ export default function CombatActionsProvider({
         return null;
       }
     },
-    [liveTokens, allCharacters, campaignId, user, notifyError]
+    [liveTokens, allCharacters, campaignId, user]
   );
 
   const handleSpawnCharacterToken = useCallback(
@@ -649,7 +644,6 @@ export default function CombatActionsProvider({
       isGM,
       canEditCharacter,
       onActionBlocked,
-      notifyError,
       activeScene,
       resolvedSceneId,
       campaignId,
@@ -675,7 +669,7 @@ export default function CombatActionsProvider({
         throw err;
       }
     },
-    [allCharacters, campaign, canEditCharacter, updateCharacter, notifyError]
+    [allCharacters, campaign, canEditCharacter, updateCharacter]
   );
 
   const value = useMemo(

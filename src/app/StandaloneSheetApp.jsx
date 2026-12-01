@@ -12,13 +12,13 @@ import TurnPolicyProvider from "../contexts/TurnPolicyProvider.jsx";
 import { useCharacterSavingThrows } from "../hooks/useCharacterSavingThrows.js";
 import { useCompendium } from "../hooks/useCompendium";
 import { useCrossWindowSync } from "../hooks/useCrossWindowSync";
-import { useNotifications } from "../hooks/useNotifications.js";
 import { usePendingSagaRecovery } from "../hooks/usePendingSagaRecovery.js";
 import { useSceneTokens } from "../hooks/useSceneTokens.js";
 import { useStandaloneCharacter } from "../hooks/useStandaloneCharacter.js";
 import { useStandaloneChatActions } from "../hooks/useStandaloneChatActions.js";
 import { useTokenSecrets } from "../hooks/useTokenSecrets.js";
 import { useTurnState } from "../hooks/useTurnState.js";
+import { notifyError } from "../services/notificationService.js";
 
 /**
  * Janela destacada da ficha (`?campaignId=&sheetId=`).
@@ -28,28 +28,36 @@ import { useTurnState } from "../hooks/useTurnState.js";
 export default function StandaloneSheetApp({ sheetId }) {
   const { user } = useAuth();
   const { campaignId, campaign, isRealGM, isGM, viewAsPlayer } = useCampaign();
-  const standaloneApi = useStandaloneCharacter(sheetId);
+  const activeSceneId = campaign?.activeSceneId || null;
+  const tokensApi = useSceneTokens(activeSceneId);
+  const boardTokens = useMemo(
+    () =>
+      tokensApi.loaded
+        ? { publicTokens: tokensApi.publicTokens, hiddenTokens: tokensApi.hiddenTokens }
+        : null,
+    [tokensApi.loaded, tokensApi.publicTokens, tokensApi.hiddenTokens]
+  );
+  const standaloneApi = useStandaloneCharacter(sheetId, { boardTokens });
   const compendiumApi = useCompendium();
   const turnApi = useTurnState();
   const savingThrowsApi = useCharacterSavingThrows(sheetId);
   const chatActions = useStandaloneChatActions();
 
-  const activeSceneId = campaign?.activeSceneId || null;
-  const tokensApi = useSceneTokens(activeSceneId);
   const secretsByTokenId = useTokenSecrets(
     activeSceneId,
     tokensApi.publicTokens
   );
 
+  const { tokens: sceneTokens, isTokenInHiddenBucket } = tokensApi;
   const liveTokensWithSecrets = useMemo(
     () =>
-      (tokensApi.tokens || []).map((tok) => ({
+      (sceneTokens || []).map((tok) => ({
         ...tok,
         secrets: secretsByTokenId[tok.id] || null,
-        inHiddenBucket: tokensApi.isTokenInHiddenBucket(tok.id),
+        inHiddenBucket: isTokenInHiddenBucket(tok.id),
         sceneId: activeSceneId
       })),
-    [tokensApi, secretsByTokenId, activeSceneId]
+    [sceneTokens, isTokenInHiddenBucket, secretsByTokenId, activeSceneId]
   );
 
   const externalTargetReceiverRef = useRef(null);
@@ -155,7 +163,6 @@ function StandaloneSheetAppInner({
 }) {
   const { members } = useMembers();
   const { targetedTokens } = useTargetSelection();
-  const { notifyError } = useNotifications();
   const {
     handleExecuteSheetRoll,
     handlePingSkill,

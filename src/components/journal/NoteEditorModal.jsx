@@ -8,7 +8,7 @@ import {
   canManageResourceAccess
 } from "../../domain/permissions.js";
 import { getFolderDisplayPath } from "../../engines/folders/index.js";
-import { useNotifications } from "../../hooks/useNotifications";
+import { notifyError } from "../../hooks/useNotifications";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import WindowModal from "../ui/WindowModal";
 import LinkCardDialog from "./LinkCardDialog";
@@ -40,7 +40,6 @@ function NoteEditorModalContent({
   onOpenCharacterSheet,
   onClose
 }) {
-  const { notifyError } = useNotifications();
   const runtimeConfig = useOptionalRuntimeConfig();
   const registerUnsavedGuard = runtimeConfig?.registerUnsavedGuard;
 

@@ -242,23 +242,44 @@ export function useSceneTokens(sceneId, { fog = null, cellSizePx = 64 } = {}) {
     [campaignId, sceneId, isTokenInHiddenBucket]
   );
 
-  return {
-    tokens: visibleTokens,
-    allTokens: activeState.tokens,
-    publicTokens: activeState.publicTokens,
-    hiddenTokens: activeState.hiddenTokens,
-    hiddenTokenIds: activeState.hiddenTokenIds,
-    isTokenInHiddenBucket,
-    loading,
-    loaded,
-    canControl,
-    createFreeToken,
-    moveToken,
-    updateTokenEditable,
-    updateTokenAdmin,
-    adjustTokenResource,
-    setTokenVisibility,
-    uploadTokenMedia,
-    removeToken
-  };
+  return useMemo(
+    () => ({
+      tokens: visibleTokens,
+      allTokens: activeState.tokens,
+      publicTokens: activeState.publicTokens,
+      hiddenTokens: activeState.hiddenTokens,
+      hiddenTokenIds: activeState.hiddenTokenIds,
+      isTokenInHiddenBucket,
+      loading,
+      loaded,
+      canControl,
+      createFreeToken,
+      moveToken,
+      updateTokenEditable,
+      updateTokenAdmin,
+      adjustTokenResource,
+      setTokenVisibility,
+      uploadTokenMedia,
+      removeToken
+    }),
+    [
+      visibleTokens,
+      activeState.tokens,
+      activeState.publicTokens,
+      activeState.hiddenTokens,
+      activeState.hiddenTokenIds,
+      isTokenInHiddenBucket,
+      loading,
+      loaded,
+      canControl,
+      createFreeToken,
+      moveToken,
+      updateTokenEditable,
+      updateTokenAdmin,
+      adjustTokenResource,
+      setTokenVisibility,
+      uploadTokenMedia,
+      removeToken
+    ]
+  );
 }

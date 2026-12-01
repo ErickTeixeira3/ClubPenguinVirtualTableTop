@@ -112,20 +112,25 @@ export function useCharacterActions({
   rawCharacters = [],
   rawFolders = [],
   boardTokens = null,
+  boardTokensRef = null,
   onOptimisticInsert = null
 } = {}) {
   const { user } = useAuth();
   const { campaignId, campaign, isGM, isRealGM } = useCampaign();
   const pendingRollGroupsRef = useRef(new Map());
+  const latestBoardTokensRef = useRef(boardTokens);
 
-  const { publicTokens, hiddenTokens } = useMemo(
-    () => partitionBoardTokens(boardTokens),
-    [boardTokens]
-  );
+  useEffect(() => {
+    latestBoardTokensRef.current = boardTokens;
+  }, [boardTokens]);
 
   const syncCharacterProjection = useCallback(
-    (projectedCharacter) =>
-      projectCharacterToSceneTokens({
+    (projectedCharacter) => {
+      const activeBoardTokens = boardTokensRef
+        ? boardTokensRef.current
+        : latestBoardTokensRef.current;
+      const { publicTokens, hiddenTokens } = partitionBoardTokens(activeBoardTokens);
+      return projectCharacterToSceneTokens({
         campaignId,
         sceneId: campaign?.activeSceneId,
         character: projectedCharacter,
@@ -133,12 +138,12 @@ export function useCharacterActions({
         hiddenTokens,
         user,
         isGM: typeof isRealGM === "boolean" ? isRealGM : isGM
-      }),
+      });
+    },
     [
+      boardTokensRef,
       campaignId,
       campaign?.activeSceneId,
-      publicTokens,
-      hiddenTokens,
       user,
       isRealGM,
       isGM
@@ -607,23 +612,44 @@ export function useCharacterActions({
     [runWithNotice, findCharacter, canEdit, campaignId]
   );
 
-  return {
-    createCharacter,
-    renameCharacter,
-    updateCharacter,
-    updateCharacterResource,
-    applyCharacterResourceDelta,
-    consumeCharacterItem,
-    addCharacterEntry,
-    updateCharacterEntry,
-    removeCharacterEntry,
-    reorderCharacterEntries,
-    setCharacterHotbarSlot,
-    shareCharacter,
-    transferCharacter,
-    uploadCharacterImage,
-    setCharacterImageUrl,
-    deleteCharacter,
-    pullCompendiumEntry
-  };
+  return useMemo(
+    () => ({
+      createCharacter,
+      renameCharacter,
+      updateCharacter,
+      updateCharacterResource,
+      applyCharacterResourceDelta,
+      consumeCharacterItem,
+      addCharacterEntry,
+      updateCharacterEntry,
+      removeCharacterEntry,
+      reorderCharacterEntries,
+      setCharacterHotbarSlot,
+      shareCharacter,
+      transferCharacter,
+      uploadCharacterImage,
+      setCharacterImageUrl,
+      deleteCharacter,
+      pullCompendiumEntry
+    }),
+    [
+      createCharacter,
+      renameCharacter,
+      updateCharacter,
+      updateCharacterResource,
+      applyCharacterResourceDelta,
+      consumeCharacterItem,
+      addCharacterEntry,
+      updateCharacterEntry,
+      removeCharacterEntry,
+      reorderCharacterEntries,
+      setCharacterHotbarSlot,
+      shareCharacter,
+      transferCharacter,
+      uploadCharacterImage,
+      setCharacterImageUrl,
+      deleteCharacter,
+      pullCompendiumEntry
+    ]
+  );
 }

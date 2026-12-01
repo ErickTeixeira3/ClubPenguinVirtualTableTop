@@ -716,6 +716,30 @@ export default function BoardViewport({
   };
 
   const handleBoardMouseMove = (e) => {
+    const needsBoardCoords = Boolean(
+      aoeDemarcateConfig ||
+        isRotatingRef.current ||
+        drag.draggingToken ||
+        (measureLine && !measureLine.locked) ||
+        isDrawingRef.current ||
+        draftShapeRef.current ||
+        draggingDrawingsDelta ||
+        selectionStartRef.current ||
+        fogStartRef.current
+    );
+
+    if (!needsBoardCoords) {
+      if (camera.panningCamera) {
+        camera.movePan(e.clientX, e.clientY, () => {
+          if (pingHoldTimerRef.current) {
+            clearTimeout(pingHoldTimerRef.current);
+            pingHoldTimerRef.current = null;
+          }
+        });
+      }
+      return;
+    }
+
     const pt = camera.clientToBoardCoords(e.clientX, e.clientY);
 
     if (aoeDemarcateConfig) {
@@ -910,7 +934,7 @@ export default function BoardViewport({
 
   const handleChangeCellSize = (delta) => {
     if (!activeScene || !isGM) return;
-    const nextSize = Math.min(200, Math.max(20, cellSizePx + delta));
+    const nextSize = Math.min(200, Math.max(MIN_GRID_CELL_SIZE_PX, cellSizePx + delta));
     onUpdateSceneGrid?.(activeScene.id, {
       grid: { ...grid, cellSizePx: nextSize }
     });
@@ -1073,44 +1097,136 @@ export default function BoardViewport({
     });
   };
 
-  const handleQuickToggleVisibility = async (token) => {
-    if (!isGM) return;
-    try {
-      await setTokenVisibility(token, !token.hidden);
-    } catch {
-      // Erro já notificado pelo hook.
-    }
-  };
-
-  const handleQuickToggleName = async (token) => {
-    if (!token || (!isGM && !canControlToken(token))) return;
-    const nextShowName = token.showName === false;
-    try {
-      if (token.kind === TOKEN_KINDS.PC) {
-        await onSyncTokenToCharacter?.(token, { showName: nextShowName });
-      } else if (isGM) {
-        await updateTokenAdmin(token, { showName: nextShowName });
-      } else {
-        await updateTokenEditable(token, { showName: nextShowName });
+  const handleQuickToggleVisibility = useCallback(
+    async (token) => {
+      if (!isGM) return;
+      try {
+        await setTokenVisibility(token, !token.hidden);
+      } catch {
+        // Erro já notificado pelo hook.
       }
-    } catch {
-      // Erro já notificado pelo hook/provider.
-    }
-  };
+    },
+    [isGM, setTokenVisibility]
+  );
+
+  const handleQuickToggleName = useCallback(
+    async (token) => {
+      if (!token || (!isGM && !canControlToken(token))) return;
+      const nextShowName = token.showName === false;
+      try {
+        if (token.kind === TOKEN_KINDS.PC) {
+          await onSyncTokenToCharacter?.(token, { showName: nextShowName });
+        } else if (isGM) {
+          await updateTokenAdmin(token, { showName: nextShowName });
+        } else {
+          await updateTokenEditable(token, { showName: nextShowName });
+        }
+      } catch {
+        // Erro já notificado pelo hook/provider.
+      }
+    },
+    [isGM, canControlToken, onSyncTokenToCharacter, updateTokenAdmin, updateTokenEditable]
+  );
 
   // Ajuste rápido de HP: PC → Firestore (U3); NPC/livre → transação em `tokenSecrets`
-  const handleQuickAdjustHp = async (token, delta) => {
-    if (!token || (!isGM && !canControlToken(token)) || !delta) return;
-    try {
-      if (token.kind === TOKEN_KINDS.PC && token.characterId) {
-        await onAdjustPcResource?.(token.characterId, "hp", delta);
-        return;
+  const handleQuickAdjustHp = useCallback(
+    async (token, delta) => {
+      if (!token || (!isGM && !canControlToken(token)) || !delta) return;
+      try {
+        if (token.kind === TOKEN_KINDS.PC && token.characterId) {
+          await onAdjustPcResource?.(token.characterId, "hp", delta);
+          return;
+        }
+        await adjustTokenResource(token, "hp", delta);
+      } catch {
+        // Erro já notificado pelo hook.
       }
-      await adjustTokenResource(token, "hp", delta);
-    } catch {
-      // Erro já notificado pelo hook.
-    }
-  };
+    },
+    [isGM, canControlToken, onAdjustPcResource, adjustTokenResource]
+  );
+
+  const handleHoverToken = useCallback((tok) => {
+    hoveredTokenRef.current = tok || null;
+  }, []);
+
+  const handleOpenEditTokenModal = useCallback((tok) => {
+    setTokenModalState({ open: true, editingTokenId: tok?.id || null });
+  }, []);
+
+  const handleEditText = useCallback((item) => {
+    setInlineTextEditor({
+      x: item.x,
+      y: item.y,
+      text: item.text,
+      fontSize: item.fontSize || 24,
+      color: item.color || "#ffcc00",
+      fontFamily: item.fontFamily,
+      editingId: item.id
+    });
+  }, []);
+
+  const aoeHighlightedIds = useMemo(
+    () => new Set((aoe.aoePreview?.tokensInside || []).map((t) => t.id)),
+    [aoe.aoePreview?.tokensInside]
+  );
+
+  const layerDrawingsMap = useMemo(
+    () => ({
+      [LAYER_NAMES.MAP]: drawings.filter(
+        (d) => (d.layer || LAYER_NAMES.TOKENS) === LAYER_NAMES.MAP
+      ),
+      [LAYER_NAMES.OBJECTS]: drawings.filter(
+        (d) => (d.layer || LAYER_NAMES.TOKENS) === LAYER_NAMES.OBJECTS
+      ),
+      [LAYER_NAMES.TOKENS]: drawings.filter(
+        (d) => (d.layer || LAYER_NAMES.TOKENS) === LAYER_NAMES.TOKENS
+      )
+    }),
+    [drawings]
+  );
+
+  const sharedDrawingsProps = useMemo(
+    () => ({
+      effectiveLayer: tools.effectiveLayer,
+      widthPx,
+      heightPx,
+      toolMode: tools.toolMode,
+      isAimingMode,
+      selectedDrawingIds,
+      selectedBounds: selectedDrawingsBounds,
+      draggingDelta: draggingDrawingsDelta,
+      rotatingAngle,
+      draftShape,
+      draftStrokePoints,
+      drawColor: tools.drawColor,
+      drawWidth: tools.drawWidth,
+      shapeHasFill: tools.shapeHasFill,
+      shapeFillColor: tools.shapeFillColor,
+      canEditDrawing,
+      onSelectDrawing: handleSelectDrawing,
+      onEditText: handleEditText
+    }),
+    [
+      tools.effectiveLayer,
+      widthPx,
+      heightPx,
+      tools.toolMode,
+      isAimingMode,
+      selectedDrawingIds,
+      selectedDrawingsBounds,
+      draggingDrawingsDelta,
+      rotatingAngle,
+      draftShape,
+      draftStrokePoints,
+      tools.drawColor,
+      tools.drawWidth,
+      tools.shapeHasFill,
+      tools.shapeFillColor,
+      canEditDrawing,
+      handleSelectDrawing,
+      handleEditText
+    ]
+  );
 
   if (!activeScene) {
     return (
@@ -1141,17 +1257,6 @@ export default function BoardViewport({
   }
 
   const patternId = `vtt-grid-${activeScene.id}`;
-  const aoeHighlightedIds = new Set((aoe.aoePreview?.tokensInside || []).map((t) => t.id));
-
-  const layerDrawingsMap = {
-    [LAYER_NAMES.MAP]: drawings.filter((d) => (d.layer || LAYER_NAMES.TOKENS) === LAYER_NAMES.MAP),
-    [LAYER_NAMES.OBJECTS]: drawings.filter(
-      (d) => (d.layer || LAYER_NAMES.TOKENS) === LAYER_NAMES.OBJECTS
-    ),
-    [LAYER_NAMES.TOKENS]: drawings.filter(
-      (d) => (d.layer || LAYER_NAMES.TOKENS) === LAYER_NAMES.TOKENS
-    )
-  };
 
   const renderLayerTokens = (layerKey) => {
     const list = renderedTokens.filter((t) => (t.layer || LAYER_NAMES.TOKENS) === layerKey);
@@ -1177,48 +1282,14 @@ export default function BoardViewport({
         speechBubble={getTokenSpeech(token)}
         onStartDrag={handleStartTokenDrag}
         onSelect={handleSelectToken}
-        onHoverToken={(tok) => {
-          hoveredTokenRef.current = tok || null;
-        }}
+        onHoverToken={handleHoverToken}
         onTokenClickForTarget={handleTokenClickForTarget}
         onQuickToggleVisibility={handleQuickToggleVisibility}
         onQuickToggleName={handleQuickToggleName}
         onQuickAdjustHp={handleQuickAdjustHp}
-        onOpenEditModal={(tok) =>
-          setTokenModalState({ open: true, editingTokenId: tok?.id || null })
-        }
+        onOpenEditModal={handleOpenEditTokenModal}
       />
     ));
-  };
-
-  const sharedDrawingsProps = {
-    effectiveLayer: tools.effectiveLayer,
-    widthPx,
-    heightPx,
-    toolMode: tools.toolMode,
-    isAimingMode,
-    selectedDrawingIds,
-    selectedBounds: selectedDrawingsBounds,
-    draggingDelta: draggingDrawingsDelta,
-    rotatingAngle,
-    draftShape,
-    draftStrokePoints,
-    drawColor: tools.drawColor,
-    drawWidth: tools.drawWidth,
-    shapeHasFill: tools.shapeHasFill,
-    shapeFillColor: tools.shapeFillColor,
-    canEditDrawing,
-    onSelectDrawing: handleSelectDrawing,
-    onEditText: (item) =>
-      setInlineTextEditor({
-        x: item.x,
-        y: item.y,
-        text: item.text,
-        fontSize: item.fontSize || 24,
-        color: item.color || "#ffcc00",
-        fontFamily: item.fontFamily,
-        editingId: item.id
-      })
   };
 
   const editingTokenLinkedChar = editingToken?.characterId

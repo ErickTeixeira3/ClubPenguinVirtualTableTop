@@ -4,7 +4,7 @@ import { FOLDER_DOMAINS, NOTE_SCOPES } from "../../domain/constants.js";
 import { canDeleteResource, canEditResource } from "../../domain/permissions.js";
 import { validateFolderName } from "../../engines/folders/index.js";
 import { extractNoteText } from "../../engines/journal/index.js";
-import { useNotifications } from "../../hooks/useNotifications";
+import { notifyError } from "../../hooks/useNotifications";
 import ConfirmDeleteModal from "../ui/ConfirmDeleteModal";
 import JournalGraphWebView from "./JournalGraphWebView";
 import JournalSidebar from "./JournalSidebar";
@@ -43,7 +43,6 @@ export default function JournalWorkspace({
   canDeleteFolder = null,
   onOpenCharacterSheet
 }) {
-  const { notifyError } = useNotifications();
   const [activeScopeTab, setActiveScopeTab] = useState(
     isGM ? NOTE_SCOPES.GM : NOTE_SCOPES.PLAYER
   );

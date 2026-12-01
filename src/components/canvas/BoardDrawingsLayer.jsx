@@ -1,3 +1,4 @@
+import { memo, useMemo } from "react";
 import { DRAWING_TYPES } from "../../domain/constants.js";
 import { pointsToSvgPath, rotatePoint } from "../../engines/geometry/index.js";
 
@@ -6,7 +7,7 @@ import { pointsToSvgPath, rotatePoint } from "../../engines/geometry/index.js";
  * FUN-02: `editable` e `pointerEvents` exigem estritamente `layerKey === effectiveLayer`,
  * impedindo que desenhos de outras camadas capturem cliques ou bloqueiem a camada ativa.
  */
-export default function BoardDrawingsLayer({
+const BoardDrawingsLayer = memo(function BoardDrawingsLayer({
   layerKey,
   effectiveLayer,
   zIndex,
@@ -32,16 +33,42 @@ export default function BoardDrawingsLayer({
   const isActiveLayer = layerKey === effectiveLayer;
   const isInteractiveMode =
     !isAimingMode && (toolMode === "move" || toolMode === "draw_select");
-  const selectedSet = new Set(selectedDrawingIds);
+  const selectedSet = useMemo(() => new Set(selectedDrawingIds), [selectedDrawingIds]);
 
   const cx = selectedBounds ? selectedBounds.x + selectedBounds.w / 2 : 0;
   const cy = selectedBounds ? selectedBounds.y + selectedBounds.h / 2 : 0;
 
-  const shapes = drawings.filter(
-    (d) => d.type === DRAWING_TYPES.RECT || d.type === DRAWING_TYPES.CIRCLE
+  const shapes = useMemo(
+    () =>
+      drawings.filter(
+        (d) => d.type === DRAWING_TYPES.RECT || d.type === DRAWING_TYPES.CIRCLE
+      ),
+    [drawings]
   );
-  const strokes = drawings.filter((d) => d.type === DRAWING_TYPES.STROKE);
-  const texts = drawings.filter((d) => d.type === DRAWING_TYPES.TEXT);
+  const strokes = useMemo(
+    () => drawings.filter((d) => d.type === DRAWING_TYPES.STROKE),
+    [drawings]
+  );
+  const texts = useMemo(
+    () => drawings.filter((d) => d.type === DRAWING_TYPES.TEXT),
+    [drawings]
+  );
+
+  const baseStrokePaths = useMemo(() => {
+    const map = new Map();
+    for (const s of strokes) {
+      map.set(s.id, pointsToSvgPath(s.points));
+    }
+    return map;
+  }, [strokes]);
+
+  const draftStrokePath = useMemo(
+    () =>
+      isActiveLayer && draftStrokePoints.length > 0
+        ? pointsToSvgPath(draftStrokePoints)
+        : "",
+    [isActiveLayer, draftStrokePoints]
+  );
 
   return (
     <>
@@ -207,7 +234,10 @@ export default function BoardDrawingsLayer({
           const offsetY = isSelected && draggingDelta ? draggingDelta.dy : 0;
           const rotAngle = isSelected ? rotatingAngle : 0;
           const editable = isActiveLayer && isInteractiveMode && canEditDrawing(s);
-          const pathD = pointsToSvgPath(s.points, offsetX, offsetY, cx, cy, rotAngle);
+          const pathD =
+            offsetX || offsetY || rotAngle
+              ? pointsToSvgPath(s.points, offsetX, offsetY, cx, cy, rotAngle)
+              : baseStrokePaths.get(s.id) || "";
 
           return (
             <g
@@ -256,9 +286,9 @@ export default function BoardDrawingsLayer({
           );
         })}
 
-        {isActiveLayer && draftStrokePoints.length > 0 && (
+        {draftStrokePath && (
           <path
-            d={pointsToSvgPath(draftStrokePoints)}
+            d={draftStrokePath}
             fill="none"
             stroke={drawColor}
             strokeWidth={drawWidth}
@@ -341,4 +371,6 @@ export default function BoardDrawingsLayer({
       </div>
     </>
   );
-}
+});
+
+export default BoardDrawingsLayer;

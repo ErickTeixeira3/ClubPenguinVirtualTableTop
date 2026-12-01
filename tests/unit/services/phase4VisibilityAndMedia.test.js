@@ -30,16 +30,36 @@ const firestoreSpies = vi.hoisted(() => {
       docs.set(ref.path, payload);
     }),
     updateDoc: vi.fn(async (ref, payload) => {
+      if (!docs.has(ref.path)) {
+        throw Object.assign(new Error("Document not found"), { code: "not-found" });
+      }
       const cur = docs.get(ref.path) || {};
-      docs.set(ref.path, { ...cur, ...payload });
+      const next = { ...cur };
+      for (const [k, v] of Object.entries(payload || {})) {
+        if (v && typeof v === "object" && v.__op === "arrayUnion" && Array.isArray(v.items)) {
+          const prevArr = Array.isArray(cur[k]) ? cur[k] : [];
+          next[k] = Array.from(new Set([...prevArr, ...v.items]));
+        } else {
+          next[k] = v;
+        }
+      }
+      docs.set(ref.path, next);
     }),
+    arrayUnion: vi.fn((...items) => ({ __op: "arrayUnion", items })),
     serverTimestamp: vi.fn(() => "__SERVER_TS__")
   };
 });
 
 const cacheSpies = vi.hoisted(() => ({
   getCachedMediaSync: vi.fn(() => null),
-  resolveWithCache: vi.fn(async (_c, _id, fetcher) => fetcher()),
+  getCachedMediaMetadataSync: vi.fn(() => null),
+  setCachedMediaMetadata: vi.fn(async () => null),
+  resolveWithCache: vi.fn(async (_c, _id, fetcher) => {
+    const res = await fetcher();
+    return res && typeof res === "object" && typeof res.dataUrl === "string"
+      ? res.dataUrl
+      : res;
+  }),
   setCachedMedia: vi.fn(async () => {})
 }));
 
@@ -51,6 +71,14 @@ const compressionSpies = vi.hoisted(() => ({
     sizeBytes: 1234,
     originalSizeBytes: 5000,
     dataUrl: "data:image/webp;base64,QUFB"
+  })),
+  compressDataUrlToWebP: vi.fn(async (dataUrl) => ({
+    mimeType: "image/webp",
+    widthPx: 256,
+    heightPx: 256,
+    sizeBytes: Buffer.byteLength(dataUrl, "utf8"),
+    originalSizeBytes: Buffer.byteLength(dataUrl, "utf8"),
+    dataUrl
   })),
   formatBytes: vi.fn((bytes) => `${bytes} B`),
   measureDataUrlBytes: vi.fn((str) => Buffer.byteLength(str, "utf8"))
@@ -74,6 +102,8 @@ const journalService = await import("../../../src/services/journalService.js");
 beforeEach(() => {
   vi.clearAllMocks();
   firestoreSpies.docs.clear();
+  mediaService.clearMediaMetadataCache();
+  mediaService.clearMediaAudienceCache();
 });
 
 describe("Fase 4 — visibilityService canônico", () => {
@@ -168,7 +198,7 @@ describe("Fase 4 — mediaService v2 e grantAudience", () => {
     expect(Object.hasOwn(storedAvatar, "isDeleted")).toBe(false);
   });
 
-  it("grantMediaAudience expande visibleTo monotonicamente e evita gravação redundante", async () => {
+  it("CUS-1: grantMediaAudience usa arrayUnion sem getDoc, evita gravação redundante via cache e retorna null se inexistente", async () => {
     firestoreSpies.docs.set("campaigns/camp1/media/med_1", {
       id: "med_1",
       campaignId: "camp1",
@@ -184,8 +214,15 @@ describe("Fase 4 — mediaService v2 e grantAudience", () => {
       visibleTo: ["p2", "ALL"]
     });
     expect(res1.updated).toBe(true);
-    expect(res1.visibleTo).toEqual(["p1", "p2", "ALL"]);
+    expect(res1.visibleTo).toEqual(["ALL"]);
+    expect(firestoreSpies.getDoc).not.toHaveBeenCalled();
+    expect(firestoreSpies.arrayUnion).toHaveBeenCalledWith("p2", "ALL");
     expect(firestoreSpies.updateDoc).toHaveBeenCalledTimes(1);
+    expect(firestoreSpies.docs.get("campaigns/camp1/media/med_1").visibleTo).toEqual([
+      "p1",
+      "p2",
+      "ALL"
+    ]);
 
     firestoreSpies.updateDoc.mockClear();
     const res2 = await mediaService.grantAudience({
@@ -194,7 +231,15 @@ describe("Fase 4 — mediaService v2 e grantAudience", () => {
       visibleTo: ["p3"]
     });
     expect(res2.updated).toBe(false);
+    expect(firestoreSpies.getDoc).not.toHaveBeenCalled();
     expect(firestoreSpies.updateDoc).not.toHaveBeenCalled();
+
+    const missing = await mediaService.grantAudience({
+      campaignId: "camp1",
+      mediaId: "med_missing",
+      visibleTo: ["ALL"]
+    });
+    expect(missing).toBeNull();
   });
 
   it("grantMediaAudience valida invariantes e propaga erro se expand falhar", async () => {
@@ -286,7 +331,10 @@ describe("Fase 4 — journalService simetria e media grant", () => {
 
     expect(opOrder).toHaveLength(2);
     expect(opOrder[0].path).toBe("campaigns/camp1/media/med_note");
-    expect(opOrder[0].payload.visibleTo).toEqual(["player1", "ALL"]);
+    expect(opOrder[0].payload.visibleTo).toEqual({
+      __op: "arrayUnion",
+      items: ["ALL", "player1"]
+    });
     expect(opOrder[1].path).toBe("campaigns/camp1/notes/n_priv");
     expect(opOrder[1].payload.scope).toBe("party");
     expect(opOrder[1].payload.visibleTo).toEqual(["ALL", "player1"]);

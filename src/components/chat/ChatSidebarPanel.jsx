@@ -3,7 +3,7 @@ import { useAuth } from "../../contexts/AuthContext";
 import { useMembers } from "../../contexts/MembersContext";
 import { ROLL_KINDS } from "../../domain/constants.js";
 import { resolveSpeakerIdentity } from "../../domain/speakerIdentity.js";
-import { useNotifications } from "../../hooks/useNotifications.js";
+import { notifyError } from "../../hooks/useNotifications.js";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import ChatComposer from "./ChatComposer";
 import ChatPaginationBar from "./ChatPaginationBar";
@@ -43,7 +43,6 @@ export default function ChatSidebarPanel({
 }) {
   const { user } = useAuth();
   const { myMember, membersByUid } = useMembers();
-  const { notifyError } = useNotifications();
   const [pendingDeleteMsg, setPendingDeleteMsg] = useState(null);
   const [selectedSpeakerId, setSelectedSpeakerId] = useState(null);
 

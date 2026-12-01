@@ -5,7 +5,7 @@ import { ROLL_KINDS } from "../../domain/constants.js";
 import { resolveSpeakerIdentity } from "../../domain/speakerIdentity.js";
 import { parseChatInput } from "../../engines/chat/index.js";
 import { useMediaUrl } from "../../hooks/useMediaUrl";
-import { useNotifications } from "../../hooks/useNotifications.js";
+import { notifyError } from "../../hooks/useNotifications.js";
 import { getAssetUrl } from "../ui/assetUrl.js";
 import CPButton from "../ui/CPButton";
 
@@ -25,7 +25,6 @@ export default function ChatComposer({
 }) {
   const { user } = useAuth();
   const { myMember, membersByUid } = useMembers();
-  const { notifyError } = useNotifications();
   const [text, setText] = useState("");
   const [internalSpeakerId, setInternalSpeakerId] = useState(null);
   const userChosenSpeakerId =

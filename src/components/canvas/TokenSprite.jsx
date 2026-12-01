@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { useMediaUrl } from "../../hooks/useMediaUrl";
 import { BOARD_Z_LAYERS } from "./boardConstants.js";
 import TokenHpBar from "./TokenHpBar.jsx";
@@ -18,7 +19,7 @@ function resolveTokenHp(token, secret = null) {
   return null;
 }
 
-export default function TokenSprite({
+const TokenSprite = memo(function TokenSprite({
   token,
   secret = null,
   cellSizePx,
@@ -217,4 +218,6 @@ export default function TokenSprite({
       )}
     </div>
   );
-}
+});
+
+export default TokenSprite;

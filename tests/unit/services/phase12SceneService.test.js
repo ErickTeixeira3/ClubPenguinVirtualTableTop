@@ -17,21 +17,41 @@ vi.mock("../../../src/infra/imageCompression.js", () => ({
     sizeBytes: 12345,
     originalSizeBytes: 50000
   })),
+  compressDataUrlToWebP: vi.fn(async (url) => ({
+    dataUrl: url,
+    mimeType: "image/webp",
+    widthPx: 256,
+    heightPx: 256,
+    sizeBytes: String(url || "").length,
+    originalSizeBytes: String(url || "").length
+  })),
   formatBytes: (bytes) => `${bytes} B`,
   measureDataUrlBytes: (url) => String(url || "").length
 }));
 
 vi.mock("../../../src/infra/mediaCache.js", () => {
   const store = new Map();
+  const metaStore = new Map();
   return {
     getCachedMediaSync: (c, id) => store.get(`${c}:${id}`) || null,
-    setCachedMedia: async (c, id, val) => {
+    getCachedMediaMetadataSync: (c, id) => metaStore.get(`${c}:${id}`) || null,
+    setCachedMediaMetadata: async (c, id, meta) => {
+      if (meta) metaStore.set(`${c}:${id}`, meta);
+      return meta;
+    },
+    setCachedMedia: async (c, id, val, meta = null) => {
       store.set(`${c}:${id}`, val);
+      if (meta) metaStore.set(`${c}:${id}`, meta);
     },
     resolveWithCache: async (c, id, fetcher) => {
       const k = `${c}:${id}`;
       if (store.has(k)) return store.get(k);
       const val = await fetcher();
+      if (val && typeof val === "object" && typeof val.dataUrl === "string") {
+        store.set(k, val.dataUrl);
+        if (val.metadata) metaStore.set(k, val.metadata);
+        return val.dataUrl;
+      }
       if (val) store.set(k, val);
       return val;
     }
@@ -46,6 +66,7 @@ describe("Fase 12 — sceneService & mediaService metadata", () => {
   beforeEach(() => {
     resetFakeDb();
     mediaService.clearMediaMetadataCache();
+    mediaService.clearMediaAudienceCache();
     callLog.length = 0;
   });
 
@@ -218,7 +239,10 @@ describe("Fase 12 — sceneService & mediaService metadata", () => {
       updates: { name: "Mapa Media 2", isPublic: true, externalUrl: "" }
     });
     const mediaGrant = fakeDb.writes.find((w) => w.op === "update" && w.path.endsWith("/med_existing"));
-    expect(mediaGrant.payload.visibleTo).toEqual(["gm_1", "ALL"]);
+    expect(mediaGrant.payload.visibleTo).toEqual({
+      __op: "arrayUnion",
+      items: ["ALL"]
+    });
     const mediaSceneUpdate = fakeDb.writes.find((w) => w.op === "update" && w.path.endsWith("/s_med"));
     expect(mediaSceneUpdate.payload.mapImage.image).toEqual({ mediaId: "med_existing", url: null });
     expect(mediaSceneUpdate.payload.mapImage.mimeType).toBe("image/webp");

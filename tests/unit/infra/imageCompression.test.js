@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ERROR_CODES } from "../../../src/domain/errors.js";
 import {
   COMPRESSION_PRESETS,
+  compressDataUrlToWebP,
   compressImageToWebP,
   extractDataUrlMimeType,
   formatBytes,
@@ -132,5 +133,36 @@ describe("imageCompression", () => {
     expect(uploaded.mimeType).toBe("image/webp");
     expect(fakeDb.writes).toHaveLength(1);
     expect(fakeDb.writes[0].payload.dataUrl).toBe("data:image/webp;base64,AAAA");
+  });
+
+  it("ERR-5: compressDataUrlToWebP comprime com dimensões/mimeType reais e uploadDataUrlMedia rejeita acima do preset", async () => {
+    const { createCanvas, calls } = makeFakeCanvasFactory(
+      () => "data:image/webp;base64,COMPRESSED"
+    );
+    const compressed = await compressDataUrlToWebP(
+      "data:image/png;base64,RAWDATA",
+      "avatar",
+      {
+        loadImage: async () => ({ naturalWidth: 1024, naturalHeight: 512 }),
+        createCanvas
+      }
+    );
+
+    expect(calls).toHaveLength(1);
+    expect(compressed.widthPx).toBe(512);
+    expect(compressed.heightPx).toBe(256);
+    expect(compressed.mimeType).toBe("image/webp");
+    expect(compressed.dataUrl).toBe("data:image/webp;base64,COMPRESSED");
+
+    const hugeAvatar = "data:image/webp;base64," + "A".repeat(COMPRESSION_PRESETS.avatar.maxBytes + 512);
+    await expect(
+      mediaService.uploadDataUrlMedia({
+        dataUrl: hugeAvatar,
+        category: "avatar",
+        campaignId: "camp_1",
+        uploadedBy: "u1"
+      })
+    ).rejects.toMatchObject({ code: ERROR_CODES.OUT_OF_RANGE });
+    expect(fakeDb.writes).toHaveLength(0);
   });
 });

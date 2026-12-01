@@ -47,9 +47,23 @@ export function createMediaCache({
   onError = null
 } = {}) {
   const memoryCache = new Map();
+  const metadataCache = new Map();
   const inFlight = new Map();
   let dbConnectionPromise = null;
   let openedDatabase = null;
+
+  const unpackRecord = (raw) => {
+    if (typeof raw === "string") {
+      return { dataUrl: raw, metadata: null };
+    }
+    if (raw && typeof raw === "object" && typeof raw.dataUrl === "string") {
+      return {
+        dataUrl: raw.dataUrl,
+        metadata: raw.metadata && typeof raw.metadata === "object" ? raw.metadata : null
+      };
+    }
+    return null;
+  };
 
   const reportError = (err, context) => {
     if (typeof onError === "function") {
@@ -123,27 +137,29 @@ export function createMediaCache({
     try {
       const database = await getDbConnection();
       if (!database) return null;
-      return await new Promise((resolve, reject) => {
+      const raw = await new Promise((resolve, reject) => {
         const tx = database.transaction(IDB_STORE, "readonly");
         const store = tx.objectStore(IDB_STORE);
         const req = store.get(cacheKey);
         req.onsuccess = () => resolve(req.result ?? null);
         req.onerror = () => reject(req.error || new Error("Falha ao ler cache IndexedDB."));
       });
+      return unpackRecord(raw);
     } catch (err) {
       reportError(err, { action: "read", cacheKey });
       return null;
     }
   };
 
-  const saveToIndexedDB = async (cacheKey, dataUrl) => {
+  const saveToIndexedDB = async (cacheKey, dataUrl, metadata = null) => {
     try {
       const database = await getDbConnection();
       if (!database) return false;
+      const payload = metadata ? { dataUrl, metadata } : dataUrl;
       await new Promise((resolve, reject) => {
         const tx = database.transaction(IDB_STORE, "readwrite");
         const store = tx.objectStore(IDB_STORE);
-        store.put(dataUrl, cacheKey);
+        store.put(payload, cacheKey);
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error || new Error("Falha ao gravar cache IndexedDB."));
         tx.onabort = () => reject(tx.error || new Error("Transação IndexedDB abortada."));
@@ -160,26 +176,54 @@ export function createMediaCache({
     return memoryCache.get(cacheKey) ?? null;
   };
 
+  const getMetadataSync = (campaignId, mediaId) => {
+    const cacheKey = buildMediaCacheKey(campaignId, mediaId);
+    return metadataCache.get(cacheKey) ?? null;
+  };
+
+  const setMetadata = async (campaignId, mediaId, metadata) => {
+    const cacheKey = buildMediaCacheKey(campaignId, mediaId);
+    if (!metadata || typeof metadata !== "object") {
+      return null;
+    }
+    metadataCache.set(cacheKey, metadata);
+    const dataUrl = memoryCache.get(cacheKey);
+    if (dataUrl) {
+      await saveToIndexedDB(cacheKey, dataUrl, metadata);
+    }
+    return metadata;
+  };
+
   const get = async (campaignId, mediaId) => {
     const cacheKey = buildMediaCacheKey(campaignId, mediaId);
     if (memoryCache.has(cacheKey)) {
       return memoryCache.get(cacheKey);
     }
     const cached = await getFromIndexedDB(cacheKey);
-    if (cached) {
-      memoryCache.set(cacheKey, cached);
-      return cached;
+    if (cached?.dataUrl) {
+      memoryCache.set(cacheKey, cached.dataUrl);
+      if (cached.metadata) {
+        metadataCache.set(cacheKey, cached.metadata);
+      }
+      return cached.dataUrl;
     }
     return null;
   };
 
-  const set = async (campaignId, mediaId, dataUrl) => {
+  const set = async (campaignId, mediaId, dataUrl, metadata = null) => {
     const cacheKey = buildMediaCacheKey(campaignId, mediaId);
     if (!dataUrl) {
       return null;
     }
     memoryCache.set(cacheKey, dataUrl);
-    await saveToIndexedDB(cacheKey, dataUrl);
+    const activeMeta =
+      metadata && typeof metadata === "object"
+        ? metadata
+        : metadataCache.get(cacheKey) ?? null;
+    if (activeMeta) {
+      metadataCache.set(cacheKey, activeMeta);
+    }
+    await saveToIndexedDB(cacheKey, dataUrl, activeMeta);
     return dataUrl;
   };
 
@@ -202,7 +246,11 @@ export function createMediaCache({
           return null;
         }
         const loaded = await loader();
-        if (loaded) {
+        if (loaded && typeof loaded === "object" && typeof loaded.dataUrl === "string") {
+          await set(campaignId, mediaId, loaded.dataUrl, loaded.metadata ?? null);
+          return loaded.dataUrl;
+        }
+        if (typeof loaded === "string" && loaded) {
           await set(campaignId, mediaId, loaded);
         }
         return loaded ?? null;
@@ -219,6 +267,7 @@ export function createMediaCache({
 
   const clear = async ({ closeDb = false } = {}) => {
     memoryCache.clear();
+    metadataCache.clear();
     inFlight.clear();
     if (closeDb && openedDatabase) {
       if (typeof openedDatabase.close === "function") {
@@ -231,6 +280,8 @@ export function createMediaCache({
 
   return Object.freeze({
     getSync,
+    getMetadataSync,
+    setMetadata,
     get,
     set,
     resolve,
@@ -246,12 +297,20 @@ export function getCachedMediaSync(campaignId, mediaId) {
   return defaultMediaCache.getSync(campaignId, mediaId);
 }
 
+export function getCachedMediaMetadataSync(campaignId, mediaId) {
+  return defaultMediaCache.getMetadataSync(campaignId, mediaId);
+}
+
+export function setCachedMediaMetadata(campaignId, mediaId, metadata) {
+  return defaultMediaCache.setMetadata(campaignId, mediaId, metadata);
+}
+
 export function getCachedMedia(campaignId, mediaId) {
   return defaultMediaCache.get(campaignId, mediaId);
 }
 
-export function setCachedMedia(campaignId, mediaId, dataUrl) {
-  return defaultMediaCache.set(campaignId, mediaId, dataUrl);
+export function setCachedMedia(campaignId, mediaId, dataUrl, metadata = null) {
+  return defaultMediaCache.set(campaignId, mediaId, dataUrl, metadata);
 }
 
 export function resolveWithCache(campaignId, mediaId, loader) {

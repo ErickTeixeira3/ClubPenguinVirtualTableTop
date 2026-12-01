@@ -46,7 +46,9 @@ function SceneRow({
 }) {
   const mediaId = scene.mapImage?.image?.mediaId ?? null;
   const externalUrl = scene.mapImage?.image?.url ?? null;
-  const { url, loading, metadata } = useMediaUrl(mediaId, externalUrl, campaignId);
+  const { url, loading, metadata } = useMediaUrl(mediaId, externalUrl, campaignId, {
+    includeMetadata: true
+  });
   const released = isReleasedToPlayers(scene);
   const formattedSize = metadata?.formattedSize || "";
 

@@ -74,6 +74,24 @@ function defaultLoadImageFromFile(file) {
   });
 }
 
+function defaultLoadImageFromDataUrl(dataUrl) {
+  return new Promise((resolve, reject) => {
+    if (typeof Image === "undefined") {
+      reject(
+        new AppError(
+          ERROR_CODES.VALIDATION_FAILED,
+          "Image API não disponível neste ambiente."
+        )
+      );
+      return;
+    }
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = (err) => reject(err);
+    img.src = dataUrl;
+  });
+}
+
 function defaultCreateCanvas() {
   if (typeof document === "undefined") {
     throw new AppError(
@@ -111,6 +129,64 @@ function renderToWebPDataUrl(img, width, height, quality, createCanvas) {
   ctx.clearRect(0, 0, width, height);
   ctx.drawImage(img, 0, 0, width, height);
   return canvas.toDataURL("image/webp", quality);
+}
+
+function runAdaptiveWebPCompression(
+  img,
+  category,
+  preset,
+  originalSizeBytes,
+  createCanvas
+) {
+  const srcWidth = img.naturalWidth || img.width;
+  const srcHeight = img.naturalHeight || img.height;
+  let currentMaxDim = preset.maxDimension;
+  let { width, height } = calculateProportionalDimensions(
+    srcWidth,
+    srcHeight,
+    currentMaxDim
+  );
+
+  let quality = preset.initialQuality;
+  let dataUrl = renderToWebPDataUrl(img, width, height, quality, createCanvas);
+  let sizeBytes = measureDataUrlBytes(dataUrl);
+
+  // Loop adaptativo até atingir o limite ou esgotar as tentativas
+  let attempts = 0;
+  while (sizeBytes > preset.maxBytes && attempts < 6) {
+    attempts += 1;
+    if (quality > preset.minQuality) {
+      quality = Math.max(preset.minQuality, Number((quality - 0.08).toFixed(2)));
+    } else {
+      currentMaxDim = Math.max(1, Math.round(currentMaxDim * 0.85));
+      const nextDims = calculateProportionalDimensions(
+        srcWidth,
+        srcHeight,
+        currentMaxDim
+      );
+      width = nextDims.width;
+      height = nextDims.height;
+    }
+    dataUrl = renderToWebPDataUrl(img, width, height, quality, createCanvas);
+    sizeBytes = measureDataUrlBytes(dataUrl);
+  }
+
+  if (sizeBytes > preset.maxBytes) {
+    throw new AppError(
+      ERROR_CODES.OUT_OF_RANGE,
+      `Imagem excede o limite de ${formatBytes(preset.maxBytes)} após compressão (${formatBytes(sizeBytes)}).`,
+      { category, sizeBytes, maxBytes: preset.maxBytes }
+    );
+  }
+
+  return {
+    dataUrl,
+    widthPx: width,
+    heightPx: height,
+    sizeBytes,
+    originalSizeBytes,
+    mimeType: extractDataUrlMimeType(dataUrl)
+  };
 }
 
 export async function compressImageToWebP(
@@ -159,54 +235,62 @@ export async function compressImageToWebP(
   const createCanvas = deps.createCanvas || defaultCreateCanvas;
   const img = await loadImage(fileOrCompressed);
 
-  const srcWidth = img.naturalWidth || img.width;
-  const srcHeight = img.naturalHeight || img.height;
-  let currentMaxDim = preset.maxDimension;
-  let { width, height } = calculateProportionalDimensions(
-    srcWidth,
-    srcHeight,
-    currentMaxDim
+  return runAdaptiveWebPCompression(
+    img,
+    category,
+    preset,
+    fileOrCompressed.size || 0,
+    createCanvas
   );
+}
 
-  let quality = preset.initialQuality;
-  let dataUrl = renderToWebPDataUrl(img, width, height, quality, createCanvas);
-  let sizeBytes = measureDataUrlBytes(dataUrl);
-
-  // Loop adaptativo até atingir o limite ou esgotar as tentativas
-  let attempts = 0;
-  while (sizeBytes > preset.maxBytes && attempts < 6) {
-    attempts += 1;
-    if (quality > preset.minQuality) {
-      quality = Math.max(preset.minQuality, Number((quality - 0.08).toFixed(2)));
-    } else {
-      currentMaxDim = Math.max(1, Math.round(currentMaxDim * 0.85));
-      const nextDims = calculateProportionalDimensions(
-        srcWidth,
-        srcHeight,
-        currentMaxDim
-      );
-      width = nextDims.width;
-      height = nextDims.height;
-    }
-    dataUrl = renderToWebPDataUrl(img, width, height, quality, createCanvas);
-    sizeBytes = measureDataUrlBytes(dataUrl);
+export async function compressDataUrlToWebP(
+  dataUrl,
+  category = "avatar",
+  deps = {}
+) {
+  if (typeof dataUrl !== "string" || !dataUrl.trim().startsWith("data:")) {
+    throw new AppError(
+      ERROR_CODES.INVALID_TYPE,
+      "Imagem em data URL inválida."
+    );
   }
 
-  if (sizeBytes > preset.maxBytes) {
+  const preset = COMPRESSION_PRESETS[category] || COMPRESSION_PRESETS.avatar;
+  const originalSizeBytes = measureDataUrlBytes(dataUrl);
+  const sourceMimeType = extractDataUrlMimeType(dataUrl);
+  const hasCanvasSupport =
+    typeof deps.loadImage === "function" ||
+    (typeof Image !== "undefined" && typeof document !== "undefined");
+
+  if (hasCanvasSupport) {
+    const loadImage = deps.loadImage || defaultLoadImageFromDataUrl;
+    const createCanvas = deps.createCanvas || defaultCreateCanvas;
+    const img = await loadImage(dataUrl);
+    return runAdaptiveWebPCompression(
+      img,
+      category,
+      preset,
+      originalSizeBytes,
+      createCanvas
+    );
+  }
+
+  if (originalSizeBytes > preset.maxBytes || originalSizeBytes >= 800000) {
     throw new AppError(
       ERROR_CODES.OUT_OF_RANGE,
-      `Imagem excede o limite de ${formatBytes(preset.maxBytes)} após compressão (${formatBytes(sizeBytes)}).`,
-      { category, sizeBytes, maxBytes: preset.maxBytes }
+      `Imagem excede o limite de tamanho (${formatBytes(originalSizeBytes)} > ${formatBytes(preset.maxBytes)}).`,
+      { category, sizeBytes: originalSizeBytes, maxBytes: preset.maxBytes }
     );
   }
 
   return {
     dataUrl,
-    widthPx: width,
-    heightPx: height,
-    sizeBytes,
-    originalSizeBytes: fileOrCompressed.size || 0,
-    mimeType: extractDataUrlMimeType(dataUrl)
+    widthPx: Number(deps.fallbackWidthPx) > 0 ? Number(deps.fallbackWidthPx) : 256,
+    heightPx: Number(deps.fallbackHeightPx) > 0 ? Number(deps.fallbackHeightPx) : 256,
+    sizeBytes: originalSizeBytes,
+    originalSizeBytes,
+    mimeType: sourceMimeType
   };
 }
 

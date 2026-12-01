@@ -1,4 +1,5 @@
 import {
+  arrayUnion,
   doc,
   getDoc,
   setDoc,
@@ -7,28 +8,27 @@ import {
 } from "firebase/firestore";
 import { computeAudience } from "../domain/audience.js";
 import { ID_PREFIXES } from "../domain/constants.js";
-import {
-  expandMediaVisibleTo,
-  hasRequiredMediaAudience,
-  validateMediaAudienceExpansion
-} from "../domain/models/media.js";
 import { db, DEFAULT_CAMPAIGN_ID } from "../infra/firebase.js";
 import { mediaDocPath } from "../infra/firestorePaths.js";
 import { createId } from "../infra/ids.js";
 import {
+  compressDataUrlToWebP,
   compressImageToWebP,
   formatBytes,
   measureDataUrlBytes
 } from "../infra/imageCompression.js";
 import {
+  getCachedMediaMetadataSync as getCachedMetadataFromStore,
   getCachedMediaSync as getCachedFromStore,
   resolveWithCache,
-  setCachedMedia
+  setCachedMedia,
+  setCachedMediaMetadata as setCachedMetadataInStore
 } from "../infra/mediaCache.js";
 import { assertClientUpToDate } from "./runtimeConfigService.js";
 
 const mediaMetadataCache = new Map();
 const inFlightMetadata = new Map();
+const grantedAudienceCache = new Map();
 
 function resolveCampaignId(campaignId) {
   return campaignId === undefined || campaignId === null || campaignId === ""
@@ -62,15 +62,65 @@ export function clearMediaMetadataCache() {
   inFlightMetadata.clear();
 }
 
+export function clearMediaAudienceCache() {
+  grantedAudienceCache.clear();
+}
+
+function recordGrantedAudience(campaignId, mediaId, entries = []) {
+  if (!mediaId || !Array.isArray(entries) || entries.length === 0) return;
+  const cacheKey = `${resolveCampaignId(campaignId)}:${mediaId}`;
+  const cleanEntries = entries
+    .filter((entry) => typeof entry === "string")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  if (cleanEntries.length === 0) return;
+  if (cleanEntries.includes("ALL")) {
+    grantedAudienceCache.set(cacheKey, "ALL");
+    return;
+  }
+  const existing = grantedAudienceCache.get(cacheKey);
+  if (existing === "ALL") return;
+  const nextSet = existing instanceof Set ? existing : new Set();
+  for (const entry of cleanEntries) {
+    nextSet.add(entry);
+  }
+  grantedAudienceCache.set(cacheKey, nextSet);
+}
+
+function hasGrantedAudience(campaignId, mediaId, requested = []) {
+  const cacheKey = `${resolveCampaignId(campaignId)}:${mediaId}`;
+  const existing = grantedAudienceCache.get(cacheKey);
+  if (!existing) return false;
+  if (existing === "ALL") return true;
+  if (!(existing instanceof Set)) return false;
+  return requested.every((entry) => existing.has(entry));
+}
+
+function getCachedAudienceSnapshot(campaignId, mediaId) {
+  const cacheKey = `${resolveCampaignId(campaignId)}:${mediaId}`;
+  const existing = grantedAudienceCache.get(cacheKey);
+  if (existing === "ALL") return ["ALL"];
+  if (existing instanceof Set) return Array.from(existing);
+  return [];
+}
+
 export function getCachedMediaMetadataSync(mediaId, campaignId = DEFAULT_CAMPAIGN_ID) {
   if (!mediaId) return null;
-  return mediaMetadataCache.get(`${resolveCampaignId(campaignId)}:${mediaId}`) || null;
+  const targetCampaignId = resolveCampaignId(campaignId);
+  const cacheKey = `${targetCampaignId}:${mediaId}`;
+  const mem = mediaMetadataCache.get(cacheKey);
+  if (mem) return mem;
+  const storeMeta = getCachedMetadataFromStore?.(targetCampaignId, mediaId) || null;
+  if (storeMeta) {
+    mediaMetadataCache.set(cacheKey, storeMeta);
+  }
+  return storeMeta;
 }
 
 export { DEFAULT_CAMPAIGN_ID, formatBytes };
 
-export function getCachedMediaSync(mediaId, campaignId = DEFAULT_CAMPAIGN_ID) {
-  if (!mediaId) return null;
+export function getCachedMediaSync(campaignId, mediaId) {
+  if (!campaignId || !mediaId) return null;
   return getCachedFromStore(resolveCampaignId(campaignId), mediaId);
 }
 
@@ -110,13 +160,14 @@ export async function uploadCompressedMedia({
     createdAt: serverTimestamp()
   });
 
-  await setCachedMedia(targetCampaignId, mediaId, result.dataUrl);
-  storeCachedMetadata(targetCampaignId, mediaId, {
+  const metadata = storeCachedMetadata(targetCampaignId, mediaId, {
     byteLength,
     mimeType: result.mimeType,
     widthPx: result.widthPx,
     heightPx: result.heightPx
   });
+  await setCachedMedia(targetCampaignId, mediaId, result.dataUrl, metadata);
+  recordGrantedAudience(targetCampaignId, mediaId, audience.visibleTo);
 
   return {
     mediaId,
@@ -137,15 +188,22 @@ export async function uploadDataUrlMedia({
   uploadedBy = "system",
   widthPx = 256,
   heightPx = 256,
-  mimeType = "image/webp",
+  mimeType: _mimeType = "image/webp",
   visibleTo = null
 }) {
   assertClientUpToDate();
   if (!dataUrl || typeof dataUrl !== "string") return null;
 
   const targetCampaignId = resolveCampaignId(campaignId);
+  const compressed = await compressDataUrlToWebP(dataUrl, category, {
+    fallbackWidthPx: widthPx,
+    fallbackHeightPx: heightPx
+  });
   const mediaId = createId(ID_PREFIXES.MEDIA);
-  const byteLength = Math.max(1, Math.round(measureDataUrlBytes(dataUrl)));
+  const byteLength = Math.max(
+    1,
+    Math.round(compressed.sizeBytes ?? measureDataUrlBytes(compressed.dataUrl))
+  );
   const audience = computeAudience({
     uploadedBy,
     visibleTo
@@ -156,38 +214,39 @@ export async function uploadDataUrlMedia({
     id: mediaId,
     campaignId: targetCampaignId,
     category,
-    mimeType,
-    widthPx,
-    heightPx,
+    mimeType: compressed.mimeType,
+    widthPx: compressed.widthPx,
+    heightPx: compressed.heightPx,
     byteLength,
-    dataUrl,
+    dataUrl: compressed.dataUrl,
     uploadedBy,
     visibleTo: audience.visibleTo,
     createdAt: serverTimestamp()
   });
 
-  await setCachedMedia(targetCampaignId, mediaId, dataUrl);
-  storeCachedMetadata(targetCampaignId, mediaId, {
+  const metadata = storeCachedMetadata(targetCampaignId, mediaId, {
     byteLength,
-    mimeType,
-    widthPx,
-    heightPx
+    mimeType: compressed.mimeType,
+    widthPx: compressed.widthPx,
+    heightPx: compressed.heightPx
   });
+  await setCachedMedia(targetCampaignId, mediaId, compressed.dataUrl, metadata);
+  recordGrantedAudience(targetCampaignId, mediaId, audience.visibleTo);
 
   return {
     mediaId,
-    widthPx,
-    heightPx,
+    widthPx: compressed.widthPx,
+    heightPx: compressed.heightPx,
     byteLength,
-    dataUrl,
+    mimeType: compressed.mimeType,
+    dataUrl: compressed.dataUrl,
     visibleTo: audience.visibleTo
   };
 }
 
 /**
- * Expande de forma estritamente monotônica a audiência `visibleTo` de uma mídia existente.
- * Deve ser chamado ANTES de publicar/compartilhar qualquer documento ou token que passe a
- * expor o `mediaId` para novos destinatários.
+ * Expande de forma estritamente monotônica a audiência `visibleTo` de uma mídia existente
+ * via `arrayUnion` sem leitura prévia (CUS-1), evitando baixar `dataUrl` de até 800 KB.
  */
 export async function grantMediaAudience({
   campaignId = DEFAULT_CAMPAIGN_ID,
@@ -212,32 +271,42 @@ export async function grantMediaAudience({
   if (requested.length === 0) return null;
 
   const targetCampaignId = resolveCampaignId(campaignId);
-  const mediaRef = doc(firestoreDb, mediaDocPath(targetCampaignId, cleanId));
-  const snapshot = await getDoc(mediaRef);
-  if (!snapshot.exists()) {
-    return null;
-  }
-
-  const current = snapshot.data() || {};
-  if (hasRequiredMediaAudience(current, requested)) {
+  if (hasGrantedAudience(targetCampaignId, cleanId, requested)) {
     return {
       mediaId: cleanId,
-      visibleTo: current.visibleTo,
+      visibleTo: getCachedAudienceSnapshot(targetCampaignId, cleanId),
       updated: false
     };
   }
 
-  const previousVisibleTo = Array.isArray(current.visibleTo) ? current.visibleTo : [];
-  const nextVisibleTo = expandMediaVisibleTo(previousVisibleTo, requested);
-  const validation = validateMediaAudienceExpansion(previousVisibleTo, nextVisibleTo);
-  if (!validation.ok) {
-    throw validation.errors[0];
+  const cachedEntry = grantedAudienceCache.get(`${targetCampaignId}:${cleanId}`);
+  const toAdd =
+    cachedEntry instanceof Set && !requested.includes("ALL")
+      ? requested.filter((entry) => !cachedEntry.has(entry))
+      : requested;
+
+  if (toAdd.length === 0) {
+    return {
+      mediaId: cleanId,
+      visibleTo: getCachedAudienceSnapshot(targetCampaignId, cleanId),
+      updated: false
+    };
   }
 
-  await updateDoc(mediaRef, { visibleTo: nextVisibleTo });
+  const mediaRef = doc(firestoreDb, mediaDocPath(targetCampaignId, cleanId));
+  try {
+    await updateDoc(mediaRef, { visibleTo: arrayUnion(...toAdd) });
+  } catch (err) {
+    if (err?.code === "not-found" || err?.code === "firestore/not-found") {
+      return null;
+    }
+    throw err;
+  }
+
+  recordGrantedAudience(targetCampaignId, cleanId, toAdd);
   return {
     mediaId: cleanId,
-    visibleTo: nextVisibleTo,
+    visibleTo: getCachedAudienceSnapshot(targetCampaignId, cleanId),
     updated: true
   };
 }
@@ -252,7 +321,7 @@ export async function getMediaMetadata(
   if (!mediaId) return null;
   const targetCampaignId = resolveCampaignId(campaignId);
   const cacheKey = `${targetCampaignId}:${mediaId}`;
-  const cached = mediaMetadataCache.get(cacheKey);
+  const cached = getCachedMediaMetadataSync(mediaId, targetCampaignId);
   if (cached) {
     return cached;
   }
@@ -267,7 +336,12 @@ export async function getMediaMetadata(
       return null;
     }
     const data = snapshot.data() || {};
-    return storeCachedMetadata(targetCampaignId, mediaId, data);
+    recordGrantedAudience(targetCampaignId, mediaId, data.visibleTo);
+    const record = storeCachedMetadata(targetCampaignId, mediaId, data);
+    if (record && typeof setCachedMetadataInStore === "function") {
+      await setCachedMetadataInStore(targetCampaignId, mediaId, record);
+    }
+    return record;
   })().finally(() => {
     inFlightMetadata.delete(cacheKey);
   });
@@ -290,7 +364,14 @@ export async function getMediaDataUrl(
       return null;
     }
     const data = snapshot.data() || {};
-    storeCachedMetadata(targetCampaignId, mediaId, data);
-    return data.dataUrl || null;
+    recordGrantedAudience(targetCampaignId, mediaId, data.visibleTo);
+    const metadata = storeCachedMetadata(targetCampaignId, mediaId, data);
+    if (!data.dataUrl) {
+      return null;
+    }
+    return {
+      dataUrl: data.dataUrl,
+      metadata
+    };
   });
 }

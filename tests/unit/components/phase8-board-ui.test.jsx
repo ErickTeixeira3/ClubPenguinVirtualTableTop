@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BOARD_ZOOM_LIMITS, PING_LIFETIME_MS, SPEECH_BUBBLE_DISPLAY_MS, SPEECH_BUBBLE_FADE_MS } from "../../../src/domain/constants.js";
 import { useTargetSelection } from "../../../src/contexts/TargetSelectionContext.js";
 import TargetSelectionProvider from "../../../src/contexts/TargetSelectionProvider.jsx";
+import TurnPolicyProvider from "../../../src/contexts/TurnPolicyProvider.jsx";
 import BoardDrawingsLayer from "../../../src/components/canvas/BoardDrawingsLayer.jsx";
 import BoardLeftToolbar from "../../../src/components/canvas/BoardLeftToolbar.jsx";
 import BoardPingsLayer from "../../../src/components/canvas/BoardPingsLayer.jsx";
@@ -86,6 +87,17 @@ vi.mock("../../../src/hooks/useTokenImageCompression.js", () => ({
     compressFile: vi.fn(async () => null)
   })
 }));
+vi.mock("../../../src/hooks/usePings.js", () => ({
+  usePings: () => ({
+    pings: [],
+    snapshotReceivedAtMs: 0,
+    serverTimeOffsetMs: 0,
+    sendPing: vi.fn(async () => {}),
+    cleanupExpiredPings: vi.fn(async () => {})
+  })
+}));
+
+const BoardViewport = (await import("../../../src/components/canvas/BoardViewport.jsx")).default;
 
 afterEach(() => {
   cleanup();
@@ -897,5 +909,70 @@ describe("Fase 8 UI — TargetSelectionContext (INT-17), PERF-06, Toolbar & U6/U
 
     rerender({ ...baseProps, fogLoaded: true, fogSceneKey: "camp1:sc2" });
     expect(reconcileFogMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("CUS-3 e FUN-9: BoardViewport ignora clientToBoardCoords no mousemove ocioso e permite reduzir grid até 8px", () => {
+    mockAuthState = { user: { uid: "gm1", displayName: "GM" } };
+    mockCampaignState = {
+      campaignId: "camp1",
+      campaign: { id: "camp1", gmId: "gm1", activeSceneId: "sc1" },
+      isGM: true,
+      isRealGM: true
+    };
+    const onUpdateSceneGrid = vi.fn();
+    const scene = {
+      id: "sc1",
+      name: "Mapa Teste",
+      mapImage: { image: { mediaId: null, url: null }, widthPx: 1920, heightPx: 1080 },
+      grid: { enabled: true, snapToGrid: true, cellSizePx: 12 }
+    };
+
+    const { container, rerender } = render(
+      <TurnPolicyProvider isRealGM isGM turnState={{ active: false }}>
+        <TargetSelectionProvider sceneId="sc1" sceneTokens={[]} tokensLoaded>
+          <BoardViewport
+            activeScene={scene}
+            campaignId="camp1"
+            isGM
+            onUpdateSceneGrid={onUpdateSceneGrid}
+          />
+        </TargetSelectionProvider>
+      </TurnPolicyProvider>
+    );
+
+    const rectSpy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect");
+    rectSpy.mockClear();
+
+    const viewportEl = container.firstElementChild;
+    fireEvent.mouseMove(viewportEl, { clientX: 250, clientY: 180 });
+    expect(rectSpy).not.toHaveBeenCalled();
+    rectSpy.mockRestore();
+
+    // FUN-9: G- reduz de 12px até o piso MIN_GRID_CELL_SIZE_PX (8px)
+    fireEvent.click(screen.getByText("Névoa").closest("button"));
+    fireEvent.click(screen.getByRole("button", { name: "G-" }));
+    expect(onUpdateSceneGrid).toHaveBeenLastCalledWith("sc1", {
+      grid: expect.objectContaining({ cellSizePx: 8 })
+    });
+
+    rerender(
+      <TurnPolicyProvider isRealGM isGM turnState={{ active: false }}>
+        <TargetSelectionProvider sceneId="sc1" sceneTokens={[]} tokensLoaded>
+          <BoardViewport
+            activeScene={{
+              ...scene,
+              grid: { ...scene.grid, cellSizePx: 8 }
+            }}
+            campaignId="camp1"
+            isGM
+            onUpdateSceneGrid={onUpdateSceneGrid}
+          />
+        </TargetSelectionProvider>
+      </TurnPolicyProvider>
+    );
+    fireEvent.click(screen.getByRole("button", { name: "G-" }));
+    expect(onUpdateSceneGrid).toHaveBeenLastCalledWith("sc1", {
+      grid: expect.objectContaining({ cellSizePx: 8 })
+    });
   });
 });

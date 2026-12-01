@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useMemo, useRef } from "react";
 import { getOrderedFogAreas } from "../../domain/models/fog.js";
 import { BOARD_Z_LAYERS } from "./boardConstants.js";
 
-export default function FogOfWarCanvas({
+const FogOfWarCanvas = memo(function FogOfWarCanvas({
   widthPx,
   heightPx,
   fog = null,
@@ -76,4 +76,6 @@ export default function FogOfWarCanvas({
       )}
     </>
   );
-}
+});
+
+export default FogOfWarCanvas;

@@ -25,33 +25,39 @@ export default function NoteCloneSelect({
   const handleCloneAction = async (targetValue) => {
     if (!targetValue) return;
 
-    if (targetValue === "party") {
-      await onCloneToTarget(note, {
-        targetScope: "party",
-        targetOwnerId: currentUserId
-      });
-    } else if (targetValue === "gm") {
-      await onCloneToTarget(note, {
-        targetScope: "gm",
-        targetOwnerId: currentUserId
-      });
-    } else if (targetValue === "my_diary") {
-      await onCloneToTarget(note, {
-        targetScope: "player",
-        targetOwnerId: currentUserId
-      });
-    } else if (targetValue.startsWith("player:")) {
-      const targetUid = targetValue.replace("player:", "");
-      await onCloneToTarget(note, {
-        targetScope: "player",
-        targetOwnerId: targetUid
-      });
-    }
+    let result = null;
+    try {
+      if (targetValue === "party") {
+        result = await onCloneToTarget(note, {
+          targetScope: "party",
+          targetOwnerId: currentUserId
+        });
+      } else if (targetValue === "gm") {
+        result = await onCloneToTarget(note, {
+          targetScope: "gm",
+          targetOwnerId: currentUserId
+        });
+      } else if (targetValue === "my_diary") {
+        result = await onCloneToTarget(note, {
+          targetScope: "player",
+          targetOwnerId: currentUserId
+        });
+      } else if (targetValue.startsWith("player:")) {
+        const targetUid = targetValue.replace("player:", "");
+        result = await onCloneToTarget(note, {
+          targetScope: "player",
+          targetOwnerId: targetUid
+        });
+      }
 
-    setCloneTarget("");
-    setJustCloned(true);
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => setJustCloned(false), 1400);
+      if (result) {
+        setJustCloned(true);
+        if (timerRef.current) clearTimeout(timerRef.current);
+        timerRef.current = setTimeout(() => setJustCloned(false), 1400);
+      }
+    } finally {
+      setCloneTarget("");
+    }
   };
 
   return (

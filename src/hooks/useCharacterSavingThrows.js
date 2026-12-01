@@ -16,6 +16,8 @@ export function useCharacterSavingThrows(characterId) {
   });
   const [answeredSaveIds, setAnsweredSaveIds] = useState(() => new Set());
   const checkedSaveIdsRef = useRef(new Set());
+  const activeSessionKeyRef = useRef(null);
+  const answeredSaveIdsRef = useRef(answeredSaveIds);
 
   const uid = user?.uid || null;
   const campaignReady = Boolean(campaign);
@@ -25,7 +27,15 @@ export function useCharacterSavingThrows(characterId) {
       : null;
 
   useEffect(() => {
+    answeredSaveIdsRef.current = answeredSaveIds;
+  }, [answeredSaveIds]);
+
+  useEffect(() => {
     checkedSaveIdsRef.current.clear();
+    activeSessionKeyRef.current = sessionKey;
+    return () => {
+      activeSessionKeyRef.current = null;
+    };
   }, [sessionKey]);
 
   useEffect(() => {
@@ -55,12 +65,15 @@ export function useCharacterSavingThrows(characterId) {
   useEffect(() => {
     if (!sessionKey || !campaignId || !uid || requestMessages.length === 0) return;
 
-    let cancelled = false;
+    const reqSessionKey = sessionKey;
     const pendingToCheck = [];
     for (const msg of requestMessages) {
       const saveId = msg?.roll?.savingThrowRequest?.id;
       if (!saveId) continue;
-      if (answeredSaveIds.has(saveId) || checkedSaveIdsRef.current.has(saveId)) {
+      if (
+        answeredSaveIdsRef.current.has(saveId) ||
+        checkedSaveIdsRef.current.has(saveId)
+      ) {
         continue;
       }
       checkedSaveIdsRef.current.add(saveId);
@@ -69,7 +82,7 @@ export function useCharacterSavingThrows(characterId) {
 
     if (pendingToCheck.length === 0) return;
 
-    Promise.all(
+    Promise.allSettled(
       pendingToCheck.map(async (saveId) => {
         const exists = await savingThrowResponseExists({
           campaignId,
@@ -77,13 +90,25 @@ export function useCharacterSavingThrows(characterId) {
           uid,
           isGM: isRealGM
         });
-        return exists ? saveId : null;
+        return { saveId, exists };
       })
-    )
-      .then((foundIds) => {
-        if (cancelled) return;
-        const resolved = foundIds.filter(Boolean);
-        if (resolved.length === 0) return;
+    ).then((results) => {
+      if (activeSessionKeyRef.current !== reqSessionKey) return;
+      const resolved = [];
+      let firstError = null;
+      for (let idx = 0; idx < results.length; idx += 1) {
+        const res = results[idx];
+        const saveId = pendingToCheck[idx];
+        if (res.status === "fulfilled") {
+          if (res.value.exists) {
+            resolved.push(res.value.saveId);
+          }
+        } else {
+          checkedSaveIdsRef.current.delete(saveId);
+          if (!firstError) firstError = res.reason;
+        }
+      }
+      if (resolved.length > 0) {
         setAnsweredSaveIds((prev) => {
           const next = new Set(prev);
           let changed = false;
@@ -95,19 +120,12 @@ export function useCharacterSavingThrows(characterId) {
           }
           return changed ? next : prev;
         });
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        for (const saveId of pendingToCheck) {
-          checkedSaveIdsRef.current.delete(saveId);
-        }
-        notifyError(err, "Erro ao verificar resposta de resistência.");
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [sessionKey, campaignId, uid, isRealGM, requestMessages, answeredSaveIds]);
+      }
+      if (firstError) {
+        notifyError(firstError, "Erro ao verificar resposta de resistência.");
+      }
+    });
+  }, [sessionKey, campaignId, uid, isRealGM, requestMessages]);
 
   const markSaveAnswered = useCallback((saveId) => {
     if (!saveId) return;

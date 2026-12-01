@@ -27,6 +27,9 @@ const NoteEditorModal = (
 const JournalGraphWebView = (
   await import("../../../src/components/journal/JournalGraphWebView.jsx")
 ).default;
+const NoteCloneSelect = (
+  await import("../../../src/components/journal/NoteCloneSelect.jsx")
+).default;
 
 beforeEach(() => {
   resetFakeDb();
@@ -435,5 +438,36 @@ describe("Fase 7 UI — JournalGraphWebView (zoom wheel não-passivo, permissão
     });
     expect(onUpdateNodePosition).toHaveBeenCalledTimes(1);
     expect(onUpdateNodePosition.mock.calls[0][0]).toBe("n_gm_ro");
+  });
+
+  it("FUN-9: NoteCloneSelect só exibe '✓ Clonado!' quando onCloneToTarget retorna resultado truthy", async () => {
+    const onCloneToTarget = vi
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce("note_cloned_1");
+
+    render(
+      <NoteCloneSelect
+        note={partyOwnerNote}
+        isGM={false}
+        currentUserId="p1"
+        playersList={[]}
+        onCloneToTarget={onCloneToTarget}
+      />
+    );
+
+    const select = screen.getByRole("combobox");
+    await act(async () => {
+      fireEvent.change(select, { target: { value: "my_diary" } });
+    });
+    expect(onCloneToTarget).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("✓ Clonado!")).toBeNull();
+    expect(screen.getByText("📑 Clonar Card...")).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.change(select, { target: { value: "my_diary" } });
+    });
+    expect(onCloneToTarget).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("✓ Clonado!")).toBeTruthy();
   });
 });

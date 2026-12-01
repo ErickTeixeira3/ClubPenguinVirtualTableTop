@@ -11,6 +11,16 @@ import {
   subscribeNotifications
 } from "../services/notificationService.js";
 
+export {
+  clearNotifications,
+  dismissNotification,
+  notify,
+  notifyError,
+  notifyInfo,
+  notifySuccess,
+  notifyWarning
+};
+
 export function useNotifications() {
   const notifications = useSyncExternalStore(
     subscribeNotifications,

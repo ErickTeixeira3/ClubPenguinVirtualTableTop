@@ -51,6 +51,7 @@ export const firestoreModule = {
   query: (colRef, ...constraints) => attachConverter({ kind: "query", colRef, constraints }, colRef?.converter || null),
   serverTimestamp: () => "__SERVER_TIMESTAMP__",
   increment: (n) => ({ __op: "increment", value: n }),
+  arrayUnion: (...items) => ({ __op: "arrayUnion", items }),
   deleteField: () => ({ __op: "deleteField" }),
   setDoc: async (ref, payload, options) => {
     const serialized = ref?.converter?.toFirestore ? ref.converter.toFirestore(payload) : payload;

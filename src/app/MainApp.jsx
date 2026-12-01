@@ -45,17 +45,18 @@ import { useCompendium } from "../hooks/useCompendium";
 import { useCrossWindowSync } from "../hooks/useCrossWindowSync";
 import { useFog } from "../hooks/useFog.js";
 import { useJournalNotes } from "../hooks/useJournalNotes";
-import { useNotifications } from "../hooks/useNotifications.js";
 import { usePendingSagaRecovery } from "../hooks/usePendingSagaRecovery.js";
 import { useRefereeLoop } from "../hooks/useRefereeLoop.js";
 import { useScenes } from "../hooks/useScenes";
 import { useSceneTokens } from "../hooks/useSceneTokens.js";
 import { useTokenSecrets } from "../hooks/useTokenSecrets.js";
 import { useTurnState } from "../hooks/useTurnState.js";
+import { notifyError } from "../services/notificationService.js";
 
 export default function MainApp() {
   const { campaignId, isRealGM, isGM, viewAsPlayer } = useCampaign();
-  const charactersApi = useCharacters();
+  const boardTokensRef = useRef(null);
+  const charactersApi = useCharacters({ boardTokensRef });
   const scenesApi = useScenes({ characters: charactersApi.allCharacters });
   const turnApi = useTurnState();
 
@@ -70,6 +71,13 @@ export default function MainApp() {
     fog: fogApi.fog,
     cellSizePx
   });
+
+  useEffect(() => {
+    boardTokensRef.current = tokensApi.loaded
+      ? { publicTokens: tokensApi.publicTokens, hiddenTokens: tokensApi.hiddenTokens }
+      : null;
+  }, [tokensApi.loaded, tokensApi.publicTokens, tokensApi.hiddenTokens]);
+
   const secretsByTokenId = useTokenSecrets(
     activeSceneId,
     tokensApi.publicTokens
@@ -87,15 +95,16 @@ export default function MainApp() {
     cellSizePx
   });
 
+  const { tokens: sceneTokens, isTokenInHiddenBucket } = tokensApi;
   const liveTokensWithSecrets = useMemo(
     () =>
-      (tokensApi.tokens || []).map((tok) => ({
+      (sceneTokens || []).map((tok) => ({
         ...tok,
         secrets: secretsByTokenId[tok.id] || null,
-        inHiddenBucket: tokensApi.isTokenInHiddenBucket(tok.id),
+        inHiddenBucket: isTokenInHiddenBucket(tok.id),
         sceneId: activeSceneId
       })),
-    [tokensApi, secretsByTokenId, activeSceneId]
+    [sceneTokens, isTokenInHiddenBucket, secretsByTokenId, activeSceneId]
   );
 
   const externalTargetReceiverRef = useRef(null);
@@ -252,7 +261,6 @@ function MainAppInner({
     useMembers();
   const { isUserOnline, onlineByUid } = usePresence();
   const { targetedTokens, primaryTarget: targetedToken } = useTargetSelection();
-  const { notifyError } = useNotifications();
   const {
     activeCharacter,
     setDamageModalMsg,
@@ -403,8 +411,7 @@ function MainAppInner({
       chatApi,
       rollVisibility,
       setSidebarOpen,
-      setActiveSidebarTab,
-      notifyError
+      setActiveSidebarTab
     ]
   );
 
@@ -436,8 +443,7 @@ function MainAppInner({
     charactersApi,
     setOpenCharacterId,
     setSidebarOpen,
-    setActiveSidebarTab,
-    notifyError
+    setActiveSidebarTab
   ]);
 
   const combinedError = firestoreError || scenesApi.scenesError;

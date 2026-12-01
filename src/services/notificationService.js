@@ -20,6 +20,7 @@ export function createNotificationStore({
   let items = [];
   const listeners = new Set();
   const timers = new Map();
+  const notifiedErrors = new WeakSet();
 
   const emit = () => {
     const snapshot = items;
@@ -118,10 +119,16 @@ export function createNotificationStore({
       options && typeof options === "object" && !Array.isArray(options)
         ? { ...options }
         : {};
+    const force = Boolean(normalizedOptions.force);
     delete normalizedOptions.fallbackMessage;
+    delete normalizedOptions.force;
 
     const isErrorObj =
       errorOrMessage !== null && typeof errorOrMessage === "object";
+    if (isErrorObj && !force && notifiedErrors.has(errorOrMessage)) {
+      return null;
+    }
+
     const isAppError =
       isErrorObj &&
       (errorOrMessage instanceof AppError ||
@@ -140,12 +147,16 @@ export function createNotificationStore({
     const code = isErrorObj
       ? normalizedOptions.code ?? errorOrMessage.code ?? null
       : normalizedOptions.code ?? null;
-    return notify({
+    const id = notify({
       ...normalizedOptions,
       type: NOTIFICATION_TYPES.ERROR,
       message,
       code
     });
+    if (id && isErrorObj) {
+      notifiedErrors.add(errorOrMessage);
+    }
+    return id;
   };
 
   const notifySuccess = (message, options = {}) =>
