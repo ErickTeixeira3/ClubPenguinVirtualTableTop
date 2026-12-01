@@ -598,14 +598,20 @@ export async function createCharacter({
 
   const resolvedOwnerId = isGM && trimString(ownerId) ? trimString(ownerId) : user.uid;
   const resolvedGmId = trimString(gmId) || (isGM ? user.uid : "");
-  const initialVisible = visibleToAll
-    ? ["ALL"]
-    : [resolvedOwnerId, resolvedGmId].filter(Boolean);
-  const initialEditable = [resolvedOwnerId, resolvedGmId].filter(Boolean);
+  const initialVisible =
+    resolvedType === CHARACTER_TYPES.NPC
+      ? visibleToAll
+        ? ["ALL"]
+        : []
+      : visibleToAll
+        ? ["ALL"]
+        : [resolvedOwnerId];
+  const initialEditable =
+    resolvedType === CHARACTER_TYPES.NPC ? [] : [resolvedOwnerId];
 
   const { visibleTo, editableBy } = computeAudience({
     ownerId: resolvedOwnerId,
-    gmId: resolvedGmId || undefined,
+    type: resolvedType,
     visibleTo: initialVisible,
     editableBy: initialEditable
   });
@@ -1173,7 +1179,43 @@ export async function removeEntry({
     return;
   }
 
-  const allowedCollections = new Set(["attributes", "skills", "abilities", "inventory"]);
+  if (collectionName === "attributes") {
+    await runTransaction(firestoreDb, async (tx) => {
+      const snap = await tx.get(charRef);
+      if (!snap.exists()) {
+        throw new AppError(ERROR_CODES.INVALID_REFERENCE, "Ficha não encontrada.");
+      }
+      const data = snap.data() || {};
+      const currentRev = Number.isInteger(data.rev) ? data.rev : Number(data.rev) || 0;
+      const skillsList = Array.isArray(data.skills)
+        ? data.skills
+        : data.skills && typeof data.skills === "object"
+          ? Object.values(data.skills)
+          : [];
+      const dependents = skillsList.filter(
+        (skill) => skill && skill.attributeKey === cleanKey
+      );
+      if (dependents.length > 0) {
+        const dependentNames = dependents.map((s) => s.name || s.key).filter(Boolean);
+        throw new AppError(
+          ERROR_CODES.VALIDATION_FAILED,
+          `Não é possível excluir este atributo porque ele é usado pela(s) perícia(s): ${dependentNames.join(", ")}.`,
+          {
+            attributeKey: cleanKey,
+            dependentSkills: dependents.map((s) => s.key || s.name).filter(Boolean)
+          }
+        );
+      }
+      tx.update(charRef, {
+        [`attributes.${cleanKey}`]: deleteField(),
+        rev: currentRev + 1,
+        updatedAt: serverTimestamp()
+      });
+    });
+    return;
+  }
+
+  const allowedCollections = new Set(["skills", "abilities", "inventory"]);
   if (!allowedCollections.has(collectionName)) {
     throw new AppError(
       ERROR_CODES.VALIDATION_FAILED,
@@ -1281,7 +1323,7 @@ export async function shareCharacter({
   charId,
   visibleTo,
   editableBy,
-  gmId,
+  gmId: _gmId,
   isGM = false,
   currentChar
 }) {
@@ -1302,7 +1344,7 @@ export async function shareCharacter({
 
   const audience = computeAudience({
     ownerId: currentChar.ownerId,
-    gmId: trimString(gmId) || undefined,
+    type: currentChar.type,
     visibleTo: visibleTo !== undefined ? visibleTo : currentChar.visibleTo,
     editableBy: editableBy !== undefined ? editableBy : currentChar.editableBy
   });
@@ -1324,12 +1366,114 @@ export async function shareCharacter({
   return audience;
 }
 
+export function buildCharacterOwnershipTransferData({
+  currentChar,
+  newOwnerId
+}) {
+  const cleanOwner = trimString(newOwnerId);
+  const previousOwnerId = trimString(currentChar?.ownerId) || null;
+  const rawVisible = Array.isArray(currentChar?.visibleTo)
+    ? currentChar.visibleTo
+    : [];
+  const rawEditable = Array.isArray(currentChar?.editableBy)
+    ? currentChar.editableBy
+    : [];
+
+  const visibleInput = previousOwnerId
+    ? [...rawVisible, previousOwnerId]
+    : rawVisible;
+  const editableInput =
+    previousOwnerId && previousOwnerId !== cleanOwner
+      ? rawEditable.filter((id) => id !== previousOwnerId)
+      : rawEditable;
+
+  const audience = computeAudience({
+    ownerId: cleanOwner,
+    type: currentChar?.type,
+    visibleTo: visibleInput,
+    editableBy: editableInput
+  });
+
+  return {
+    ownerId: cleanOwner,
+    previousOwnerId,
+    visibleTo: audience.visibleTo,
+    editableBy: audience.editableBy
+  };
+}
+
+export function buildCharacterFolderPlacementPatch(folderId = null) {
+  return {
+    folderId: trimString(folderId) || null,
+    rev: increment(1),
+    updatedAt: serverTimestamp()
+  };
+}
+
+export function buildCharacterSoftDeletePatch({ campaignId, uid }) {
+  return {
+    campaignId,
+    isDeleted: true,
+    deletedAt: serverTimestamp(),
+    deletedBy: uid,
+    rev: increment(1),
+    updatedAt: serverTimestamp()
+  };
+}
+
+export async function moveCharacterToFolderAndOwner({
+  firestoreDb = db,
+  campaignId,
+  charId,
+  folderId = null,
+  newOwnerId = null,
+  currentChar
+}) {
+  assertClientUpToDate();
+  requireCampaignAndChar(campaignId, charId);
+  if (!currentChar) {
+    throw new AppError(
+      ERROR_CODES.MISSING_REQUIRED_FIELD,
+      "Dados atuais da ficha são obrigatórios."
+    );
+  }
+  const cleanFolderId = trimString(folderId) || null;
+  const updatePayload = buildCharacterFolderPlacementPatch(cleanFolderId);
+  const cleanOwner = trimString(newOwnerId) || currentChar.ownerId;
+  let previousOwnerId = null;
+
+  if (cleanOwner && cleanOwner !== currentChar.ownerId) {
+    const transferData = buildCharacterOwnershipTransferData({
+      currentChar,
+      newOwnerId: cleanOwner
+    });
+    await grantCharacterMediaAudienceIfNeeded({
+      campaignId,
+      targetChar: currentChar,
+      visibleTo: transferData.visibleTo,
+      firestoreDb
+    });
+    updatePayload.ownerId = transferData.ownerId;
+    updatePayload.visibleTo = transferData.visibleTo;
+    updatePayload.editableBy = transferData.editableBy;
+    previousOwnerId = transferData.previousOwnerId;
+  }
+
+  await updateDoc(doc(firestoreDb, characterDocPath(campaignId, charId)), updatePayload);
+  return {
+    itemId: charId,
+    folderId: cleanFolderId,
+    ownerId: cleanOwner,
+    previousOwnerId
+  };
+}
+
 export async function transferCharacter({
   firestoreDb = db,
   campaignId,
   charId,
   newOwnerId,
-  gmId,
+  gmId: _gmId,
   isGM = false,
   currentChar,
   currentFolder = null
@@ -1356,31 +1500,25 @@ export async function transferCharacter({
     );
   }
 
-  const audience = computeAudience({
-    ownerId: cleanOwner,
-    gmId: trimString(gmId) || undefined,
-    visibleTo: currentChar.visibleTo,
-    editableBy: currentChar.editableBy
+  const transferData = buildCharacterOwnershipTransferData({
+    currentChar,
+    newOwnerId: cleanOwner
   });
 
   await grantCharacterMediaAudienceIfNeeded({
     campaignId,
     targetChar: currentChar,
-    visibleTo: audience.visibleTo,
+    visibleTo: transferData.visibleTo,
     firestoreDb
   });
 
   let nextFolderId = currentChar.folderId ?? null;
   if (nextFolderId) {
-    const folderVisible = Array.isArray(currentFolder?.visibleTo)
-      ? currentFolder.visibleTo
-      : [];
-    const ownerCanSeeFolder =
+    const folderBelongsToNewOwner =
       currentFolder &&
-      (currentFolder.ownerId === cleanOwner ||
-        folderVisible.includes("ALL") ||
-        folderVisible.includes(cleanOwner));
-    if (!ownerCanSeeFolder) {
+      !currentFolder.isDeleted &&
+      currentFolder.ownerId === cleanOwner;
+    if (!folderBelongsToNewOwner) {
       nextFolderId = null;
     }
   }
@@ -1388,16 +1526,17 @@ export async function transferCharacter({
   const charRef = doc(firestoreDb, characterDocPath(campaignId, charId));
   await updateDoc(charRef, {
     ownerId: cleanOwner,
-    visibleTo: audience.visibleTo,
-    editableBy: audience.editableBy,
+    visibleTo: transferData.visibleTo,
+    editableBy: transferData.editableBy,
     folderId: nextFolderId,
     rev: increment(1),
     updatedAt: serverTimestamp()
   });
   return {
     ownerId: cleanOwner,
-    visibleTo: audience.visibleTo,
-    editableBy: audience.editableBy,
+    previousOwnerId: transferData.previousOwnerId,
+    visibleTo: transferData.visibleTo,
+    editableBy: transferData.editableBy,
     folderId: nextFolderId
   };
 }

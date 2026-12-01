@@ -155,9 +155,32 @@ export async function joinWithInvite({
       if (!isPermissionDeniedError(err)) {
         throw err;
       }
-      // Se ainda não tiver leitura no espelho RTDB, tenta gravar o espelho abaixo.
+      // Se ainda não tiver leitura no espelho RTDB, tenta gravar/recuperar o espelho abaixo.
     }
-    await rtdbSet(memberMirrorRef, true);
+    try {
+      await rtdbSet(memberMirrorRef, true);
+    } catch (err) {
+      if (!isPermissionDeniedError(err)) {
+        throw err;
+      }
+      const [campSnap, admin] = await Promise.all([
+        getDoc(doc(firestoreDb, campaignDocPath(campaignId))),
+        isPlatformAdmin(user.uid, { firestoreDb })
+      ]);
+      const isCampaignGm = campSnap.exists() && campSnap.data()?.gmId === user.uid;
+      if (!isCampaignGm || !admin) {
+        throw new AppError(
+          ERROR_CODES.PERMISSION_DENIED,
+          "Não foi possível sincronizar seu acesso no Realtime Database.",
+          { campaignId, uid: user.uid },
+          { cause: err }
+        );
+      }
+      await rtdbUpdate(rtdbRef(realtimeDb, metaRootPath(campaignId)), {
+        gmId: user.uid,
+        [`members/${user.uid}`]: true
+      });
+    }
     return { status: "already_member", member: membership.member };
   }
 
@@ -454,6 +477,7 @@ export async function revokeMember({
   campaignId,
   targetUid,
   currentGmId = null,
+  email = null,
   firestoreDb = db,
   realtimeDb = rtdb
 }) {
@@ -478,15 +502,15 @@ export async function revokeMember({
     )
   );
 
-  const batch = writeBatch(firestoreDb);
-  batch.delete(doc(firestoreDb, memberDocPath(campaignId, targetUid)));
-
-  const emailKeys = [];
+  const emailKeySet = new Set();
   for (const invDoc of invitesSnap.docs) {
-    batch.delete(invDoc.ref);
-    emailKeys.push(toInviteEmailKey(invDoc.id));
+    emailKeySet.add(toInviteEmailKey(invDoc.id));
   }
-  await batch.commit();
+  const normalizedEmail = normalizeInviteEmail(email);
+  if (normalizedEmail) {
+    emailKeySet.add(toInviteEmailKey(normalizedEmail));
+  }
+  const emailKeys = Array.from(emailKeySet);
 
   const rtdbUpdates = {
     [`meta/members/${targetUid}`]: null,
@@ -500,7 +524,14 @@ export async function revokeMember({
     rtdbUpdates
   );
 
-  return { uid: targetUid, removedInvites: emailKeys.length };
+  const batch = writeBatch(firestoreDb);
+  batch.delete(doc(firestoreDb, memberDocPath(campaignId, targetUid)));
+  for (const invDoc of invitesSnap.docs) {
+    batch.delete(invDoc.ref);
+  }
+  await batch.commit();
+
+  return { uid: targetUid, removedInvites: invitesSnap.docs.length };
 }
 
 export async function revokeInvite({
@@ -521,13 +552,14 @@ export async function revokeInvite({
       campaignId,
       targetUid: inviteSnap.data().acceptedBy,
       currentGmId,
+      email: emailLower,
       firestoreDb,
       realtimeDb
     });
   }
 
-  await deleteDoc(inviteRef);
   await rtdbRemove(rtdbRef(realtimeDb, inviteMetaPath(campaignId, emailKey)));
+  await deleteDoc(inviteRef);
   return { email: emailLower, emailKey, revokedMember: false };
 }
 

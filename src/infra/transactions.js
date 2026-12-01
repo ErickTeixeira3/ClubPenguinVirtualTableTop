@@ -124,6 +124,45 @@ export function pruneRecentOps(
   };
 }
 
+function applyDotPathPatch(source, patch) {
+  const root =
+    source && typeof source === "object" && !Array.isArray(source)
+      ? { ...source }
+      : {};
+  if (!patch || typeof patch !== "object") {
+    return root;
+  }
+  for (const [key, val] of Object.entries(patch)) {
+    if (!key) continue;
+    if (!key.includes(".")) {
+      root[key] = val;
+      continue;
+    }
+    const parts = key.split(".").filter(Boolean);
+    if (parts.length === 0) continue;
+    let cursor = root;
+    let safe = true;
+    for (let i = 0; i < parts.length - 1; i += 1) {
+      const part = parts[i];
+      if (UNSAFE_KEYS.has(part)) {
+        safe = false;
+        break;
+      }
+      const existing = cursor[part];
+      cursor[part] =
+        existing && typeof existing === "object" && !Array.isArray(existing)
+          ? { ...existing }
+          : {};
+      cursor = cursor[part];
+    }
+    const leaf = parts[parts.length - 1];
+    if (safe && leaf && !UNSAFE_KEYS.has(leaf)) {
+      cursor[leaf] = val;
+    }
+  }
+  return root;
+}
+
 export async function runFirestoreIdempotentTransaction(
   firestoreDb,
   docRef,
@@ -152,7 +191,8 @@ export async function runFirestoreIdempotentTransaction(
         applied: false,
         duplicate: true,
         rev: Number.isInteger(current.rev) ? current.rev : Number(current.rev) || 0,
-        data: current
+        data: current,
+        afterData: current
       };
     }
 
@@ -174,12 +214,19 @@ export async function runFirestoreIdempotentTransaction(
 
     tx.update(docRef, updatePayload);
 
+    const afterData = applyDotPathPatch(current, {
+      ...patch,
+      recentOps: pruned.recentOps,
+      ...(incrementRev ? { rev: nextRev } : {})
+    });
+
     return {
       applied: true,
       duplicate: false,
       rev: incrementRev ? nextRev : current.rev ?? 0,
       patch,
-      recentOps: pruned.recentOps
+      recentOps: pruned.recentOps,
+      afterData
     };
   });
 }
@@ -224,6 +271,9 @@ export async function applyFirestoreResourceDelta(
 
   return {
     ...result,
+    afterData: result.afterData
+      ? { ...result.afterData, id: result.afterData.id || docRef.id }
+      : null,
     resourceKey,
     previousValue: computedPrev,
     value: computedNext

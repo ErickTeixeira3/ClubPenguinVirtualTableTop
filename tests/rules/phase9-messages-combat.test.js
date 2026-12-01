@@ -1466,4 +1466,97 @@ describe("B7 & D-DER-3 — contenção, sagas e avaliação híbrida", () => {
     ).data();
     expect(closedMsg.roll.hitEvaluation).toEqual({ status: "done", results: [] });
   });
+
+  it("SEG-3: pendingCosts exige mensagem fonte atômica com sender.uid == auth.uid e opId em roll.allyCostOps", async () => {
+    const p1Fs = fsAs("p1");
+    const p2Fs = fsAs("p2");
+
+    const buildCostDoc = (opId, overrides = {}) => ({
+      opId,
+      campaignId: CAMPAIGN,
+      characterId: "char_p2",
+      sourceMessageId: "msg_missing",
+      costs: { mp: 2 },
+      itemId: null,
+      createdBy: "p1",
+      status: "pending",
+      appliedBy: null,
+      appliedAt: null,
+      createdAt: serverTimestamp(),
+      ...overrides
+    });
+
+    // 1. Criação órfã sem mensagem fonte no mesmo lote falha
+    await assertFails(
+      setDoc(doc(p1Fs, `campaigns/${CAMPAIGN}/pendingCosts/op_orphan`), buildCostDoc("op_orphan"))
+    );
+
+    // 2. Mensagem existente de p1, mas sem opId listado em allyCostOps -> falha
+    await assertSucceeds(
+      createAtomic(
+        p1Fs,
+        "msg_no_op",
+        1,
+        message("p1", 1, {
+          roll: roll({ allyCostOps: [] })
+        })
+      )
+    );
+    await assertFails(
+      setDoc(
+        doc(p1Fs, `campaigns/${CAMPAIGN}/pendingCosts/op_not_listed`),
+        buildCostDoc("op_not_listed", { sourceMessageId: "msg_no_op" })
+      )
+    );
+
+    // 3. p2 tentando forjar pendingCost apontando para mensagem de p1 -> falha
+    await assertSucceeds(
+      createAtomic(
+        p1Fs,
+        "msg_p1_ally",
+        2,
+        message("p1", 2, {
+          roll: roll({ allyCostOps: ["op_hijack", "op_zero", "op_huge"] })
+        })
+      )
+    );
+    await assertFails(
+      setDoc(
+        doc(p2Fs, `campaigns/${CAMPAIGN}/pendingCosts/op_hijack`),
+        buildCostDoc("op_hijack", { sourceMessageId: "msg_p1_ally", createdBy: "p2" })
+      )
+    );
+
+    // 4. Sem custo positivo e acima do teto (> 10000) falham
+    await assertFails(
+      setDoc(
+        doc(p1Fs, `campaigns/${CAMPAIGN}/pendingCosts/op_zero`),
+        buildCostDoc("op_zero", { sourceMessageId: "msg_p1_ally", costs: { mp: 0 }, itemId: null })
+      )
+    );
+    await assertFails(
+      setDoc(
+        doc(p1Fs, `campaigns/${CAMPAIGN}/pendingCosts/op_huge`),
+        buildCostDoc("op_huge", { sourceMessageId: "msg_p1_ally", costs: { mp: 10001 } })
+      )
+    );
+
+    // 5. Criação atômica legítima em lote com mensagem e state/chat é aceita
+    const validBatch = writeBatch(p1Fs);
+    validBatch.set(
+      doc(p1Fs, `campaigns/${CAMPAIGN}/messages/msg_valid_ally`),
+      message("p1", 3, {
+        roll: roll({ allyCostOps: ["op_valid_ally"] })
+      })
+    );
+    validBatch.update(doc(p1Fs, `campaigns/${CAMPAIGN}/state/chat`), {
+      lastSeq: 3,
+      lastMessageId: "msg_valid_ally"
+    });
+    validBatch.set(
+      doc(p1Fs, `campaigns/${CAMPAIGN}/pendingCosts/op_valid_ally`),
+      buildCostDoc("op_valid_ally", { sourceMessageId: "msg_valid_ally", costs: { mp: 3 } })
+    );
+    await assertSucceeds(validBatch.commit());
+  });
 });

@@ -15,6 +15,7 @@ const { default: SheetInventoryTab } = await import("../../../src/components/she
 const { default: SheetRollsTab } = await import("../../../src/components/sheets/tabs/SheetRollsTab.jsx");
 const { default: SheetSkillsTab } = await import("../../../src/components/sheets/tabs/SheetSkillsTab.jsx");
 const { default: SheetSkillsToolbar } = await import("../../../src/components/sheets/tabs/SheetSkillsToolbar.jsx");
+const { default: SheetAttributesTab } = await import("../../../src/components/sheets/tabs/SheetAttributesTab.jsx");
 const {
   createInitialRollsFormState,
   createInitialSkillsFormState,
@@ -566,5 +567,43 @@ describe("Fase 5 UI — Ficha de Personagem e Compêndio", () => {
       fireEvent.click(screen.getByText("Excluir"));
     });
     expect(onDeleteChar).toHaveBeenCalledWith("c1");
+  });
+
+  it("INT-9: SheetAttributesTab bloqueia exclusão de atributo usado por perícia e exibe erro", async () => {
+    const onRemoveCharacterEntry = vi.fn(async () => {});
+    const onUpdateCharacter = vi.fn(async () => {});
+    render(
+      <SheetAttributesTab
+        canEdit
+        hp={{ current: 10, max: 10 }}
+        mp={{ current: 5, max: 5 }}
+        character={baseChar}
+        onUpdateCharacter={onUpdateCharacter}
+        onUpdateCharacterResource={vi.fn()}
+        onAddCharacterEntry={vi.fn()}
+        onUpdateCharacterEntry={vi.fn()}
+        onRemoveCharacterEntry={onRemoveCharacterEntry}
+        cardBgColor="#ffffff"
+        tokenUrl={null}
+        onUploadCharacterImage={vi.fn()}
+        onSpawnTokenOnMap={vi.fn()}
+        attributes={Object.values(baseChar.attributes)}
+        triggerRoll={vi.fn()}
+        pinToRollGroup={vi.fn()}
+        newAttrLabel=""
+        setNewAttrLabel={vi.fn()}
+      />
+    );
+
+    // O botão "×" do card Força abre o ConfirmDialog
+    const forcaHeading = screen.getByText("Força").closest("div");
+    const deleteAttrBtn = forcaHeading.querySelector("button");
+    fireEvent.click(deleteAttrBtn);
+    await act(async () => {
+      fireEvent.click(screen.getByText("Excluir"));
+    });
+
+    expect(onRemoveCharacterEntry).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toContain("Luta");
   });
 });

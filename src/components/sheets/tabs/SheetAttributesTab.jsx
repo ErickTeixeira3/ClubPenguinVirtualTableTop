@@ -138,6 +138,22 @@ export default function SheetAttributesTab({
     if (!canEdit || !confirmDeleteAttr) return;
     const key = confirmDeleteAttr.key;
     setConfirmDeleteAttr(null);
+    setAttrError(null);
+    const skillsList = Array.isArray(character?.skills)
+      ? character.skills
+      : character?.skills && typeof character.skills === "object"
+        ? Object.values(character.skills)
+        : [];
+    const dependents = skillsList.filter(
+      (skill) => skill && skill.attributeKey === key
+    );
+    if (dependents.length > 0) {
+      const dependentNames = dependents.map((s) => s.name || s.key).filter(Boolean);
+      setAttrError(
+        `Não é possível excluir este atributo porque ele é usado pela(s) perícia(s): ${dependentNames.join(", ")}.`
+      );
+      return;
+    }
     try {
       if (onRemoveCharacterEntry) {
         await onRemoveCharacterEntry(character.id, "attributes", key);
@@ -148,8 +164,8 @@ export default function SheetAttributesTab({
           attributes: attrList.filter((a) => a.key !== key)
         });
       }
-    } catch {
-      // Erro já notificado pelo hook
+    } catch (err) {
+      setAttrError(err?.message || "Erro ao remover atributo.");
     }
   };
 

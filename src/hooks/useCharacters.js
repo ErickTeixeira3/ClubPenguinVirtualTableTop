@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FOLDER_DOMAINS } from "../domain/constants.js";
 import {
   canDeleteResource,
@@ -16,6 +16,7 @@ import {
   updateFolder as updateFolderService
 } from "../services/folderService.js";
 import { notifyError } from "../services/notificationService.js";
+import { syncTransferredPcTokensOwnership } from "../services/tokenService.js";
 import { useAuth } from "../contexts/AuthContext";
 import { useCampaign } from "../contexts/CampaignContext";
 import { useCharacterActions } from "./useCharacterActions.js";
@@ -104,6 +105,44 @@ export function useCharacters({ boardTokens = null, boardTokensRef = null } = {}
       return [...prev, created];
     });
   }, []);
+
+  const latestBoardTokensRef = useRef(boardTokens);
+  useEffect(() => {
+    latestBoardTokensRef.current = boardTokens;
+  }, [boardTokens]);
+
+  const activeSceneId = campaign?.activeSceneId || null;
+  const syncTransferredTokensList = useCallback(
+    async (transferred = []) => {
+      if (!Array.isArray(transferred) || transferred.length === 0) return;
+      if (!activeSceneId || !user?.uid) return;
+      const activeTokens = boardTokensRef
+        ? boardTokensRef.current
+        : latestBoardTokensRef.current;
+      const publicTokens = Array.isArray(activeTokens)
+        ? activeTokens.filter((t) => t && t.inHiddenBucket !== true && t.hidden !== true)
+        : activeTokens?.publicTokens || null;
+      const hiddenTokens = Array.isArray(activeTokens)
+        ? activeTokens.filter((t) => t && (t.inHiddenBucket === true || t.hidden === true))
+        : activeTokens?.hiddenTokens || null;
+      for (const item of transferred) {
+        if (!item || item.type !== "pc" || !item.id || !item.newOwnerId) continue;
+        if (item.previousOwnerId === item.newOwnerId) continue;
+        await syncTransferredPcTokensOwnership({
+          campaignId,
+          sceneId: activeSceneId,
+          characterId: item.id,
+          previousOwnerId: item.previousOwnerId || null,
+          newOwnerId: item.newOwnerId,
+          publicTokens,
+          hiddenTokens,
+          user,
+          isGM: typeof isRealGM === "boolean" ? isRealGM : isGM
+        });
+      }
+    },
+    [boardTokensRef, campaignId, activeSceneId, user, isRealGM, isGM]
+  );
 
   const actions = useCharacterActions({
     rawCharacters,
@@ -203,7 +242,7 @@ export function useCharacters({ boardTokens = null, boardTokensRef = null } = {}
     async (folderId, newOwnerId, targetParentId = undefined) => {
       if (!user || !campaignId || !folderId || !newOwnerId) return false;
       try {
-        await transferFolderOwnershipService({
+        const res = await transferFolderOwnershipService({
           campaignId,
           user,
           isGM,
@@ -214,13 +253,14 @@ export function useCharacters({ boardTokens = null, boardTokensRef = null } = {}
           folders: rawFolders,
           characters: rawCharacters
         });
+        await syncTransferredTokensList(res?.transferredCharacters);
         return true;
       } catch (err) {
         notifyError(err);
         return false;
       }
     },
-    [user, campaignId, isGM, gmId, rawFolders, rawCharacters]
+    [user, campaignId, isGM, gmId, rawFolders, rawCharacters, syncTransferredTokensList]
   );
 
   const deleteFolder = useCallback(
@@ -253,7 +293,7 @@ export function useCharacters({ boardTokens = null, boardTokensRef = null } = {}
       const char = rawCharacters.find((c) => c.id === charId);
       if (!char) return false;
       try {
-        await moveItemToFolderService({
+        const res = await moveItemToFolderService({
           campaignId,
           user,
           isGM,
@@ -265,20 +305,30 @@ export function useCharacters({ boardTokens = null, boardTokensRef = null } = {}
           targetOwnerId: targetOwnerId || null,
           folders: rawFolders
         });
+        if (res?.previousOwnerId && res?.ownerId && res.previousOwnerId !== res.ownerId) {
+          await syncTransferredTokensList([
+            {
+              id: charId,
+              type: char.type,
+              previousOwnerId: res.previousOwnerId,
+              newOwnerId: res.ownerId
+            }
+          ]);
+        }
         return true;
       } catch (err) {
         notifyError(err);
         return false;
       }
     },
-    [user, campaignId, isGM, gmId, rawCharacters, rawFolders]
+    [user, campaignId, isGM, gmId, rawCharacters, rawFolders, syncTransferredTokensList]
   );
 
   const moveFolder = useCallback(
     async (folderId, targetParentId = null, targetOwnerId = null) => {
       if (!user || !campaignId || !folderId) return false;
       try {
-        await moveFolderService({
+        const res = await moveFolderService({
           campaignId,
           user,
           isGM,
@@ -289,13 +339,14 @@ export function useCharacters({ boardTokens = null, boardTokensRef = null } = {}
           folders: rawFolders,
           characters: rawCharacters
         });
+        await syncTransferredTokensList(res?.transferredCharacters);
         return true;
       } catch (err) {
         notifyError(err);
         return false;
       }
     },
-    [user, campaignId, isGM, gmId, rawFolders, rawCharacters]
+    [user, campaignId, isGM, gmId, rawFolders, rawCharacters, syncTransferredTokensList]
   );
 
   return useMemo(

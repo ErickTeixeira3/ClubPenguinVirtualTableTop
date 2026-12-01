@@ -249,4 +249,86 @@ describe("memberService", () => {
     expect(commit).toHaveBeenCalledTimes(1);
     expect(firestoreSpies.deleteDoc).not.toHaveBeenCalled();
   });
+
+  it("SEG-4: revokeMember e revokeInvite limpam RTDB antes do Firestore e abortam Firestore se RTDB falhar", async () => {
+    const order = [];
+    const batchCommit = vi.fn(async () => order.push("fs_commit"));
+    firestoreSpies.writeBatch.mockReturnValue({
+      delete: vi.fn(),
+      commit: batchCommit
+    });
+    firestoreSpies.getDocs.mockResolvedValue({
+      docs: [{ id: "bob@example.com", ref: { path: "campaigns/camp1/invites/bob@example.com" } }]
+    });
+    rtdbSpies.update.mockImplementation(async () => {
+      order.push("rtdb_update");
+    });
+
+    await memberService.revokeMember({
+      campaignId: "camp1",
+      targetUid: "u_bob",
+      currentGmId: "gm1",
+      email: "bob@example.com",
+      firestoreDb: {},
+      realtimeDb: {}
+    });
+    expect(order).toEqual(["rtdb_update", "fs_commit"]);
+
+    // Se RTDB falhar, Firestore não é apagado
+    rtdbSpies.update.mockRejectedValueOnce(new Error("rtdb-down"));
+    batchCommit.mockClear();
+    await expect(
+      memberService.revokeMember({
+        campaignId: "camp1",
+        targetUid: "u_bob",
+        currentGmId: "gm1",
+        firestoreDb: {},
+        realtimeDb: {}
+      })
+    ).rejects.toThrow("rtdb-down");
+    expect(batchCommit).not.toHaveBeenCalled();
+
+    // revokeInvite pendente remove RTDB antes de deleteDoc
+    const inviteOrder = [];
+    firestoreSpies.getDoc.mockResolvedValueOnce({ exists: () => false });
+    rtdbSpies.remove.mockImplementationOnce(async () => inviteOrder.push("rtdb_remove"));
+    firestoreSpies.deleteDoc.mockImplementationOnce(async () => inviteOrder.push("fs_delete"));
+    await memberService.revokeInvite({
+      campaignId: "camp1",
+      email: "new@example.com",
+      firestoreDb: {},
+      realtimeDb: {}
+    });
+    expect(inviteOrder).toEqual(["rtdb_remove", "fs_delete"]);
+  });
+
+  it("INT-10: joinWithInvite recupera bootstrap RTDB quando gmId e platformAdmin correspondem", async () => {
+    firestoreSpies.getDoc
+      .mockResolvedValueOnce({
+        exists: () => true,
+        data: () => ({ uid: "gm_1", campaignId: "camp1", displayName: "Mestre" })
+      })
+      .mockResolvedValueOnce({
+        exists: () => true,
+        data: () => ({ gmId: "gm_1" })
+      })
+      .mockResolvedValueOnce({
+        exists: () => true,
+        data: () => ({ uid: "gm_1" })
+      });
+    rtdbSpies.get.mockRejectedValueOnce({ code: "PERMISSION_DENIED" });
+    rtdbSpies.set.mockRejectedValueOnce({ code: "PERMISSION_DENIED" });
+
+    const res = await memberService.joinWithInvite({
+      campaignId: "camp1",
+      user: { uid: "gm_1", email: "gm@example.com", emailVerified: true },
+      firestoreDb: {},
+      realtimeDb: {}
+    });
+    expect(res.status).toBe("already_member");
+    expect(rtdbSpies.update).toHaveBeenCalledWith(
+      { path: "vtt_realtime/camp1/meta" },
+      { gmId: "gm_1", "members/gm_1": true }
+    );
+  });
 });

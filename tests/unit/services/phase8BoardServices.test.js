@@ -833,4 +833,107 @@ describe("Fase 8 — drawingService (INT-19 multi-caminho), pingService (onDisco
       runtimeConfigService.setClientVersionBlocked(false);
     }
   });
+
+  it("SEG-1, INT-4 & SEG-5: spawn NPC sem gmId, syncTransferredPcTokensOwnership, reconcileScenePcProjections e drawingService sem email", async () => {
+    const npcSpawn = await tokenService.spawnCharacterToken({
+      campaignId: "camp1",
+      campaign: { gmId: "gm1", activeSceneId: "sc1" },
+      scene: { id: "sc1" },
+      char: {
+        id: "npc_1",
+        name: "Bandido",
+        type: CHARACTER_TYPES.NPC,
+        ownerId: "gm1",
+        token: { image: { mediaId: null, url: null } }
+      },
+      spawnOptions: { hidden: false },
+      user: { uid: "gm1" },
+      isGM: true
+    });
+    expect(npcSpawn.controlledBy).toEqual({});
+
+    const pcTxTok = {
+      id: "tok_pc_tx",
+      kind: TOKEN_KINDS.PC,
+      characterId: "pc_tx",
+      ownerId: "p1",
+      controlledBy: { p1: true, p_co: true },
+      layer: LAYER_NAMES.TOKENS,
+      hidden: false,
+      label: "Viajante",
+      image: { mediaId: null, url: null },
+      x: 64,
+      y: 64,
+      sizeInCells: 1,
+      rotation: 0,
+      ringColor: "#3090f0",
+      showName: true,
+      bars: { hpCurrent: 10, hpMax: 10, mpCurrent: 5, mpMax: 5 },
+      rev: 1
+    };
+    fakeDb.rtdb["vtt_realtime/camp1/tokens/sc1"] = { tok_pc_tx: pcTxTok };
+
+    const syncTx = await tokenService.syncTransferredPcTokensOwnership({
+      campaignId: "camp1",
+      sceneId: "sc1",
+      characterId: "pc_tx",
+      previousOwnerId: "p1",
+      newOwnerId: "p2",
+      user: { uid: "gm1" },
+      isGM: true
+    });
+    expect(syncTx.updatedCount).toBe(1);
+    expect(fakeDb.rtdb["vtt_realtime/camp1/tokens/sc1/tok_pc_tx/ownerId"]).toBe("p2");
+    expect(fakeDb.rtdb["vtt_realtime/camp1/tokens/sc1/tok_pc_tx/controlledBy"]).toEqual({
+      p_co: true,
+      p2: true
+    });
+
+    // Reconciliação em cena antiga também corrige token PC com ownerId defasado
+    const tokSc2 = {
+      ...pcTxTok,
+      id: "tok_pc_sc2",
+      ownerId: "p1",
+      controlledBy: { p1: true },
+      rev: 2
+    };
+    const reconcileRes = await tokenService.reconcileScenePcProjections({
+      campaignId: "camp1",
+      sceneId: "sc2",
+      characters: [
+        {
+          id: "pc_tx",
+          name: "Viajante",
+          type: CHARACTER_TYPES.PC,
+          ownerId: "p2",
+          rev: 2,
+          resources: { hp: { current: 10, max: 10 }, mp: { current: 5, max: 5 } },
+          avatar: { mediaId: null, url: null },
+          token: { ringColor: "#3090f0", showName: true, sizeInCells: 1, image: { mediaId: null, url: null } }
+        }
+      ],
+      publicTokens: [tokSc2],
+      hiddenTokens: [],
+      user: { uid: "gm1" },
+      isGM: true
+    });
+    expect(reconcileRes.updatedCount).toBe(1);
+    expect(fakeDb.rtdb["vtt_realtime/camp1/tokens/sc2/tok_pc_sc2/ownerId"]).toBe("p2");
+    expect(fakeDb.rtdb["vtt_realtime/camp1/tokens/sc2/tok_pc_sc2/controlledBy"]).toEqual({
+      p2: true
+    });
+
+    // SEG-5: drawingService nunca grava user.email como authorName
+    const stroke = await drawingService.addStroke({
+      campaignId: "camp1",
+      sceneId: "sc1",
+      points: [0, 0, 10, 10],
+      color: "#000000",
+      width: 2,
+      layer: LAYER_NAMES.TOKENS,
+      user: { uid: "p1", email: "segredo@exemplo.com", displayName: "" }
+    });
+    expect(stroke.authorName).toBe("Pinguim");
+    expect(JSON.stringify(fakeDb.writes)).not.toContain("segredo@exemplo.com");
+  });
 });

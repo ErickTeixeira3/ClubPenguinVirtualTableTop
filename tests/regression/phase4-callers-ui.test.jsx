@@ -368,7 +368,7 @@ describe("Hooks & Modais Fase 4 — useScenes, useRealtimeTokens, useCharacters,
       await result.current.createScene({ name: "Praça", isPublic: false });
     });
     const createdScene = fakeDb.writes.find((w) => w.op === "set" && w.path.includes("/scenes/")).payload;
-    expect(createdScene.visibleTo).toEqual(["gm1"]);
+    expect(createdScene.visibleTo).toEqual([]);
     expect(createdScene).not.toHaveProperty("visibleToPlayers");
 
     await act(async () => {
@@ -515,7 +515,7 @@ describe("Hooks & Modais Fase 4 — useScenes, useRealtimeTokens, useCharacters,
       await compHook.current.createEntry({ name: "Bola de Neve", isPublic: false });
     });
     const compSet = fakeDb.writes.find((w) => w.op === "set" && w.path.includes("/compendium/")).payload;
-    expect(compSet.visibleTo).toEqual(["gm1"]);
+    expect(compSet.visibleTo).toEqual([]);
     expect(compSet).not.toHaveProperty("visibleToPlayers");
 
     const onUpdateEntry = vi.fn(async () => {});

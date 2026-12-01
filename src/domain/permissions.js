@@ -86,7 +86,7 @@ export function canReadResource(resource, { uid, isGM = false } = {}) {
   if (isGM) {
     return true;
   }
-  if (resource.ownerId && resource.ownerId === safeUid) {
+  if (resource.type !== CHARACTER_TYPES.NPC && resource.ownerId && resource.ownerId === safeUid) {
     return true;
   }
   if (resource.sender?.uid && resource.sender.uid === safeUid) {
@@ -126,7 +126,7 @@ export function canEditResource(resource, { uid, isGM = false } = {}) {
   if (isGM) {
     return true;
   }
-  if (resource.ownerId && resource.ownerId === safeUid) {
+  if (resource.type !== CHARACTER_TYPES.NPC && resource.ownerId && resource.ownerId === safeUid) {
     return true;
   }
   if (resource.scope === NOTE_SCOPES.PARTY) {
@@ -154,6 +154,7 @@ export function canDeleteResource(
     return true;
   }
   if (
+    resource.type === CHARACTER_TYPES.NPC ||
     entityType === "message" ||
     entityType === "scene" ||
     entityType === "compendiumEntry"
@@ -207,7 +208,7 @@ export function canControlToken(token, { uid, isGM = false } = {}) {
   if (token.hidden === true) {
     return false;
   }
-  if (token.ownerId && token.ownerId === safeUid) {
+  if (token.kind !== TOKEN_KINDS.NPC && token.ownerId && token.ownerId === safeUid) {
     return true;
   }
   return hasControlledByAccess(token.controlledBy, safeUid);
@@ -272,7 +273,7 @@ export function canSeeSecret(token, character, { uid, isGM = false } = {}) {
     return false;
   }
   return Boolean(
-    token.ownerId === safeUid ||
+    (token.kind !== TOKEN_KINDS.NPC && token.ownerId === safeUid) ||
       hasControlledByAccess(token.controlledBy, safeUid)
   );
 }

@@ -19,7 +19,10 @@ import {
   uploadCharacterImage as uploadCharacterImageService
 } from "../services/characterService.js";
 import { notifyError } from "../services/notificationService.js";
-import { projectCharacterToSceneTokens } from "../services/tokenService.js";
+import {
+  projectCharacterToSceneTokens,
+  syncTransferredPcTokensOwnership
+} from "../services/tokenService.js";
 import { useAuth } from "../contexts/AuthContext";
 import { useCampaign } from "../contexts/CampaignContext";
 
@@ -291,15 +294,23 @@ export function useCharacterActions({
           delta,
           opId
         });
-        const nextValue = res?.value ?? res?.nextValue;
-        if (nextValue !== undefined && nextValue !== null) {
-          await syncCharacterProjection(
-            mergeProjectedCharacter(
-              target,
-              { [`resources.${resourceKey}.current`]: nextValue },
-              res?.rev
-            )
-          );
+        if (res?.afterData) {
+          await syncCharacterProjection({
+            ...target,
+            ...res.afterData,
+            id: charId
+          });
+        } else {
+          const nextValue = res?.value ?? res?.nextValue;
+          if (nextValue !== undefined && nextValue !== null) {
+            await syncCharacterProjection(
+              mergeProjectedCharacter(
+                target,
+                { [`resources.${resourceKey}.current`]: nextValue },
+                res?.rev
+              )
+            );
+          }
         }
         return res;
       }),
@@ -524,13 +535,51 @@ export function useCharacterActions({
     [runWithNotice, findCharacter, campaignId, campaign?.gmId, isGM]
   );
 
+  const activeSceneId = campaign?.activeSceneId || null;
+  const syncTransferredTokens = useCallback(
+    async ({ characterId, previousOwnerId, newOwnerId, characterType }) => {
+      if (
+        characterType !== "pc" ||
+        !characterId ||
+        !newOwnerId ||
+        !activeSceneId ||
+        !user?.uid
+      ) {
+        return;
+      }
+      const activeBoardTokens = boardTokensRef
+        ? boardTokensRef.current
+        : latestBoardTokensRef.current;
+      const { publicTokens, hiddenTokens } = partitionBoardTokens(activeBoardTokens);
+      await syncTransferredPcTokensOwnership({
+        campaignId,
+        sceneId: activeSceneId,
+        characterId,
+        previousOwnerId,
+        newOwnerId,
+        publicTokens,
+        hiddenTokens,
+        user,
+        isGM: typeof isRealGM === "boolean" ? isRealGM : isGM
+      });
+    },
+    [
+      boardTokensRef,
+      campaignId,
+      activeSceneId,
+      user,
+      isRealGM,
+      isGM
+    ]
+  );
+
   const transferCharacter = useCallback(
     (charId, newOwnerId) =>
       runWithNotice(async () => {
         const target = findCharacter(charId);
         if (!target) return null;
         const folder = rawFolders.find((f) => f.id === target.folderId) || null;
-        return await transferCharacterService({
+        const res = await transferCharacterService({
           campaignId,
           charId,
           newOwnerId,
@@ -539,8 +588,23 @@ export function useCharacterActions({
           currentChar: target,
           currentFolder: folder
         });
+        await syncTransferredTokens({
+          characterId: charId,
+          previousOwnerId: res?.previousOwnerId ?? target.ownerId,
+          newOwnerId: res?.ownerId || newOwnerId,
+          characterType: target.type
+        });
+        return res;
       }),
-    [runWithNotice, findCharacter, rawFolders, campaignId, campaign?.gmId, isGM]
+    [
+      runWithNotice,
+      findCharacter,
+      rawFolders,
+      campaignId,
+      campaign?.gmId,
+      isGM,
+      syncTransferredTokens
+    ]
   );
 
   const uploadCharacterImage = useCallback(

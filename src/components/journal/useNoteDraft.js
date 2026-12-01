@@ -68,6 +68,7 @@ export function createInitialNoteDraftState(note = null) {
       : [],
     pendingTargetAliases: {},
     file: null,
+    baseRev: Number.isInteger(note?.rev) ? note.rev : null,
     isDirty: false
   };
 }
@@ -244,6 +245,11 @@ export function noteDraftReducer(state, action) {
     case "MARK_SAVED":
       return {
         ...state,
+        baseRev: Number.isInteger(action.nextRev)
+          ? action.nextRev
+          : state.baseRev !== null
+            ? state.baseRev + 1
+            : null,
         pendingTargetAliases: {},
         file: null,
         isDirty: false
@@ -313,7 +319,8 @@ export function buildNoteDraftPayload({
     sections: sectionsMap,
     relatedNoteIds: draft.relatedNoteIds,
     targetAliasAdditions: draft.pendingTargetAliases,
-    file: draft.file
+    file: draft.file,
+    expectedRev: Number.isInteger(draft?.baseRev) ? draft.baseRev : null
   };
 }
 
@@ -400,7 +407,10 @@ export function useNoteDraft({
     (term) => dispatch({ type: "NEGATE_LINK", term }),
     []
   );
-  const markSaved = useCallback(() => dispatch({ type: "MARK_SAVED" }), []);
+  const markSaved = useCallback(
+    (nextRev = null) => dispatch({ type: "MARK_SAVED", nextRev }),
+    []
+  );
   const resetDraft = useCallback(
     (nextNote = note) => dispatch({ type: "RESET_DRAFT", note: nextNote }),
     [note]

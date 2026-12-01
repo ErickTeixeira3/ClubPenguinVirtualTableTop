@@ -326,7 +326,7 @@ describe("characterService & compendiumService — regras v2 e T3 (PERF-08)", ()
     });
     expect(created.cost).toEqual({ resource: "mp", amount: 2 });
     expect(created.savingThrow.attributeKey).toBe("agilidade");
-    expect(created.visibleTo).toEqual(["gm1"]);
+    expect(created.visibleTo).toEqual([]);
     const fsWrite = fakeDb.writes.find((w) => w.op === "set");
     expect(fsWrite.payload).not.toHaveProperty("visibleToPlayers");
   });
@@ -364,7 +364,7 @@ describe("characterService & compendiumService — regras v2 e T3 (PERF-08)", ()
       updates: { isPublic: false },
       currentEntry: publicEntry
     });
-    expect(hiddenRes.visibleTo).toEqual(["gm1"]);
+    expect(hiddenRes.visibleTo).toEqual([]);
 
     const editHideRes = await compendiumService.updateCompendiumEntry({
       campaignId: "camp1",
@@ -376,7 +376,7 @@ describe("characterService & compendiumService — regras v2 e T3 (PERF-08)", ()
       currentEntry: publicEntry
     });
     expect(editHideRes.name).toBe("Bola Oculta");
-    expect(editHideRes.visibleTo).toEqual(["gm1"]);
+    expect(editHideRes.visibleTo).toEqual([]);
 
     const shownRes = await compendiumService.updateCompendiumEntry({
       campaignId: "camp1",
@@ -385,7 +385,7 @@ describe("characterService & compendiumService — regras v2 e T3 (PERF-08)", ()
       gmId: "gm1",
       isRealGM: true,
       updates: { isPublic: true },
-      currentEntry: { ...publicEntry, visibleTo: ["gm1"] }
+      currentEntry: { ...publicEntry, visibleTo: [] }
     });
     expect(shownRes.visibleTo).toEqual(["ALL"]);
   });
@@ -620,5 +620,120 @@ describe("characterService & compendiumService — regras v2 e T3 (PERF-08)", ()
       "resources.hp": { current: 12, max: 25 },
       "token.image": { mediaId: null, url: "https://example.com/tok.png" }
     });
+  });
+
+  it("SEG-1, INT-4, INT-6 & INT-9: createCharacter sem gmId, transferCharacter, applyCharacterResourceDelta e removeEntry", async () => {
+    const npcCreate = await characterService.createCharacter({
+      campaignId: "camp1",
+      user: { uid: "gm1" },
+      isGM: true,
+      gmId: "gm1",
+      type: "npc",
+      name: "Ogro",
+      folderId: "fld_gm"
+    });
+    expect(npcCreate.visibleTo).toEqual([]);
+    expect(npcCreate.editableBy).toEqual([]);
+
+    const foreignFolder = { id: "fld_p1", ownerId: "p1", isDeleted: false };
+    const pcBeforeTx = {
+      id: "pc_tx",
+      campaignId: "camp1",
+      type: "pc",
+      ownerId: "p1",
+      folderId: "fld_p1",
+      visibleTo: ["p1", "p3"],
+      editableBy: ["p1", "p3"],
+      name: "Herói",
+      attributes: { forca: { key: "forca", label: "Força", value: 3, order: 0 } },
+      skills: { luta: { key: "luta", name: "Luta", attributeKey: "forca", bonus: 2, order: 0 } },
+      resources: { hp: { current: 10, max: 20 }, mp: { current: 5, max: 5 } },
+      rev: 2
+    };
+    fakeDb.collections.set("campaigns/camp1/characters", [pcBeforeTx]);
+
+    const txRes = await characterService.transferCharacter({
+      campaignId: "camp1",
+      charId: "pc_tx",
+      newOwnerId: "p2",
+      isGM: true,
+      currentChar: pcBeforeTx,
+      currentFolder: foreignFolder
+    });
+    expect(txRes).toMatchObject({
+      ownerId: "p2",
+      previousOwnerId: "p1",
+      folderId: null
+    });
+    expect(txRes.visibleTo).toContain("p1");
+    expect(txRes.visibleTo).toContain("p2");
+    expect(txRes.editableBy).not.toContain("p1");
+    expect(txRes.editableBy).toContain("p2");
+    const txWrite = fakeDb.writes.find(
+      (w) => w.op === "update" && w.path === "campaigns/camp1/characters/pc_tx"
+    );
+    expect(txWrite.payload.folderId).toBeNull();
+
+    // INT-9: removeEntry bloqueia exclusão de atributo usado por perícia
+    await expect(
+      characterService.removeEntry({
+        campaignId: "camp1",
+        charId: "pc_tx",
+        collectionName: "attributes",
+        entryKey: "forca"
+      })
+    ).rejects.toThrow(/usado pela\(s\) perícia\(s\): Luta/);
+
+    // INT-6: applyCharacterResourceDelta projeta res.afterData (mesmo sem leitura reativa atualizada)
+    fakeDb.rtdb["vtt_realtime/camp1/tokens/sc1/tok_tx"] = {
+      id: "tok_tx",
+      kind: "pc",
+      characterId: "pc_tx",
+      ownerId: "p2",
+      controlledBy: { p2: true },
+      hidden: false,
+      label: "Herói",
+      image: { mediaId: null, url: null },
+      x: 0,
+      y: 0,
+      sizeInCells: 1,
+      rotation: 0,
+      ringColor: "#3090f0",
+      showName: true,
+      bars: { hpCurrent: 10, hpMax: 20, mpCurrent: 5, mpMax: 5 },
+      rev: 3
+    };
+    const hookChar = {
+      ...pcBeforeTx,
+      ownerId: "p2",
+      visibleTo: txRes.visibleTo,
+      editableBy: ["p2", "p1"],
+      resources: { hp: { current: 10, max: 20 }, mp: { current: 5, max: 5 } },
+      rev: 3
+    };
+    fakeDb.collections.set("campaigns/camp1/characters", [hookChar]);
+    const spyProject = vi.spyOn(tokenService, "projectCharacterToSceneTokens");
+    const { result } = renderHook(() =>
+      useCharacterActions({
+        rawCharacters: [hookChar],
+        boardTokens: { tok_tx: fakeDb.rtdb["vtt_realtime/camp1/tokens/sc1/tok_tx"] }
+      })
+    );
+    await act(async () => {
+      const deltaRes = await result.current.applyCharacterResourceDelta("pc_tx", "hp", -4, {
+        opId: "op_delta_int6"
+      });
+      expect(deltaRes.afterData.resources.hp.current).toBe(6);
+    });
+    expect(spyProject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        character: expect.objectContaining({
+          resources: expect.objectContaining({
+            hp: expect.objectContaining({ current: 6, max: 20 })
+          })
+        })
+      })
+    );
+    spyProject.mockRestore();
   });
 });

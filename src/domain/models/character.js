@@ -740,7 +740,7 @@ export function normalizeCharacter(raw = {}, context = {}) {
   let visibleTo;
   let editableBy;
   if (src.visibleTo === undefined && src.editableBy === undefined) {
-    const computed = computeAudience({ ownerId });
+    const computed = computeAudience({ ownerId, type });
     visibleTo = computed.visibleTo;
     editableBy = computed.editableBy;
   } else {

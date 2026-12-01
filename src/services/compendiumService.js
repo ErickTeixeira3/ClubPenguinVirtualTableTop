@@ -71,21 +71,17 @@ function assertGmWrite({ campaignId, isRealGM }) {
   }
 }
 
-function resolveCompendiumVisibility({ visibleTo, isPublic, gmUid }) {
+function resolveCompendiumVisibility({ visibleTo, isPublic }) {
   if (Array.isArray(visibleTo)) {
     if (isPublic === false) {
       const restricted = visibleTo.filter((id) => id && id !== "ALL");
-      return computeAudience({
-        visibleTo: [gmUid, ...restricted].filter(Boolean)
-      }).visibleTo;
+      return computeAudience({ visibleTo: restricted }).visibleTo;
     }
     if (visibleTo.includes("ALL")) return ["ALL"];
-    return computeAudience({
-      visibleTo: [gmUid, ...visibleTo].filter(Boolean)
-    }).visibleTo;
+    return computeAudience({ visibleTo }).visibleTo;
   }
   if (isPublic === false) {
-    return gmUid ? [gmUid] : [];
+    return [];
   }
   return ["ALL"];
 }

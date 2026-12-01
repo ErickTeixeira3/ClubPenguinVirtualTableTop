@@ -105,6 +105,7 @@ function NoteEditorModalContent({
   const [showSharePanel, setShowSharePanel] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
+  const [hasConflict, setHasConflict] = useState(false);
   const [editorMode, setEditorMode] = useState(
     !canEdit || hasInitialContent ? "interactive" : "edit"
   );
@@ -221,15 +222,17 @@ function NoteEditorModalContent({
     }
 
     setSaveError("");
+    setHasConflict(false);
     setSaving(true);
     try {
       const payload = buildPayload();
       const res = await onSave(payload);
       if (res && res.ok === false) {
+        setHasConflict(res.reason === "conflict");
         setSaveError(res.error || "Não foi possível salvar este card.");
         return false;
       }
-      markSaved();
+      markSaved(res?.nextRev ?? null);
       return true;
     } catch (err) {
       setSaveError(err?.message || "Erro ao salvar este card.");
@@ -528,10 +531,28 @@ function NoteEditorModalContent({
                 border: "1.5px solid #ef4444",
                 color: "#991b1b",
                 fontSize: "12px",
-                fontWeight: 700
+                fontWeight: 700,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "8px",
+                flexWrap: "wrap"
               }}
             >
-              {saveError}
+              <span>{saveError}</span>
+              {hasConflict && (
+                <CPButton
+                  type="button"
+                  onClick={() => {
+                    resetDraft(note);
+                    setSaveError("");
+                    setHasConflict(false);
+                  }}
+                  style={{ padding: "3px 10px", fontSize: "11px" }}
+                >
+                  Recarregar versão atual
+                </CPButton>
+              )}
             </div>
           )}
 

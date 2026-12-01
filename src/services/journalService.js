@@ -1,8 +1,10 @@
 import {
+  arrayUnion,
   collection,
   doc,
   getDoc,
   increment,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -174,22 +176,20 @@ async function prepareTargetAliasOperations({
         .filter((norm) => norm.length >= 2)
     );
 
-    const nextAliases = [...existingAliases];
-    let changed = false;
+    const addedTerms = [];
     for (const term of newTerms) {
       const norm = normalizeAliasText(term);
       if (norm.length >= 2 && !existingNorms.has(norm)) {
         existingNorms.add(norm);
-        nextAliases.push(term);
-        changed = true;
+        addedTerms.push(term);
       }
     }
 
-    if (changed) {
+    if (addedTerms.length > 0) {
       ops.push({
         path: noteDocPath(campaignId, targetNoteId),
         data: {
-          aliases: nextAliases,
+          aliases: arrayUnion(...addedTerms),
           rev: increment(1),
           updatedAt: serverTimestamp()
         }
@@ -475,7 +475,8 @@ export async function updateJournalNote({
   noteId,
   updates = {},
   newFile = null,
-  targetAliasAdditions = null
+  targetAliasAdditions = null,
+  expectedRev = null
 }) {
   assertClientUpToDate();
   if (!user || !trimString(campaignId) || !trimString(noteId) || !existingNote) {
@@ -561,6 +562,10 @@ export async function updateJournalNote({
   }
 
   // Fase 4: ao trocar escopo ou audiência, recalcula via computeAudience mantendo invariantes 6.3.1.
+  const previousScope = existingNote.scope;
+  const previousOwnerId = existingNote.ownerId || null;
+  let resolvedNextScope = previousScope;
+  let resolvedNextOwnerId = previousOwnerId;
   if (
     sanitizedUpdates.scope !== undefined ||
     sanitizedUpdates.visibleTo !== undefined ||
@@ -598,6 +603,21 @@ export async function updateJournalNote({
     sanitizedUpdates.ownerId = perms.ownerId;
     sanitizedUpdates.visibleTo = perms.visibleTo;
     sanitizedUpdates.editableBy = perms.editableBy;
+    resolvedNextScope = nextScope;
+    resolvedNextOwnerId = perms.ownerId;
+  }
+
+  const scopeChanged = resolvedNextScope !== previousScope;
+  const playerOwnerChanged =
+    resolvedNextScope === NOTE_SCOPES.PLAYER &&
+    resolvedNextOwnerId !== previousOwnerId;
+  if (
+    (scopeChanged || playerOwnerChanged) &&
+    existingNote.folderId &&
+    (sanitizedUpdates.folderId === undefined ||
+      sanitizedUpdates.folderId === existingNote.folderId)
+  ) {
+    sanitizedUpdates.folderId = null;
   }
 
   const aliasPrep = await prepareTargetAliasOperations({
@@ -671,6 +691,38 @@ export async function updateJournalNote({
   };
 
   const noteRef = doc(firestoreDb, noteDocPath(campaignId, noteId));
+  if (Number.isInteger(expectedRev)) {
+    return await runTransaction(firestoreDb, async (tx) => {
+      const snap = await tx.get(noteRef);
+      if (!snap.exists() || snap.data()?.isDeleted === true) {
+        return {
+          ok: false,
+          reason: "not-found",
+          error: "Este card foi excluído ou não existe mais."
+        };
+      }
+      const liveData = snap.data() || {};
+      const liveRev = Number.isInteger(liveData.rev) ? liveData.rev : 0;
+      if (liveRev !== expectedRev) {
+        return {
+          ok: false,
+          reason: "conflict",
+          currentRev: liveRev,
+          error: "Este card foi alterado por outro usuário enquanto você editava."
+        };
+      }
+      const txNextRev = liveRev + 1;
+      tx.update(noteRef, {
+        ...payload,
+        rev: txNextRev
+      });
+      for (const op of aliasPrep.ops) {
+        tx.update(doc(firestoreDb, op.path), op.data);
+      }
+      return { ok: true, noteId, nextRev: txNextRev };
+    });
+  }
+
   if (aliasPrep.ops.length > 0) {
     const batch = writeBatch(firestoreDb);
     batch.update(noteRef, payload);
@@ -682,7 +734,7 @@ export async function updateJournalNote({
     await updateDoc(noteRef, payload);
   }
 
-  return { ok: true, noteId };
+  return { ok: true, noteId, nextRev };
 }
 
 export async function saveNoteDraft({
@@ -743,7 +795,8 @@ export async function saveNoteDraft({
         relatedNoteIds: draft.relatedNoteIds
       },
       newFile: resolvedFile,
-      targetAliasAdditions: draft.targetAliasAdditions
+      targetAliasAdditions: draft.targetAliasAdditions,
+      expectedRev: Number.isInteger(draft?.expectedRev) ? draft.expectedRev : null
     });
   }
 
@@ -972,6 +1025,9 @@ export async function shareJournalNoteWithTarget({
   };
   if (nextScope !== note.scope) {
     updates.scope = nextScope;
+    if (note.folderId) {
+      updates.folderId = null;
+    }
   }
 
   await updateDoc(doc(firestoreDb, noteDocPath(campaignId, noteId)), updates);
@@ -1027,6 +1083,9 @@ export async function revokeJournalNoteAccess({
   };
   if (nextScope !== note.scope) {
     updates.scope = nextScope;
+    if (note.folderId) {
+      updates.folderId = null;
+    }
   }
 
   await updateDoc(doc(firestoreDb, noteDocPath(campaignId, noteId)), updates);

@@ -232,4 +232,22 @@ describe("fog/partitionTokensByFog", () => {
     expect(res.publicTokens).toEqual([npc]);
     expect(res.hiddenTokens).toEqual([]);
   });
+
+  it("SEG-1: token NPC sem gmId no controlledBy e com ownerId legado permanece oculto fora da fog", () => {
+    const legacyOwnedNpc = {
+      id: "npc_legacy",
+      kind: TOKEN_KINDS.NPC,
+      ownerId: "old_gm",
+      controlledBy: { new_gm: true },
+      x: 500,
+      y: 500
+    };
+    const res = partitionTokensByFog({
+      tokens: [legacyOwnedNpc],
+      fogState: revealedFog,
+      gmId: "new_gm"
+    });
+    expect(res.publicTokens).toEqual([]);
+    expect(res.hiddenTokens).toEqual([legacyOwnedNpc]);
+  });
 });

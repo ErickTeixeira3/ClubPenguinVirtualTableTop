@@ -157,7 +157,7 @@ describe("Phase 7 — journalService v2", () => {
       }
     });
 
-    expect(updated).toEqual({ ok: true, noteId: created.noteId });
+    expect(updated).toEqual({ ok: true, noteId: created.noteId, nextRev: 1 });
     const updateWrite = fakeDb.writes.find((w) => w.op === "update");
     expectNoLegacyFields(updateWrite.payload);
     expect(updateWrite.payload.scope).toBeUndefined();
@@ -214,7 +214,7 @@ describe("Phase 7 — journalService v2", () => {
       }
     });
 
-    expect(res).toEqual({ ok: true, noteId: "note_src" });
+    expect(res).toEqual({ ok: true, noteId: "note_src", nextRev: 4 });
     expect(batchCommits).toHaveLength(1);
     const ops = batchCommits[0];
     expect(ops).toHaveLength(2);
@@ -224,7 +224,10 @@ describe("Phase 7 — journalService v2", () => {
     expect(noteUpdate.payload.ignoredAliases).toEqual(["Porto"]);
     expect(noteUpdate.payload.relatedNoteIds).toEqual(["note_target"]);
     expect(noteUpdate.payload.rev).toBe(4);
-    expect(targetUpdate.payload.aliases).toEqual(["Cap", "Barba Branca"]);
+    expect(targetUpdate.payload.aliases).toEqual({
+      __op: "arrayUnion",
+      items: ["Barba Branca"]
+    });
     expect(targetUpdate.payload.rev).toEqual({ __op: "increment", value: 1 });
   });
 
@@ -401,5 +404,97 @@ describe("Phase 7 — journalService v2", () => {
         title: "Bloqueado"
       })
     ).rejects.toThrow("CLIENT_OUTDATED");
+  });
+
+  it("INT-7 & INT-3: mudança de scope/owner limpa folderId e conflito de rev aborta updateJournalNote", async () => {
+    const gmNote = {
+      id: "n_gm_fld",
+      campaignId: "camp_1",
+      scope: NOTE_SCOPES.GM,
+      ownerId: "gm_1",
+      visibleTo: [],
+      editableBy: [],
+      folderId: "fld_gm",
+      noteType: NOTE_TYPES.EVENT,
+      title: "Plano Secreto",
+      sections: {},
+      rev: 3
+    };
+    fakeDb.collections.set("campaigns/camp_1/notes", [gmNote]);
+
+    const scopedRes = await journalService.updateJournalNote({
+      campaignId: "camp_1",
+      campaign: { gmId: "gm_1" },
+      user: { uid: "gm_1" },
+      isGM: true,
+      existingNote: gmNote,
+      noteId: "n_gm_fld",
+      updates: { scope: NOTE_SCOPES.PARTY, visibleTo: ["ALL"], editableBy: ["ALL"] }
+    });
+    expect(scopedRes).toEqual({ ok: true, noteId: "n_gm_fld", nextRev: 4 });
+    const scopeWrite = fakeDb.writes.at(-1);
+    expect(scopeWrite.payload.folderId).toBeNull();
+    expect(scopeWrite.payload.rev).toBe(4);
+
+    // shareJournalNoteWithTarget para party limpa folderId de pasta privada
+    const privateNote = {
+      id: "n_priv",
+      campaignId: "camp_1",
+      scope: NOTE_SCOPES.PLAYER,
+      ownerId: "u_1",
+      visibleTo: ["u_1"],
+      editableBy: ["u_1"],
+      folderId: "fld_u1",
+      noteType: NOTE_TYPES.LORE,
+      title: "Pista",
+      sections: {},
+      rev: 1
+    };
+    await journalService.shareJournalNoteWithTarget({
+      campaignId: "camp_1",
+      user: { uid: "u_1" },
+      isGM: false,
+      note: privateNote,
+      noteId: "n_priv",
+      target: "party"
+    });
+    const shareWrite = fakeDb.writes.at(-1);
+    expect(shareWrite.payload.scope).toBe(NOTE_SCOPES.PARTY);
+    expect(shareWrite.payload.folderId).toBeNull();
+
+    // revokeJournalNoteAccess volta de party para player e limpa folderId da party
+    await journalService.revokeJournalNoteAccess({
+      campaignId: "camp_1",
+      user: { uid: "u_1" },
+      isGM: false,
+      note: {
+        ...privateNote,
+        scope: NOTE_SCOPES.PARTY,
+        visibleTo: ["ALL", "u_1"],
+        editableBy: ["ALL", "u_1"],
+        folderId: "fld_party"
+      },
+      noteId: "n_priv",
+      target: "party"
+    });
+    const revokeWrite = fakeDb.writes.at(-1);
+    expect(revokeWrite.payload.scope).toBe(NOTE_SCOPES.PLAYER);
+    expect(revokeWrite.payload.folderId).toBeNull();
+
+    // INT-3: expectedRev desatualizado retorna conflito sem sobrescrever
+    fakeDb.collections.set("campaigns/camp_1/notes", [{ ...gmNote, rev: 4 }]);
+    fakeDb.writes.length = 0;
+    const conflictRes = await journalService.updateJournalNote({
+      campaignId: "camp_1",
+      campaign: { gmId: "gm_1" },
+      user: { uid: "gm_1" },
+      isGM: true,
+      existingNote: gmNote,
+      noteId: "n_gm_fld",
+      expectedRev: 1,
+      updates: { title: "Sobrescrita Stale" }
+    });
+    expect(conflictRes).toMatchObject({ ok: false, reason: "conflict", currentRev: 4 });
+    expect(fakeDb.writes).toEqual([]);
   });
 });

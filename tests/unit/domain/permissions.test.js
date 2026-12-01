@@ -707,4 +707,41 @@ describe("domain/permissions", () => {
       ).toBe(true);
     });
   });
+
+  describe("SEG-1: NPC ownership isolado do ownerId legado após troca de GM", () => {
+    it("não concede leitura, edição, exclusão ou controle de token NPC via ownerId a não-GM", () => {
+      const npc = {
+        id: "npc_1",
+        type: "npc",
+        ownerId: "old_gm",
+        visibleTo: [],
+        editableBy: []
+      };
+      const npcToken = {
+        id: "tok_npc_1",
+        kind: "npc",
+        ownerId: "old_gm",
+        controlledBy: []
+      };
+
+      expect(canReadResource(npc, { uid: "old_gm", isGM: false })).toBe(false);
+      expect(canEditResource(npc, { uid: "old_gm", isGM: false })).toBe(false);
+      expect(canDeleteResource(npc, { uid: "old_gm", isGM: false })).toBe(false);
+      expect(canControlToken(npcToken, { uid: "old_gm", isGM: false })).toBe(false);
+      expect(canSeeSecret(npcToken, npc, { uid: "old_gm", isGM: false })).toBe(false);
+
+      expect(canReadResource(npc, { uid: "new_gm", isGM: true })).toBe(true);
+      expect(canEditResource(npc, { uid: "new_gm", isGM: true })).toBe(true);
+      expect(canDeleteResource(npc, { uid: "new_gm", isGM: true })).toBe(true);
+      expect(canControlToken(npcToken, { uid: "new_gm", isGM: true })).toBe(true);
+      expect(canSeeSecret(npcToken, npc, { uid: "new_gm", isGM: true })).toBe(true);
+
+      const sharedNpc = { ...npc, visibleTo: ["p1"], editableBy: ["p1"] };
+      const sharedToken = { ...npcToken, controlledBy: ["p1"] };
+      expect(canReadResource(sharedNpc, { uid: "p1", isGM: false })).toBe(true);
+      expect(canEditResource(sharedNpc, { uid: "p1", isGM: false })).toBe(true);
+      expect(canDeleteResource(sharedNpc, { uid: "p1", isGM: false })).toBe(false);
+      expect(canControlToken(sharedToken, { uid: "p1", isGM: false })).toBe(true);
+    });
+  });
 });

@@ -26,6 +26,14 @@ import { drawingItemPath, drawingsPath } from "../infra/rtdbPaths.js";
 import { assertClientUpToDate } from "./runtimeConfigService.js";
 import { cleanRtdbValue } from "./tokenService.js";
 
+function resolveDrawingAuthorName(user, authorName = null) {
+  const fromArg = typeof authorName === "string" ? authorName.trim() : "";
+  if (fromArg) return fromArg;
+  const fromUser = typeof user?.displayName === "string" ? user.displayName.trim() : "";
+  if (fromUser) return fromUser;
+  return "Pinguim";
+}
+
 function toWireDrawing(drawing, { isCreate = true } = {}) {
   const doc = toDrawingDoc(drawing);
   const wire = cleanRtdbValue(doc) || {};
@@ -77,6 +85,7 @@ export async function addStroke({
   width = 4,
   layer = LAYER_NAMES.TOKENS,
   user,
+  authorName = null,
   isGM = false,
   realtimeDb = rtdb
 }) {
@@ -92,7 +101,7 @@ export async function addStroke({
       type: DRAWING_TYPES.STROKE,
       layer: effectiveLayer,
       authorId: user.uid,
-      authorName: user.displayName || user.email || "Pinguim",
+      authorName: resolveDrawingAuthorName(user, authorName),
       color,
       width: Number(width) || 4,
       points: points.map((p) => ({
@@ -132,6 +141,7 @@ export async function addShape({
   fillColor = DEFAULT_COLORS.drawingFill,
   layer = LAYER_NAMES.TOKENS,
   user,
+  authorName = null,
   isGM = false,
   realtimeDb = rtdb
 }) {
@@ -149,7 +159,7 @@ export async function addShape({
       type,
       layer: effectiveLayer,
       authorId: user.uid,
-      authorName: user.displayName || user.email || "Pinguim",
+      authorName: resolveDrawingAuthorName(user, authorName),
       strokeColor,
       strokeWidth: Number(strokeWidth) || 4,
       hasFill: Boolean(hasFill),
@@ -189,6 +199,7 @@ export async function addTextItem({
   color = DEFAULT_COLORS.drawingStroke,
   layer = LAYER_NAMES.TOKENS,
   user,
+  authorName = null,
   isGM = false,
   realtimeDb = rtdb
 }) {
@@ -206,7 +217,7 @@ export async function addTextItem({
       type: DRAWING_TYPES.TEXT,
       layer: effectiveLayer,
       authorId: user.uid,
-      authorName: user.displayName || user.email || "Pinguim",
+      authorName: resolveDrawingAuthorName(user, authorName),
       text: cleanText,
       fontSize: Math.max(8, Number(fontSize) || 24),
       fontFamily,

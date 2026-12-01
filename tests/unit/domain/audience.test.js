@@ -246,7 +246,15 @@ describe("domain/audience", () => {
       ).toBe(true);
     });
 
-    it("validates scoped notes and journal folders including GM transfer", () => {
+    it("validates scoped notes and journal folders including strict empty GM audience (SEG-7)", () => {
+      expect(
+        assertAudience({
+          scope: "gm",
+          ownerId: "gm_old",
+          visibleTo: [],
+          editableBy: []
+        }).ok
+      ).toBe(true);
       expect(
         assertAudience({
           scope: "gm",
@@ -254,7 +262,7 @@ describe("domain/audience", () => {
           visibleTo: ["gm_new"],
           editableBy: []
         }).ok
-      ).toBe(true);
+      ).toBe(false);
       expect(
         assertAudience({
           scope: "gm",

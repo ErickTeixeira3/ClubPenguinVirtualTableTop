@@ -57,19 +57,19 @@ function assertGmPermission(isGM, user, campaignId, actionMessage) {
   }
 }
 
-function resolveSceneAudience({ isPublic, visibleTo, gmId, fallback = null }) {
+function resolveSceneAudience({ isPublic, visibleTo, fallback = null }) {
   if (isPublic !== undefined) {
-    return isPublic ? ["ALL"] : [gmId];
+    return isPublic ? ["ALL"] : [];
   }
   if (Array.isArray(visibleTo)) {
     return visibleTo.includes("ALL")
       ? ["ALL"]
-      : computeAudience({ visibleTo: [gmId, ...visibleTo] }).visibleTo;
+      : computeAudience({ visibleTo }).visibleTo;
   }
   if (Array.isArray(fallback) && fallback.length > 0) {
     return fallback;
   }
-  return [gmId];
+  return [];
 }
 
 function normalizeGridInput(rawGrid, baseGrid = DEFAULT_GRID_CONFIG) {

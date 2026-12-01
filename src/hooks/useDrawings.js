@@ -14,12 +14,16 @@ import {
 import { notifyError } from "../services/notificationService.js";
 import { useAuth } from "../contexts/AuthContext";
 import { useCampaign } from "../contexts/CampaignContext";
+import { useOptionalMembers } from "../contexts/MembersContext";
 
 const EMPTY_DRAWINGS = Object.freeze([]);
 
 export function useDrawings(sceneId) {
   const { user } = useAuth();
   const { campaignId, campaign, isGM } = useCampaign();
+  const membersCtx = useOptionalMembers();
+  const authorName =
+    membersCtx?.myMember?.displayName || user?.displayName || "Pinguim";
   const [drawings, setDrawings] = useState(EMPTY_DRAWINGS);
   const [loadedSceneKey, setLoadedSceneKey] = useState(null);
 
@@ -58,6 +62,7 @@ export function useDrawings(sceneId) {
           width,
           layer,
           user,
+          authorName,
           isGM
         });
       } catch (err) {
@@ -65,7 +70,7 @@ export function useDrawings(sceneId) {
         return null;
       }
     },
-    [campaignId, sceneId, user, isGM]
+    [campaignId, sceneId, user, authorName, isGM]
   );
 
   const addShape = useCallback(
@@ -85,6 +90,7 @@ export function useDrawings(sceneId) {
           fillColor,
           layer,
           user,
+          authorName,
           isGM
         });
       } catch (err) {
@@ -92,7 +98,7 @@ export function useDrawings(sceneId) {
         return null;
       }
     },
-    [campaignId, sceneId, user, isGM]
+    [campaignId, sceneId, user, authorName, isGM]
   );
 
   const addTextItem = useCallback(
@@ -109,6 +115,7 @@ export function useDrawings(sceneId) {
           color,
           layer,
           user,
+          authorName,
           isGM
         });
       } catch (err) {
@@ -116,7 +123,7 @@ export function useDrawings(sceneId) {
         return null;
       }
     },
-    [campaignId, sceneId, user, isGM]
+    [campaignId, sceneId, user, authorName, isGM]
   );
 
   const updateTextItem = useCallback(

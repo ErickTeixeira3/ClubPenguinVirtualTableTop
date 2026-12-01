@@ -9,3 +9,7 @@ export function useMembers() {
   }
   return context;
 }
+
+export function useOptionalMembers() {
+  return useContext(MembersContext);
+}

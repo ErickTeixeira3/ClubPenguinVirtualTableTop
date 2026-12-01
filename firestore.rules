@@ -96,8 +96,8 @@ service cloud.firestore {
         'editableBy' in data &&
         data.editableBy is list && (
           (data.scope == 'gm' &&
-            !('ALL' in data.visibleTo) &&
-            !('ALL' in data.editableBy)) ||
+            data.visibleTo.size() == 0 &&
+            data.editableBy.size() == 0) ||
           (data.scope == 'party' &&
             hasValidOwnerAudience(data) &&
             'ALL' in data.visibleTo &&
@@ -371,10 +371,22 @@ service cloud.firestore {
 
       // Fichas de Personagem
       match /characters/{characterId} {
+        function hasValidCharacterAudience(data) {
+          return ('type' in data && data.type == 'npc')
+            ? ('ownerId' in data &&
+               data.ownerId is string &&
+               data.ownerId.size() > 0 &&
+               'visibleTo' in data &&
+               data.visibleTo is list &&
+               'editableBy' in data &&
+               data.editableBy is list)
+            : hasValidOwnerAudience(data);
+        }
+
         allow read: if isMember(campaignId) && canSeeResource(campaignId, resource.data);
         allow create: if (
             isGM(campaignId) &&
-            hasValidOwnerAudience(request.resource.data) &&
+            hasValidCharacterAudience(request.resource.data) &&
             !('scope' in request.resource.data) &&
             !('visibleToPlayers' in request.resource.data)
           ) || (
@@ -388,7 +400,7 @@ service cloud.firestore {
           );
         allow update: if (
             isGM(campaignId) &&
-            hasValidOwnerAudience(request.resource.data) &&
+            hasValidCharacterAudience(request.resource.data) &&
             !('visibleToPlayers' in request.resource.data)
           ) || (
             isMember(campaignId) &&
@@ -398,15 +410,22 @@ service cloud.firestore {
             'ownerId' in request.resource.data &&
             !('scope' in request.resource.data) &&
             !('visibleToPlayers' in request.resource.data) &&
-            (resource.data.ownerId == request.auth.uid ||
+            (
+              (
+                (!('type' in resource.data) || resource.data.type != 'npc') &&
+                resource.data.ownerId == request.auth.uid
+              ) ||
               ('editableBy' in resource.data &&
                 resource.data.editableBy is list &&
-                ('ALL' in resource.data.editableBy || request.auth.uid in resource.data.editableBy))) &&
+                ('ALL' in resource.data.editableBy || request.auth.uid in resource.data.editableBy))
+            ) &&
             !request.resource.data.diff(resource.data).affectedKeys().hasAny([
               'ownerId', 'visibleTo', 'editableBy', 'type', 'campaignId', 'scope'
             ]) &&
-            (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['folderId']) || isResourceOwner()) &&
-            (!touchesSoftDeleteFields() || isResourceOwner())
+            (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['folderId']) ||
+              ((!('type' in resource.data) || resource.data.type != 'npc') && isResourceOwner())) &&
+            (!touchesSoftDeleteFields() ||
+              ((!('type' in resource.data) || resource.data.type != 'npc') && isResourceOwner()))
           );
         // Exclusão física apenas pelo Mestre (a UI usa sempre Soft Delete)
         allow delete: if isGM(campaignId);
@@ -653,14 +672,31 @@ service cloud.firestore {
             data.characterId is string && data.characterId.size() > 0 &&
             data.sourceMessageId is string && data.sourceMessageId.size() > 0 &&
             data.costs is map && data.costs.keys().hasOnly(['hp', 'mp']) &&
-            (!('hp' in data.costs) || (data.costs.hp is number && data.costs.hp >= 0)) &&
-            (!('mp' in data.costs) || (data.costs.mp is number && data.costs.mp >= 0)) &&
+            (!('hp' in data.costs) || (data.costs.hp is number && data.costs.hp >= 0 && data.costs.hp <= 10000)) &&
+            (!('mp' in data.costs) || (data.costs.mp is number && data.costs.mp >= 0 && data.costs.mp <= 10000)) &&
             (data.itemId == null || (data.itemId is string && data.itemId.size() > 0)) &&
+            (
+              ('hp' in data.costs && data.costs.hp > 0) ||
+              ('mp' in data.costs && data.costs.mp > 0) ||
+              data.itemId != null
+            ) &&
             data.createdBy is string && data.createdBy.size() > 0 &&
             data.status in ['pending', 'applied'] &&
             (data.appliedBy == null || data.appliedBy is string) &&
             (data.appliedAt == null || data.appliedAt is timestamp) &&
             data.createdAt is timestamp;
+        }
+
+        function hasValidPendingCostSourceMessage(data) {
+          let msgPath = /databases/$(database)/documents/campaigns/$(campaignId)/messages/$(data.sourceMessageId);
+          let msg = getAfter(msgPath).data;
+          return existsAfter(msgPath) &&
+            msg.type == 'roll' &&
+            msg.sender is map &&
+            msg.sender.uid == request.auth.uid &&
+            msg.roll is map &&
+            msg.roll.allyCostOps is list &&
+            opId in msg.roll.allyCostOps;
         }
 
         function wasAppliedAtomically(data) {
@@ -685,7 +721,8 @@ service cloud.firestore {
           request.resource.data.status == 'pending' &&
           request.resource.data.appliedBy == null &&
           request.resource.data.appliedAt == null &&
-          request.resource.data.createdAt == request.time;
+          request.resource.data.createdAt == request.time &&
+          hasValidPendingCostSourceMessage(request.resource.data);
         allow update: if isMember(campaignId) &&
           resource.data.status == 'pending' &&
           request.resource.data.status == 'applied' &&

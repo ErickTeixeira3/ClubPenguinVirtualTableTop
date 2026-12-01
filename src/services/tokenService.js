@@ -38,6 +38,7 @@ import {
 } from "../domain/models/index.js";
 import {
   canUserWriteTokenProjection,
+  normalizeControlledByList,
   toControlledByMap
 } from "../domain/permissions.js";
 import { partitionTokensByFog } from "../engines/fog/index.js";
@@ -407,11 +408,10 @@ export async function spawnCharacterToken({
   const hidden = isGM ? requestedHidden : false;
 
   const ownerId = isGM ? char.ownerId || user.uid : user.uid;
-  const controlledBy = toControlledByMap([
-    campaign?.gmId,
-    char.ownerId,
-    isGM ? null : user.uid
-  ]);
+  const controlledBy =
+    kind === TOKEN_KINDS.PC
+      ? toControlledByMap([char.ownerId, isGM ? null : user.uid])
+      : toControlledByMap(spawnOptions?.controlledBy || []);
 
   const charImage = resolveCharacterTokenImage({
     tokenImage: char.token?.image || null,
@@ -1193,6 +1193,88 @@ export async function projectCharacterToSceneTokens({
   return { updatedCount };
 }
 
+export async function syncTransferredPcTokensOwnership({
+  campaignId,
+  sceneId,
+  characterId,
+  previousOwnerId = null,
+  newOwnerId,
+  publicTokens = null,
+  hiddenTokens = null,
+  user,
+  isGM = false,
+  realtimeDb = rtdb
+}) {
+  assertClientUpToDate();
+  if (!isGM || !campaignId || !sceneId || !characterId || !newOwnerId || !user?.uid) {
+    return { updatedCount: 0 };
+  }
+
+  const candidates = [];
+  if (Array.isArray(publicTokens) || Array.isArray(hiddenTokens)) {
+    for (const tok of publicTokens || []) {
+      if (tok && tok.kind === TOKEN_KINDS.PC && tok.characterId === characterId) {
+        candidates.push({ token: tok, inHiddenBucket: false });
+      }
+    }
+    for (const tok of hiddenTokens || []) {
+      if (tok && tok.kind === TOKEN_KINDS.PC && tok.characterId === characterId) {
+        candidates.push({ token: tok, inHiddenBucket: true });
+      }
+    }
+  } else {
+    const [pubSnap, hidSnap] = await Promise.all([
+      rtdbGet(ref(realtimeDb, sceneTokensPath(campaignId, sceneId))),
+      rtdbGet(ref(realtimeDb, sceneHiddenTokensPath(campaignId, sceneId)))
+    ]);
+    if (pubSnap.exists()) {
+      for (const [id, raw] of Object.entries(pubSnap.val() || {})) {
+        const parsed = tokenMapper.fromRtdb(raw, { id });
+        if (parsed && parsed.kind === TOKEN_KINDS.PC && parsed.characterId === characterId) {
+          candidates.push({ token: parsed, inHiddenBucket: false });
+        }
+      }
+    }
+    if (hidSnap.exists()) {
+      for (const [id, raw] of Object.entries(hidSnap.val() || {})) {
+        const parsed = tokenMapper.fromRtdb(raw, { id });
+        if (parsed && parsed.kind === TOKEN_KINDS.PC && parsed.characterId === characterId) {
+          candidates.push({ token: parsed, inHiddenBucket: true });
+        }
+      }
+    }
+  }
+
+  if (candidates.length === 0) {
+    return { updatedCount: 0 };
+  }
+
+  const multiUpdates = {};
+  let updatedCount = 0;
+  const nowTs = rtdbServerTimestamp();
+
+  for (const { token, inHiddenBucket } of candidates) {
+    const existingControllers = normalizeControlledByList(token.controlledBy);
+    const filteredControllers =
+      previousOwnerId && previousOwnerId !== newOwnerId
+        ? existingControllers.filter((uid) => uid !== previousOwnerId)
+        : existingControllers;
+    const nextControlledBy = toControlledByMap([...filteredControllers, newOwnerId]);
+    const targetPath = inHiddenBucket
+      ? hiddenTokenPath(campaignId, sceneId, token.id)
+      : tokenPath(campaignId, sceneId, token.id);
+    const relPath = relativeToCampaign(campaignId, targetPath);
+    multiUpdates[`${relPath}/ownerId`] = newOwnerId;
+    multiUpdates[`${relPath}/controlledBy`] = nextControlledBy;
+    multiUpdates[`${relPath}/updatedAt`] = nowTs;
+    multiUpdates[`${relPath}/updatedBy`] = user.uid;
+    updatedCount += 1;
+  }
+
+  await rtdbUpdate(ref(realtimeDb, campaignRtdbRootPath(campaignId)), multiUpdates);
+  return { updatedCount };
+}
+
 export async function reconcileScenePcProjections({
   campaignId,
   sceneId,
@@ -1219,6 +1301,7 @@ export async function reconcileScenePcProjections({
   }
 
   const staleCharIds = new Set();
+  const ownershipMismatchCharIds = new Map();
   const allEntries = [
     ...(publicTokens || []).map((token) => ({ token, inHiddenBucket: false })),
     ...(isGM ? (hiddenTokens || []).map((token) => ({ token, inHiddenBucket: true })) : [])
@@ -1235,6 +1318,12 @@ export async function reconcileScenePcProjections({
     ) {
       staleCharIds.add(ch.id);
     }
+    if (isGM && ch.ownerId && token.ownerId !== ch.ownerId) {
+      ownershipMismatchCharIds.set(ch.id, {
+        previousOwnerId: token.ownerId || null,
+        newOwnerId: ch.ownerId
+      });
+    }
   }
 
   let updatedCount = 0;
@@ -1249,6 +1338,22 @@ export async function reconcileScenePcProjections({
       isGM,
       realtimeDb,
       firestoreDb
+    });
+    updatedCount += res.updatedCount;
+  }
+
+  for (const [charId, mismatch] of ownershipMismatchCharIds.entries()) {
+    const res = await syncTransferredPcTokensOwnership({
+      campaignId,
+      sceneId,
+      characterId: charId,
+      previousOwnerId: mismatch.previousOwnerId,
+      newOwnerId: mismatch.newOwnerId,
+      publicTokens,
+      hiddenTokens,
+      user,
+      isGM,
+      realtimeDb
     });
     updatedCount += res.updatedCount;
   }

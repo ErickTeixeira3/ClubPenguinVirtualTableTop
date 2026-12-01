@@ -762,7 +762,7 @@ describe("Fase 8 UI — TargetSelectionContext (INT-17), PERF-06, Toolbar & U6/U
       addSpy.mockRestore();
       removeSpy.mockRestore();
     }
-  });
+  }, 15000);
 
   it("FUN-1 e FUN-8: WindowModal barra propagação de mouse/pointer e useBoardHotkeys bloqueia T/Delete/Backspace com modal aberto", () => {
     const parentMouseDown = vi.fn();

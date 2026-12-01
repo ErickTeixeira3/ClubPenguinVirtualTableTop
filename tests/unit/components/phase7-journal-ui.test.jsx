@@ -470,4 +470,65 @@ describe("Fase 7 UI — JournalGraphWebView (zoom wheel não-passivo, permissão
     expect(onCloneToTarget).toHaveBeenCalledTimes(2);
     expect(screen.getByText("✓ Clonado!")).toBeTruthy();
   });
+
+  it("INT-3: NoteEditorModal exibe conflito de rev e recarrega versão atual ao clicar em Recarregar", async () => {
+    const updatedNote = {
+      ...partyOwnerNote,
+      title: "Versão do Outro Jogador",
+      rev: 5
+    };
+    const onSave = vi.fn(async () => ({
+      ok: false,
+      reason: "conflict",
+      error: "Outro jogador salvou uma versão mais recente deste card."
+    }));
+
+    const { container, rerender } = render(
+      <NoteEditorModal
+        note={{ ...partyOwnerNote, rev: 3 }}
+        currentUserId="p1"
+        isGM={false}
+        playersList={[]}
+        accessibleNotes={[partyOwnerNote]}
+        accessibleFolders={[]}
+        characters={[]}
+        onSave={onSave}
+        onClose={() => {}}
+      />
+    );
+
+    const titleInput = screen.getByPlaceholderText("Título do Card");
+    fireEvent.change(titleInput, { target: { value: "Minha Edição Local" } });
+
+    const form = container.ownerDocument.querySelector("form");
+    await act(async () => {
+      fireEvent.submit(form);
+    });
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave.mock.calls[0][0].expectedRev).toBe(3);
+    expect(
+      screen.getByText("Outro jogador salvou uma versão mais recente deste card.")
+    ).toBeTruthy();
+
+    rerender(
+      <NoteEditorModal
+        note={updatedNote}
+        currentUserId="p1"
+        isGM={false}
+        playersList={[]}
+        accessibleNotes={[updatedNote]}
+        accessibleFolders={[]}
+        characters={[]}
+        onSave={onSave}
+        onClose={() => {}}
+      />
+    );
+
+    const reloadBtn = screen.getByText("Recarregar versão atual");
+    fireEvent.click(reloadBtn);
+
+    expect(screen.getByPlaceholderText("Título do Card").value).toBe("Versão do Outro Jogador");
+    expect(screen.queryByText("Recarregar versão atual")).toBeNull();
+  });
 });

@@ -42,6 +42,12 @@ import {
   noteDocPath
 } from "../infra/firestorePaths.js";
 import { createId } from "../infra/ids.js";
+import {
+  buildCharacterFolderPlacementPatch,
+  buildCharacterOwnershipTransferData,
+  buildCharacterSoftDeletePatch,
+  moveCharacterToFolderAndOwner
+} from "./characterService.js";
 import { grantMediaAudience } from "./mediaService.js";
 import { assertClientUpToDate } from "./runtimeConfigService.js";
 import { subscribeVisibleCollection } from "./visibilityService.js";
@@ -659,36 +665,42 @@ export async function transferFolderOwnership({
     });
   }
 
+  const transferredCharacters = [];
   for (const ch of affectedChars) {
-    const audience = computeAudience({
-      ownerId: cleanOwnerId,
-      gmId: resolvedGmId,
-      visibleTo: ch.visibleTo,
-      editableBy: ch.editableBy
+    const transferData = buildCharacterOwnershipTransferData({
+      currentChar: ch,
+      newOwnerId: cleanOwnerId
     });
     await grantCharacterMediaAudienceIfNeeded({
       campaignId,
       targetChar: ch,
-      visibleTo: audience.visibleTo,
+      visibleTo: transferData.visibleTo,
       firestoreDb
     });
     ops.push({
       kind: "update",
       path: characterDocPath(campaignId, ch.id),
       data: {
-        ownerId: cleanOwnerId,
-        visibleTo: audience.visibleTo,
-        editableBy: audience.editableBy,
+        ownerId: transferData.ownerId,
+        visibleTo: transferData.visibleTo,
+        editableBy: transferData.editableBy,
         rev: increment(1),
         updatedAt: serverTimestamp()
       }
+    });
+    transferredCharacters.push({
+      id: ch.id,
+      type: ch.type,
+      previousOwnerId: transferData.previousOwnerId,
+      newOwnerId: transferData.ownerId
     });
   }
 
   await commitSingleWriteBatch(firestoreDb, ops);
   return {
     folderIds: subtreeIds,
-    characterIds: affectedChars.map((c) => c.id)
+    characterIds: affectedChars.map((c) => c.id),
+    transferredCharacters
   };
 }
 
@@ -814,7 +826,7 @@ export async function moveItemToFolder({
   campaignId,
   user,
   isGM = false,
-  gmId = null,
+  gmId: _gmId = null,
   domain,
   itemId,
   item,
@@ -878,32 +890,14 @@ export async function moveItemToFolder({
       throw placementCheck.errors[0];
     }
 
-    const updatePayload = {
+    return moveCharacterToFolderAndOwner({
+      firestoreDb,
+      campaignId,
+      charId: cleanItemId,
       folderId: cleanFolderId,
-      rev: increment(1),
-      updatedAt: serverTimestamp()
-    };
-
-    if (nextOwnerId && nextOwnerId !== item.ownerId) {
-      const audience = computeAudience({
-        ownerId: nextOwnerId,
-        gmId: trimString(gmId) || user.uid,
-        visibleTo: item.visibleTo,
-        editableBy: item.editableBy
-      });
-      await grantCharacterMediaAudienceIfNeeded({
-        campaignId,
-        targetChar: item,
-        visibleTo: audience.visibleTo,
-        firestoreDb
-      });
-      updatePayload.ownerId = nextOwnerId;
-      updatePayload.visibleTo = audience.visibleTo;
-      updatePayload.editableBy = audience.editableBy;
-    }
-
-    await updateDoc(doc(firestoreDb, characterDocPath(campaignId, cleanItemId)), updatePayload);
-    return { itemId: cleanItemId, folderId: cleanFolderId, ownerId: nextOwnerId };
+      newOwnerId: nextOwnerId,
+      currentChar: item
+    });
   }
 
   if (!canEditResource(item, { uid: user.uid, isGM })) {
@@ -1021,11 +1015,7 @@ export async function deleteFolder({
           ops.push({
             kind: "update",
             path: characterDocPath(campaignId, item.id),
-            data: {
-              folderId: parentDestination,
-              rev: increment(1),
-              updatedAt: serverTimestamp()
-            }
+            data: buildCharacterFolderPlacementPatch(parentDestination)
           });
         }
       } else if (canEditResource(item, { uid: user.uid, isGM })) {
@@ -1123,16 +1113,16 @@ export async function deleteFolder({
         : noteDocPath(campaignId, item.id);
 
     if (canDeleteResource(item, { uid: user.uid, isGM })) {
-      const payload = {
-        campaignId,
-        isDeleted: true,
-        deletedAt: serverTimestamp(),
-        deletedBy: user.uid,
-        updatedAt: serverTimestamp()
-      };
-      if (domain === FOLDER_DOMAINS.CHARACTER) {
-        payload.rev = increment(1);
-      }
+      const payload =
+        domain === FOLDER_DOMAINS.CHARACTER
+          ? buildCharacterSoftDeletePatch({ campaignId, uid: user.uid })
+          : {
+              campaignId,
+              isDeleted: true,
+              deletedAt: serverTimestamp(),
+              deletedBy: user.uid,
+              updatedAt: serverTimestamp()
+            };
       ops.push({ kind: "update", path: itemPath, data: payload });
     } else if (
       domain === FOLDER_DOMAINS.JOURNAL &&

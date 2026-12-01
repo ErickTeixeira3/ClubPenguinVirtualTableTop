@@ -541,8 +541,8 @@ describe("B2 — Autoridade do Mestre e revogação", () => {
         title: "Segredo da Campanha",
         ownerId: "gm_a",
         scope: "gm",
-        visibleTo: ["gm_a"],
-        editableBy: ["gm_a"],
+        visibleTo: [],
+        editableBy: [],
         isDeleted: false
       })
     );
@@ -555,8 +555,8 @@ describe("B2 — Autoridade do Mestre e revogação", () => {
         folderType: "journal",
         scope: "gm",
         ownerId: "gm_a",
-        visibleTo: ["gm_a"],
-        editableBy: ["gm_a"],
+        visibleTo: [],
+        editableBy: [],
         isDeleted: false
       })
     );
@@ -986,5 +986,176 @@ describe("Integração Auth Emulator + reloadCurrentUser + assignGM concorrente"
 
     expect((await rtdbGet(rtdbRef(playerBRt, rt("meta/gmId")))).val()).toBe("player_b");
     expect((await rtdbGet(rtdbRef(playerBRt, rt("meta/pendingGm")))).exists()).toBe(false);
+  });
+
+  it("SEG-7 e SEG-1: scope='gm' exige listas vazias e assignGM corta acesso do ex-GM a NPCs, cenas privadas e tokenSecrets", async () => {
+    await seedCampaignWithGm("gm_a");
+    await seedMember("player_b", "Novo Mestre B");
+    await seedMember("player_c", "Jogador C");
+
+    const gmAFs = fsAs("gm_a");
+    const gmARt = rtAs("gm_a");
+    const playerBFs = fsAs("player_b");
+    const playerCFs = fsAs("player_c");
+    const playerCRt = rtAs("player_c");
+
+    // SEG-7: nota/pasta scope='gm' com UID em visibleTo/editableBy é rejeitada mesmo para o GM
+    await assertFails(
+      setDoc(doc(gmAFs, `campaigns/${CAMPAIGN}/notes/n_gm_nonempty`), {
+        title: "Vazamento",
+        ownerId: "gm_a",
+        scope: "gm",
+        visibleTo: ["gm_a"],
+        editableBy: [],
+        isDeleted: false
+      })
+    );
+    await assertFails(
+      setDoc(doc(gmAFs, `campaigns/${CAMPAIGN}/folders/f_gm_nonempty`), {
+        name: "Pasta Vazamento",
+        domain: "journal",
+        scope: "gm",
+        ownerId: "gm_a",
+        visibleTo: [],
+        editableBy: ["gm_a"],
+        isDeleted: false
+      })
+    );
+
+    // GM A cria NPC privado (visibleTo: [], editableBy: []), NPC compartilhado com C e cena privada
+    await assertSucceeds(
+      setDoc(doc(gmAFs, `campaigns/${CAMPAIGN}/characters/npc_priv`), {
+        campaignId: CAMPAIGN,
+        type: "npc",
+        ownerId: "gm_a",
+        visibleTo: [],
+        editableBy: [],
+        name: "Vilão",
+        isDeleted: false
+      })
+    );
+    await assertSucceeds(
+      setDoc(doc(gmAFs, `campaigns/${CAMPAIGN}/characters/npc_shared`), {
+        campaignId: CAMPAIGN,
+        type: "npc",
+        ownerId: "gm_a",
+        visibleTo: ["player_c"],
+        editableBy: ["player_c"],
+        name: "Aliado",
+        isDeleted: false
+      })
+    );
+    await assertSucceeds(
+      setDoc(doc(gmAFs, `campaigns/${CAMPAIGN}/scenes/sc_priv`), {
+        campaignId: CAMPAIGN,
+        name: "Sala Secreta",
+        visibleTo: [],
+        mapImage: { image: { mediaId: null, url: null }, mimeType: null, widthPx: 1920, heightPx: 1080 },
+        grid: { enabled: true, snapToGrid: true, cellSizePx: 64, offsetX: 0, offsetY: 0, color: "#fff", opacity: 0.3 },
+        fogDefaults: { enabled: false, defaultOpaque: false },
+        isDeleted: false
+      })
+    );
+    await assertSucceeds(
+      rtdbUpdate(rtdbRef(gmARt, rt("")), {
+        "tokens/s1/tok_npc_priv": {
+          id: "tok_npc_priv",
+          kind: "npc",
+          ownerId: "gm_a",
+          controlledBy: {},
+          layer: "tokens",
+          hidden: false,
+          x: 0,
+          y: 0,
+          sizeInCells: 1,
+          rotation: 0,
+          ringColor: "#ff0000",
+          showName: true,
+          rev: 0
+        },
+        "tokenSecrets/s1/tok_npc_priv": {
+          defense: 16,
+          showBarsToPlayers: false,
+          hp: { current: 20, max: 20 }
+        },
+        "tokens/s1/tok_npc_shared": {
+          id: "tok_npc_shared",
+          kind: "npc",
+          ownerId: "gm_a",
+          controlledBy: { player_c: true },
+          layer: "tokens",
+          hidden: false,
+          x: 64,
+          y: 0,
+          sizeInCells: 1,
+          rotation: 0,
+          ringColor: "#00ff00",
+          showName: true,
+          rev: 0
+        },
+        "tokenSecrets/s1/tok_npc_shared": {
+          defense: 12,
+          showBarsToPlayers: true,
+          hp: { current: 10, max: 10 }
+        }
+      })
+    );
+
+    // Transfere Mestre de gm_a -> player_b
+    await assignGM({
+      campaignId: CAMPAIGN,
+      currentGmId: "gm_a",
+      targetUid: "player_b",
+      firestoreDb: gmAFs,
+      realtimeDb: gmARt
+    });
+
+    // Ex-GM gm_a perde acesso a NPC privado, cena privada, tokenSecrets e token NPC no RTDB
+    await assertFails(getDoc(doc(gmAFs, `campaigns/${CAMPAIGN}/characters/npc_priv`)));
+    await assertFails(updateDoc(doc(gmAFs, `campaigns/${CAMPAIGN}/characters/npc_priv`), { name: "Hack" }));
+    await assertFails(getDoc(doc(gmAFs, `campaigns/${CAMPAIGN}/scenes/sc_priv`)));
+    await assertFails(rtdbGet(rtdbRef(gmARt, rt("tokenSecrets/s1/tok_npc_priv"))));
+    await assertFails(rtdbSet(rtdbRef(gmARt, rt("tokens/s1/tok_npc_priv/x")), 128));
+    await assertFails(rtdbSet(rtdbRef(gmARt, rt("tokens/s1/tok_npc_priv")), null));
+
+    // Novo Mestre B acessa tudo; jogador C mantém acesso explícito ao NPC/token compartilhado
+    await assertSucceeds(getDoc(doc(playerBFs, `campaigns/${CAMPAIGN}/characters/npc_priv`)));
+    await assertSucceeds(getDoc(doc(playerBFs, `campaigns/${CAMPAIGN}/scenes/sc_priv`)));
+    await assertSucceeds(getDoc(doc(playerCFs, `campaigns/${CAMPAIGN}/characters/npc_shared`)));
+    await assertSucceeds(updateDoc(doc(playerCFs, `campaigns/${CAMPAIGN}/characters/npc_shared`), { name: "Aliado Editado" }));
+    await assertSucceeds(rtdbGet(rtdbRef(playerCRt, rt("tokenSecrets/s1/tok_npc_shared"))));
+    await assertSucceeds(rtdbSet(rtdbRef(playerCRt, rt("tokens/s1/tok_npc_shared/x")), 128));
+  });
+
+  it("INT-10: joinWithInvite recupera bootstrap RTDB ausente quando usuário é gmId e platformAdmin", async () => {
+    await seed(async (ctx) => {
+      const fs = ctx.firestore();
+      await setDoc(doc(fs, "platformAdmins/gm_boot"), { uid: "gm_boot" });
+      await setDoc(doc(fs, `campaigns/${CAMPAIGN}`), {
+        campaignId: CAMPAIGN,
+        name: "Campanha Sem RTDB",
+        gmId: "gm_boot",
+        activeSceneId: null,
+        schemaVersion: 2
+      });
+      await setDoc(doc(fs, `campaigns/${CAMPAIGN}/members/gm_boot`), {
+        uid: "gm_boot",
+        campaignId: CAMPAIGN,
+        displayName: "Mestre Boot",
+        avatar: { mediaId: null, url: null },
+        activeCharacterId: null
+      });
+      await ctx.database().ref("platformAdmins/gm_boot").set(true);
+    });
+
+    const res = await joinWithInvite({
+      campaignId: CAMPAIGN,
+      user: { uid: "gm_boot", email: "gmboot@example.com", emailVerified: true },
+      firestoreDb: fsAs("gm_boot"),
+      realtimeDb: rtAs("gm_boot")
+    });
+    expect(res.status).toBe("already_member");
+    expect((await rtdbGet(rtdbRef(rtAs("gm_boot"), rt("meta/gmId")))).val()).toBe("gm_boot");
+    expect((await rtdbGet(rtdbRef(rtAs("gm_boot"), rt("meta/members/gm_boot")))).val()).toBe(true);
   });
 });

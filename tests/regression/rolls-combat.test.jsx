@@ -275,7 +275,7 @@ describe("A24-A27: avatares e identidade do remetente", () => {
 });
 
 describe("A33: token criado por quem não é Mestre", () => {
-  it("controlledBy em mapa inclui o Mestre e o dono da ficha; o dono do token é quem criou", async () => {
+  it("controlledBy em mapa inclui apenas o dono da ficha (sem gmId, SEG-1); o dono do token é quem criou", async () => {
     const token = await combatService.spawnCharacterTokenToScene({
       campaignId: "main-table",
       campaign: { gmId: "gm1" },
@@ -285,7 +285,7 @@ describe("A33: token criado por quem não é Mestre", () => {
       activeScene: { id: "s1" },
       char: { id: "pc1", ownerId: "owner1", type: "pc", name: "Herói" }
     });
-    expect(token.controlledBy).toEqual({ gm1: true, owner1: true });
+    expect(token.controlledBy).toEqual({ owner1: true });
     expect(token.ownerId).toBe("owner1");
     expect(fakeDb.writes[0]).toMatchObject({ store: "rtdb", op: "set", path: `vtt_realtime/main-table/tokens/s1/${token.id}` });
   });

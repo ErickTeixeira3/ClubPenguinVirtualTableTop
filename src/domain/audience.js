@@ -1,4 +1,5 @@
 import {
+  CHARACTER_TYPES,
   FOLDER_DOMAINS,
   MESSAGE_VISIBILITY,
   NOTE_SCOPES
@@ -77,6 +78,7 @@ function validateAudienceArray(value, fieldName, { allowEmpty = true } = {}) {
 
 export function computeAudience({
   ownerId,
+  type = null,
   scope,
   visibleTo,
   editableBy,
@@ -144,6 +146,13 @@ export function computeAudience({
       field: "scope",
       value: scope
     });
+  }
+
+  if (type === CHARACTER_TYPES.NPC) {
+    return {
+      visibleTo: baseVis,
+      editableBy: baseEdit
+    };
   }
 
   if (cleanOwner) {
@@ -280,17 +289,17 @@ function validateScopedAudience(entity) {
   const editableBy = Array.isArray(entity.editableBy) ? entity.editableBy : [];
 
   if (entity.scope === NOTE_SCOPES.GM) {
-    if (visibleTo.includes("ALL")) {
+    if (visibleTo.length > 0) {
       errors.push(
-        makeAudienceError('GM-scoped entity must not include "ALL" in visibleTo.', {
+        makeAudienceError("GM-scoped entity must have an empty visibleTo list.", {
           field: "visibleTo",
           scope: entity.scope
         })
       );
     }
-    if (editableBy.includes("ALL")) {
+    if (editableBy.length > 0) {
       errors.push(
-        makeAudienceError('GM-scoped entity must not include "ALL" in editableBy.', {
+        makeAudienceError("GM-scoped entity must have an empty editableBy list.", {
           field: "editableBy",
           scope: entity.scope
         })
@@ -378,6 +387,10 @@ function validateOwnerAudience(entity) {
 
   const visibleTo = Array.isArray(entity.visibleTo) ? entity.visibleTo : [];
   const editableBy = Array.isArray(entity.editableBy) ? entity.editableBy : [];
+
+  if (entity.type === CHARACTER_TYPES.NPC) {
+    return errors;
+  }
 
   if (ownerId && !visibleTo.includes(ownerId)) {
     errors.push(
