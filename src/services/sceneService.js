@@ -35,7 +35,7 @@ import {
   compressImageToWebP,
   formatBytes
 } from "../infra/imageCompression.js";
-import { readSceneFog } from "./fogService.js";
+import { initializeSceneFog, readSceneFog } from "./fogService.js";
 import {
   grantMediaAudience,
   uploadCompressedMedia
@@ -158,7 +158,8 @@ export async function createScene({
   grid = DEFAULT_GRID_CONFIG,
   fogDefaults = DEFAULT_FOG_DEFAULTS,
   ambientAudio = null,
-  firestoreDb = db
+  firestoreDb = db,
+  realtimeDb = rtdb
 }) {
   assertClientUpToDate();
   assertGmPermission(isGM, user, campaignId, "Apenas o Mestre pode criar cenas.");
@@ -245,6 +246,16 @@ export async function createScene({
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp()
   });
+
+  if (finalScene.fogDefaults?.enabled === true) {
+    await initializeSceneFog({
+      campaignId,
+      sceneId,
+      enabled: true,
+      isGM,
+      realtimeDb
+    });
+  }
 
   return sceneId;
 }
@@ -525,6 +536,7 @@ export async function activateScene({
     readSceneFog({
       campaignId,
       sceneId,
+      fogDefaults: target?.fogDefaults || null,
       realtimeDb
     })
   ]);

@@ -108,7 +108,6 @@ export default function ChatComposer({
           character: targetCharacter,
           senderName: currentIdentity.name,
           senderImage: currentIdentity.image,
-          senderPhotoURL: currentIdentity.senderPhotoURL,
           visibility: rollVisibility
         });
         return;

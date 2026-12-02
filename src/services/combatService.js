@@ -5,7 +5,7 @@ import { computeModifiedEffectValue } from "../engines/combat/index.js";
 import { systemClock } from "../infra/clock.js";
 import { db } from "../infra/firebase.js";
 import { characterDocPath, messageDocPath } from "../infra/firestorePaths.js";
-import { createDeterministicSaveId, createId } from "../infra/ids.js";
+import { createId } from "../infra/ids.js";
 import {
   pruneRecentOps,
   runFirestoreIdempotentTransaction
@@ -26,10 +26,10 @@ import {
 } from "./tokenService.js";
 
 /**
- * Fase 3.1 / Fase 8: regra única "matriz GM/NPC vs. PC" (Princípio 6). Uma ficha é matriz quando é NPC
- * ou pertence ao Mestre; um token é instância de matriz/livre quando `kind === "npc" | "free"` ou legado `isGmToken`.
+ * Regra única "matriz GM/NPC vs. PC" (Princípio 6). Uma ficha é matriz quando é NPC
+ * ou pertence ao Mestre; um token é instância de matriz/livre quando `kind === "npc" | "free"`.
  */
-export function isGmTemplateCharacter(character, campaign, token = null) {
+function isGmTemplateCharacter(character, campaign, token = null) {
   return Boolean(
     token?.kind === "npc" ||
       token?.kind === "free" ||
@@ -296,32 +296,6 @@ export async function executeChatRollMessage(options = {}) {
   });
 
   return sagaResult.payload;
-}
-
-export async function executeSavingThrowSaga({
-  saveId,
-  requestMessageId,
-  roll,
-  messagePayload = {},
-  ...sagaOptions
-}) {
-  if (!saveId || !requestMessageId) {
-    throw new AppError(
-      ERROR_CODES.MISSING_REQUIRED_FIELD,
-      "saveId e requestMessageId são obrigatórios."
-    );
-  }
-  return executeCostedRollSaga({
-    ...sagaOptions,
-    messageId: createDeterministicSaveId(saveId),
-    messagePayload: {
-      ...messagePayload,
-      roll: {
-        ...(roll || {}),
-        respondsTo: { messageId: requestMessageId, saveId }
-      }
-    }
-  });
 }
 
 /**
@@ -625,10 +599,6 @@ export async function recoverActorPendingSagas({
   });
 }
 
-export function createCombatEffectOpId() {
-  return createId(ID_PREFIXES.OPERATION);
-}
-
 /**
  * GM-only effect command for message v2. The target comes exclusively from
  * the immutable message snapshot; UI selection can never redirect it.
@@ -667,7 +637,7 @@ export async function applyCombatEffect({
   if (targetToken?.id && targetToken.id !== target.tokenId) {
     throw new AppError(ERROR_CODES.INVALID_REFERENCE, "Token alvo divergente da mensagem.");
   }
-  const resolvedOpId = opId || createCombatEffectOpId();
+  const resolvedOpId = opId || createId(ID_PREFIXES.OPERATION);
   const computed = computeModifiedEffectValue({
     baseValue,
     scaleMode,
@@ -913,12 +883,8 @@ export async function syncTokenUpdatesToCharacter({
     ["hp", "hpCurrent", "hpMax", 25],
     ["mp", "mpCurrent", "mpMax", 15],
   ]) {
-    const hasBars =
-      updatedFields.bars &&
-      (curField in updatedFields.bars || maxField in updatedFields.bars);
-    const hasFlat = curField in updatedFields || maxField in updatedFields;
-    if (!hasBars && !hasFlat) continue;
-    const srcObj = hasBars ? updatedFields.bars : updatedFields;
+    const srcObj = updatedFields.bars;
+    if (!srcObj || !(curField in srcObj || maxField in srcObj)) continue;
     const existingRes = char.resources?.[resKey];
     if (!existingRes) {
       const nextCurrent =
@@ -961,22 +927,6 @@ export async function syncTokenUpdatesToCharacter({
   if ("image" in updatedFields && updatedFields.image && typeof updatedFields.image === "object") {
     const nextMediaId = updatedFields.image.mediaId || null;
     const nextUrl = nextMediaId ? null : updatedFields.image.url || null;
-    charUpdates["token.image"] = {
-      mediaId: nextMediaId,
-      url: nextUrl,
-    };
-  } else if ("mediaId" in updatedFields || "externalUrl" in updatedFields) {
-    const nextMediaId =
-      "mediaId" in updatedFields
-        ? updatedFields.mediaId || null
-        : updatedFields.externalUrl
-          ? null
-          : char.token?.image?.mediaId || null;
-    const nextUrl = nextMediaId
-      ? null
-      : "externalUrl" in updatedFields
-        ? updatedFields.externalUrl || null
-        : char.token?.image?.url || null;
     charUpdates["token.image"] = {
       mediaId: nextMediaId,
       url: nextUrl,

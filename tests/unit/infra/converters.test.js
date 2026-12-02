@@ -279,10 +279,9 @@ describe("rtdbMappers", () => {
     const split = splitTokenDoc({
       id: "t1",
       ownerId: "gm1",
-      isGmToken: true,
-      defense: 15,
-      hpCurrent: 8,
-      hpMax: 12
+      kind: "npc",
+      bars: { hpCurrent: 8, hpMax: 12 },
+      secrets: { defense: 15, hp: { current: 8, max: 12 } }
     });
     expect(split.publicDoc.bars.hpCurrent).toBe(8);
     expect(split.secretDoc.defense).toBe(15);

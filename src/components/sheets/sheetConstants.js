@@ -18,11 +18,11 @@ export const TRIGGER_TYPE_OPTIONS = Object.freeze([
 ]);
 
 export const EFFECT_TYPE_OPTIONS = Object.freeze([
-  { id: EFFECT_TYPES.DAMAGE, label: "Dano (PV)", resourceKey: "hp", deltaSign: -1 },
-  { id: EFFECT_TYPES.HEAL, label: "Cura (PV)", resourceKey: "hp", deltaSign: 1 },
-  { id: EFFECT_TYPES.MP_DAMAGE, label: "Dreno de Energia (PE)", resourceKey: "mp", deltaSign: -1 },
-  { id: EFFECT_TYPES.MP_HEAL, label: "Recuperar Energia (PE)", resourceKey: "mp", deltaSign: 1 },
-  { id: EFFECT_TYPES.UTILITY, label: "Utilidade / Condição", resourceKey: null, deltaSign: 0 }
+  { id: EFFECT_TYPES.DAMAGE, label: "Dano (PV)" },
+  { id: EFFECT_TYPES.HEAL, label: "Cura (PV)" },
+  { id: EFFECT_TYPES.MP_DAMAGE, label: "Dreno de Energia (PE)" },
+  { id: EFFECT_TYPES.MP_HEAL, label: "Recuperar Energia (PE)" },
+  { id: EFFECT_TYPES.UTILITY, label: "Utilidade / Condição" }
 ]);
 
 export const SKILL_RANGE_TYPE_OPTIONS = Object.freeze([
@@ -66,10 +66,7 @@ export function resolveItemIcon(item) {
 }
 
 export function toSortedEntries(collection, keyField = "id") {
-  if (Array.isArray(collection)) {
-    return collection.filter(Boolean);
-  }
-  if (!collection || typeof collection !== "object") {
+  if (!collection || typeof collection !== "object" || Array.isArray(collection)) {
     return [];
   }
   return Object.entries(collection)

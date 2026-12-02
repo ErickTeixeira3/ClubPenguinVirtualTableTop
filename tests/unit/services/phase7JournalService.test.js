@@ -497,4 +497,43 @@ describe("Phase 7 — journalService v2", () => {
     expect(conflictRes).toMatchObject({ ok: false, reason: "conflict", currentRev: 4 });
     expect(fakeDb.writes).toEqual([]);
   });
+
+  it("ERR-4: clone/share/revoke/softDelete retornam { ok: false, reason, error } padronizados em PT-BR", async () => {
+    const invClone = await journalService.cloneJournalNoteToTarget({
+      campaignId: "",
+      user: { uid: "u_1" },
+      sourceNote: null
+    });
+    expect(invClone).toMatchObject({ ok: false, reason: "invalid-input" });
+    expect(invClone.error).toBeTruthy();
+
+    const deniedShare = await journalService.shareJournalNoteWithTarget({
+      campaignId: "camp_1",
+      user: { uid: "u_2" },
+      isGM: false,
+      note: { id: "n1", ownerId: "u_1", scope: "player", visibleTo: ["u_1"], editableBy: ["u_1"] },
+      noteId: "n1",
+      target: "u_3"
+    });
+    expect(deniedShare).toMatchObject({ ok: false, reason: "permission-denied" });
+
+    const deniedRevoke = await journalService.revokeJournalNoteAccess({
+      campaignId: "camp_1",
+      user: { uid: "u_2" },
+      isGM: false,
+      note: { id: "n1", ownerId: "u_1", scope: "player", visibleTo: ["u_1"], editableBy: ["u_1"] },
+      noteId: "n1",
+      target: "u_1"
+    });
+    expect(deniedRevoke).toMatchObject({ ok: false, reason: "permission-denied" });
+
+    const deniedDelete = await journalService.softDeleteJournalNote({
+      campaignId: "camp_1",
+      user: { uid: "u_2" },
+      isGM: false,
+      note: { id: "n1", ownerId: "u_1", scope: "player", visibleTo: ["u_1"], editableBy: ["u_1"] },
+      noteId: "n1"
+    });
+    expect(deniedDelete).toMatchObject({ ok: false, reason: "permission-denied" });
+  });
 });

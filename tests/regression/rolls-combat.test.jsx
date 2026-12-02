@@ -86,16 +86,24 @@ describe("A15/A18/A19: atalhos e seletor de tipo", () => {
         handleDemarcateArea={noop}
         onUpdateCharacter={noop}
         pinToRollGroup={noop}
-        rollsForm={{
-          newGroupName: "", setNewGroupName: noop, setNewCustomRollOpen: noop, importFromSheetOpen: false,
-          setImportFromSheetOpen: noop, newCustomRollOpen: true, crName: "", setCrName: noop,
-          setShowRollIconPicker: noop, crIcon: "sword", showRollIconPicker: false, setCrIcon: noop,
-          crColor: "#02529c", setCrColor: noop, crHit: "1d20", setCrHit: noop, crEffect: "", setCrEffect: noop,
-          crCostRes: "mp", setCrCostRes: noop, crCostAmt: 0, setCrCostAmt: noop, crEffectType: "damage",
-          setCrEffectType: noop, crRollKind: "attack", setCrRollKind: noop, setEditingRollIconTarget: noop,
-          setHotbarModalRoll: noop, crSaveEnabled: false, crSaveDc: "12", crSaveAttr: "vigor", crSaveDesc: "",
-          setCrSaveEnabled: noop, setCrSaveDc: noop, setCrSaveAttr: noop, setCrSaveDesc: noop
+        rollsState={{
+          newGroupName: "",
+          newCustomRollOpen: true,
+          importFromSheetOpen: false,
+          crName: "",
+          crIcon: "sword",
+          showRollIconPicker: false,
+          crColor: "#02529c",
+          crHit: "1d20",
+          crEffect: "",
+          crCostRes: "mp",
+          crCostAmt: 0,
+          crEffectType: "damage",
+          crRollKind: ROLL_KINDS.ATTACK,
+          confirmDelete: null,
+          formError: null
         }}
+        dispatchRolls={noop}
       />
     );
     expect(html).toContain(`<option value="${ROLL_KINDS.ATTACK}" selected="">Ataque</option>`);
@@ -156,9 +164,10 @@ describe("A21: custo de habilidade de NPC sem instância identificável", () => 
 });
 
 describe("A22: Defesa de instância de NPC", () => {
-  it("a Defesa do token é a autoridade em cena", () => {
+  it("a Defesa do secret do token é a autoridade em cena (sem fallback na ficha NPC)", () => {
     const resolved = resolveTokenTargetData({
-      targetedToken: { id: "tok_npc", characterId: "npc_1", characterType: "npc", isGmToken: true, defense: 18 },
+      targetedToken: { id: "tok_npc", characterId: "npc_1", kind: "npc" },
+      tokenSecret: { defense: 18 },
       allCharacters: [{ id: "npc_1", type: "npc", defense: 12 }]
     });
     expect(resolved.defense).toBe(18);

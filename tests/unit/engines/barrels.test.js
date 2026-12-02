@@ -15,7 +15,6 @@ describe("engines/*/index.js barrels", () => {
   it("re-exports expected public entrypoints for all 11 pure engines", () => {
     expect(typeof chatBarrel.parseChatInput).toBe("function");
 
-    expect(typeof combatBarrel.collectEntityCombatModifiers).toBe("function");
     expect(typeof combatBarrel.computeModifiedEffectValue).toBe("function");
     expect(typeof combatBarrel.resolveTokenTargetData).toBe("function");
     expect(typeof combatBarrel.buildTargetInfo).toBe("function");
@@ -36,6 +35,7 @@ describe("engines/*/index.js barrels", () => {
     expect(typeof diceBarrel.evaluateDiceToken).toBe("function");
 
     expect(typeof fogBarrel.isPointRevealed).toBe("function");
+    expect(typeof fogBarrel.isTokenVisibleUnderFog).toBe("function");
     expect(typeof fogBarrel.partitionTokensByFog).toBe("function");
 
     expect(typeof foldersBarrel.buildFolderTree).toBe("function");

@@ -27,16 +27,6 @@ function hasControlChars(value) {
   return false;
 }
 
-function firstTrimmedString(candidates) {
-  for (const candidate of candidates) {
-    const clean = trimOrNull(candidate);
-    if (clean !== null) {
-      return clean;
-    }
-  }
-  return null;
-}
-
 export function normalizeImageRef(raw) {
   if (!isPlainRecord(raw)) {
     return { mediaId: null, url: null };
@@ -146,36 +136,7 @@ export function fromDoc(raw) {
     return { mediaId: null, url: null };
   }
 
-  if (raw.avatarRemoved === true && raw.mediaId == null && raw.url == null) {
-    return { mediaId: null, url: null };
-  }
-
-  const mediaId = firstTrimmedString([
-    raw.mediaId,
-    raw.avatarMediaId,
-    raw.imageMediaId
-  ]);
-
-  if (mediaId !== null) {
-    return {
-      mediaId,
-      url: null
-    };
-  }
-
-  const url = firstTrimmedString([
-    raw.url,
-    raw.externalUrl,
-    raw.avatarExternalUrl,
-    raw.photoURL,
-    raw.tokenImage,
-    raw.avatarImage
-  ]);
-
-  return {
-    mediaId: null,
-    url
-  };
+  return normalizeImageRef(raw);
 }
 
 export function toDoc(imageRef) {

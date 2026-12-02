@@ -92,7 +92,7 @@ describe("domain/models/imageRef", () => {
     expect(validateImageRef({ mediaId: null, url: 99 }).ok).toBe(false);
   });
 
-  it("converts v1 legacy fields via fromDoc with mediaId priority and avatarRemoved support", () => {
+  it("normalizes canonical v2 fields via fromDoc and ignores removed v1 legacy keys", () => {
     expect(fromDoc(null)).toEqual({ mediaId: null, url: null });
     expect(
       fromDoc({
@@ -104,32 +104,31 @@ describe("domain/models/imageRef", () => {
     expect(
       fromDoc({
         avatarMediaId: "med_99",
-        photoURL: "https://example.com/old.png"
+        photoURL: "https://example.com/old.png",
+        imageMediaId: "  med_7  ",
+        externalUrl: "https://example.com/map.webp",
+        avatarExternalUrl: "https://example.com/char.png",
+        tokenImage: "https://example.com/tok.png",
+        avatarImage: "https://example.com/av.png"
       })
-    ).toEqual({ mediaId: "med_99", url: null });
-
-    expect(fromDoc({ imageMediaId: "  med_7  " })).toEqual({
-      mediaId: "med_7",
-      url: null
-    });
+    ).toEqual({ mediaId: null, url: null });
 
     expect(
-      fromDoc({ externalUrl: "https://example.com/map.webp" })
+      fromDoc({
+        mediaId: "  med_7  ",
+        url: "https://example.com/ignored.png"
+      })
+    ).toEqual({ mediaId: "med_7", url: "https://example.com/ignored.png" });
+
+    expect(
+      fromDoc({
+        mediaId: "  med_7  "
+      })
+    ).toEqual({ mediaId: "med_7", url: null });
+
+    expect(
+      fromDoc({ url: " https://example.com/map.webp " })
     ).toEqual({ mediaId: null, url: "https://example.com/map.webp" });
-
-    expect(
-      fromDoc({ avatarExternalUrl: "https://example.com/char.png" })
-    ).toEqual({ mediaId: null, url: "https://example.com/char.png" });
-
-    expect(fromDoc({ tokenImage: "https://example.com/tok.png" })).toEqual({
-      mediaId: null,
-      url: "https://example.com/tok.png"
-    });
-
-    expect(fromDoc({ avatarImage: "https://example.com/av.png" })).toEqual({
-      mediaId: null,
-      url: "https://example.com/av.png"
-    });
 
     expect(toDoc({ mediaId: 123, url: " https://a.com/b.png " })).toEqual({
       mediaId: null,

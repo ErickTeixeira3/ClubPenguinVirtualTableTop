@@ -355,7 +355,7 @@ describe("Hooks & Modais Fase 4 — useScenes, useRealtimeTokens, useCharacters,
         id: "scene_hidden",
         name: "Covil",
         visibleTo: ["gm1"],
-        mapImage: { mediaId: "med_covil", url: null },
+        mapImage: { image: { mediaId: "med_covil", url: null }, widthPx: null, heightPx: null, mimeType: null },
         ambientAudio: { mediaId: "med_bgm_covil", url: null },
         isDeleted: false
       }
@@ -373,7 +373,7 @@ describe("Hooks & Modais Fase 4 — useScenes, useRealtimeTokens, useCharacters,
 
     await act(async () => {
       await result.current.updateScene("scene_hidden", {
-        mapImage: { mediaId: "med_novo_mapa", url: null },
+        mapImage: { image: { mediaId: "med_novo_mapa", url: null }, widthPx: null, heightPx: null, mimeType: null },
         ambientAudio: { mediaId: "med_novo_audio", url: null }
       });
     });
@@ -474,8 +474,8 @@ describe("Hooks & Modais Fase 4 — useScenes, useRealtimeTokens, useCharacters,
         ownerId: "gm1",
         visibleTo: ["gm1"],
         editableBy: ["gm1"],
-        avatarMediaId: "med_npc_avatar",
-        defaultToken: { mediaId: "med_npc_tok" },
+        avatar: { mediaId: "med_npc_avatar", url: null },
+        token: { image: { mediaId: "med_npc_tok", url: null } },
         isDeleted: false
       }
     ]);
@@ -493,17 +493,17 @@ describe("Hooks & Modais Fase 4 — useScenes, useRealtimeTokens, useCharacters,
     expect(setFoldersMock).toHaveBeenCalled();
 
     await act(async () => {
-      await result.current.updateCharacter("c_npc", { visibleTo: ["ALL"] });
+      await result.current.shareCharacter("c_npc", { visibleTo: ["ALL"] });
     });
     expect(grantMediaAudienceMock).toHaveBeenCalledWith({
       campaignId: "camp1",
       mediaId: "med_npc_avatar",
-      visibleTo: ["gm1", "ALL"]
+      visibleTo: ["ALL"]
     });
     expect(grantMediaAudienceMock).toHaveBeenCalledWith({
       campaignId: "camp1",
       mediaId: "med_npc_tok",
-      visibleTo: ["gm1", "ALL"]
+      visibleTo: ["ALL"]
     });
   });
 

@@ -1,5 +1,16 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { RESERVED_FORMULA_KEYS } from "../../domain/constants.js";
+import {
+  METERS_PER_CELL,
+  RESERVED_FORMULA_KEYS,
+  SKILL_AOE_TYPES,
+  SKILL_RANGE_TYPES
+} from "../../domain/constants.js";
+import {
+  DEFAULT_AOE,
+  DEFAULT_CHARACTER_HP,
+  DEFAULT_CHARACTER_MP,
+  DEFAULT_RANGE
+} from "../../domain/defaults.js";
 import { mapCompendiumEntryToCharacterEntry } from "../../engines/compendium";
 import {
   buildHotbarSlotFromRoll,
@@ -75,6 +86,7 @@ export default function CharacterSheetModal({
     () => rollGroups[0]?.id || "grp_combate"
   );
   const pendingRollGroupsRef = useRef(new Map());
+  const pullSeqRef = useRef(0);
 
   useEffect(() => {
     const pendingMap = pendingRollGroupsRef.current;
@@ -151,8 +163,8 @@ export default function CharacterSheetModal({
     ? selectedGroupId
     : rollGroups[0]?.id || "grp_combate";
 
-  const hp = character.resources?.hp || { current: 20, max: 20 };
-  const mp = character.resources?.mp || { current: 10, max: 10 };
+  const hp = character.resources?.hp || { ...DEFAULT_CHARACTER_HP };
+  const mp = character.resources?.mp || { ...DEFAULT_CHARACTER_MP };
 
   const triggerRoll = (config) => {
     return onExecuteRoll({
@@ -164,14 +176,32 @@ export default function CharacterSheetModal({
 
   const handleDemarcateArea = (ab) => {
     if (!ab) return;
+    const rangeType = ab.range?.type || SKILL_RANGE_TYPES.RANGED;
+    const rawDist = Number(ab.range?.distanceMeters);
+    const rangeMeters =
+      rangeType === SKILL_RANGE_TYPES.SELF
+        ? 0
+        : rangeType === SKILL_RANGE_TYPES.TOUCH
+          ? METERS_PER_CELL
+          : Number.isFinite(rawDist) && rawDist >= 0
+            ? rawDist
+            : DEFAULT_RANGE.distanceMeters;
+    const rawRadius = Number(ab.aoe?.radiusMeters);
+    const rawCone = Number(ab.aoe?.coneAngleDeg);
     const config = {
       skillId: ab.source?.id || ab.sourceId || ab.id,
       skillName: ab.name,
-      rangeType: ab.range?.type || "ranged",
-      rangeMeters: Number(ab.range?.distanceMeters ?? 9) || 9,
-      aoeType: ab.aoe?.type || "circle",
-      aoeRadiusMeters: Number(ab.aoe?.radiusMeters ?? 6) || 6,
-      aoeConeAngleDeg: Number(ab.aoe?.coneAngleDeg ?? 45) || 45,
+      rangeType,
+      rangeMeters,
+      aoeType: ab.aoe?.type || SKILL_AOE_TYPES.CIRCLE,
+      aoeRadiusMeters:
+        Number.isFinite(rawRadius) && rawRadius > 0
+          ? rawRadius
+          : DEFAULT_AOE.radiusMeters,
+      aoeConeAngleDeg:
+        Number.isFinite(rawCone) && rawCone > 0
+          ? rawCone
+          : DEFAULT_AOE.coneAngleDeg,
       sourceCharacterId: character?.id || null,
       sourceCharacterName: character?.name || null,
       timestamp: Date.now()
@@ -265,40 +295,9 @@ export default function CharacterSheetModal({
         };
       }
 
-      if (onAddCharacterEntry) {
-        await onAddCharacterEntry(character.id, "rolls", payload, {
-          rollGroupId: targetGroup.id
-        });
-      } else if (Array.isArray(character.rollGroups)) {
-        const legacyRoll = {
-          id: `roll_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-          sourceType,
-          sourceId,
-          customIcon: Boolean(rollEntry.customIcon),
-          customName: Boolean(rollEntry.customName),
-          name: rollEntry.name || "Rolagem",
-          color: rollEntry.color || "#02529c",
-          icon: rollEntry.icon || (sourceType === "attribute" ? "clover" : "sword"),
-          hitFormula: rollEntry.hitFormula ?? "1d20",
-          effectFormula: rollEntry.effectFormula || "",
-          effectType: rollEntry.effectType || null,
-          rollKind: rollEntry.rollKind || null,
-          range: rollEntry.range || null,
-          aoe: rollEntry.aoe || null,
-          trigger: rollEntry.trigger || null,
-          savingThrow: rollEntry.savingThrow || null,
-          costResource: rollEntry.costResource || "mp",
-          costAmount: rollEntry.costAmount || 0
-        };
-        const baseGroups =
-          rollGroups.length > 0
-            ? rollGroups
-            : [{ id: targetGroup.id, name: "Ações Rápidas", rolls: [] }];
-        const nextGroups = baseGroups.map((g) =>
-          g.id === targetGroup.id ? { ...g, rolls: [...(g.rolls || []), legacyRoll] } : g
-        );
-        await onUpdateCharacter(character.id, { rollGroups: nextGroups });
-      }
+      await onAddCharacterEntry?.(character.id, "rolls", payload, {
+        rollGroupId: targetGroup.id
+      });
     } catch {
       // Erro já notificado pelo hook
     }
@@ -323,22 +322,18 @@ export default function CharacterSheetModal({
             ? skills.length
             : abilities.length;
       const mapped = mapCompendiumEntryToCharacterEntry(entry, {
-        createId: (prefix) =>
-          `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        createId: (prefix) => {
+          pullSeqRef.current += 1;
+          return `${prefix}_${pullSeqRef.current}`;
+        },
         existingKeys,
         existingOrder: orderCount
       });
 
-      if (onAddCharacterEntry) {
-        await onAddCharacterEntry(character.id, mapped.collection, {
-          ...mapped.entry,
-          allowFallbackAttribute: true
-        });
-      } else {
-        await onUpdateCharacter(character.id, {
-          [`${mapped.collection}.${mapped.entryKey}`]: mapped.entry
-        });
-      }
+      await onAddCharacterEntry?.(character.id, mapped.collection, {
+        ...mapped.entry,
+        allowFallbackAttribute: true
+      });
     } catch {
       // Erro já notificado pelo hook
     }
@@ -353,16 +348,7 @@ export default function CharacterSheetModal({
         resolvedRoll,
         roll.rollGroupId || activeGroupId
       );
-      if (onSetHotbarSlot) {
-        await onSetHotbarSlot(character.id, slotKey, slotValue);
-      } else if (Array.isArray(character.hotbar)) {
-        const next = [...character.hotbar];
-        while (next.length < 9) next.push(null);
-        next[slotIndex] = slotValue;
-        await onUpdateCharacter(character.id, { hotbar: next });
-      } else {
-        await onUpdateCharacter(character.id, { [`hotbar.${slotKey}`]: slotValue });
-      }
+      await onSetHotbarSlot?.(character.id, slotKey, slotValue);
       dispatchRolls({ type: "SET_FIELD", field: "hotbarModalRoll", value: null });
     } catch {
       // Erro já notificado pelo hook
@@ -373,16 +359,7 @@ export default function CharacterSheetModal({
     if (!canEdit) return;
     try {
       const slotKey = String(slotIndex + 1);
-      if (onSetHotbarSlot) {
-        await onSetHotbarSlot(character.id, slotKey, null);
-      } else if (Array.isArray(character.hotbar)) {
-        const next = [...character.hotbar];
-        while (next.length < 9) next.push(null);
-        next[slotIndex] = null;
-        await onUpdateCharacter(character.id, { hotbar: next });
-      } else {
-        await onUpdateCharacter(character.id, { [`hotbar.${slotKey}`]: null });
-      }
+      await onSetHotbarSlot?.(character.id, slotKey, null);
       dispatchRolls({ type: "SET_FIELD", field: "hotbarModalRoll", value: null });
     } catch {
       // Erro já notificado pelo hook
@@ -394,32 +371,18 @@ export default function CharacterSheetModal({
     try {
       const grp = rollGroups.find((g) => g.id === groupId);
       const existingRoll = toSortedEntries(grp?.rolls).find((r) => r.id === rollId);
-      if (onUpdateCharacterEntry) {
-        await onUpdateCharacterEntry(
-          character.id,
-          "rolls",
-          rollId,
-          {
-            overrides: {
-              ...(existingRoll?.overrides || {}),
-              icon: newIconId
-            }
-          },
-          { rollGroupId: groupId }
-        );
-      } else if (Array.isArray(character.rollGroups)) {
-        const nextGroups = rollGroups.map((g) =>
-          g.id === groupId
-            ? {
-                ...g,
-                rolls: (g.rolls || []).map((r) =>
-                  r.id === rollId ? { ...r, icon: newIconId, customIcon: true } : r
-                )
-              }
-            : g
-        );
-        await onUpdateCharacter(character.id, { rollGroups: nextGroups });
-      }
+      await onUpdateCharacterEntry?.(
+        character.id,
+        "rolls",
+        rollId,
+        {
+          overrides: {
+            ...(existingRoll?.overrides || {}),
+            icon: newIconId
+          }
+        },
+        { rollGroupId: groupId }
+      );
       dispatchRolls({ type: "SET_FIELD", field: "editingRollIconTarget", value: null });
     } catch {
       // Erro já notificado pelo hook
@@ -529,14 +492,12 @@ export default function CharacterSheetModal({
             members={members}
             onShareCharacter={onShareCharacter}
             onTransferCharacter={onTransferCharacter}
-            onUpdateCharacter={onUpdateCharacter}
           />
         )}
 
         {inventoryState.newItemOpen && activeTab === "inventory" && canEdit && (
           <SheetInventoryItemForm
             canEdit={canEdit}
-            onUpdateCharacter={onUpdateCharacter}
             onAddCharacterEntry={onAddCharacterEntry}
             character={character}
             inventoryState={inventoryState}
@@ -555,7 +516,6 @@ export default function CharacterSheetModal({
               canEdit={canEdit}
               triggerRoll={triggerRoll}
               pinToRollGroup={pinToRollGroup}
-              onUpdateCharacter={onUpdateCharacter}
               onUpdateCharacterEntry={onUpdateCharacterEntry}
               onRemoveCharacterEntry={onRemoveCharacterEntry}
               onConsumeCharacterItem={onConsumeCharacterItem}
@@ -601,7 +561,6 @@ export default function CharacterSheetModal({
               character={character}
               rollVisibility={rollVisibility}
               onExecuteRoll={onExecuteRoll}
-              onUpdateCharacter={onUpdateCharacter}
               onAddCharacterEntry={onAddCharacterEntry}
               onUpdateCharacterEntry={onUpdateCharacterEntry}
               onRemoveCharacterEntry={onRemoveCharacterEntry}
@@ -630,7 +589,6 @@ export default function CharacterSheetModal({
               character={character}
               triggerRoll={triggerRoll}
               handleDemarcateArea={handleDemarcateArea}
-              onUpdateCharacter={onUpdateCharacter}
               onAddCharacterEntry={onAddCharacterEntry}
               onRemoveCharacterEntry={onRemoveCharacterEntry}
               onReorderCharacterEntries={onReorderCharacterEntries}

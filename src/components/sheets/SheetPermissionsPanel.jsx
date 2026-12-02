@@ -10,8 +10,7 @@ export default function SheetPermissionsPanel({
   character,
   members = [],
   onShareCharacter = null,
-  onTransferCharacter = null,
-  onUpdateCharacter
+  onTransferCharacter = null
 }) {
   const [confirmTransfer, setConfirmTransfer] = useState(null);
 
@@ -21,17 +20,10 @@ export default function SheetPermissionsPanel({
 
   const applyAudienceUpdate = async (nextVisible, nextEditable) => {
     try {
-      if (onShareCharacter) {
-        await onShareCharacter(character.id, {
-          visibleTo: nextVisible,
-          editableBy: nextEditable
-        });
-      } else if (onUpdateCharacter) {
-        await onUpdateCharacter(character.id, {
-          visibleTo: nextVisible,
-          editableBy: nextEditable
-        });
-      }
+      await onShareCharacter?.(character.id, {
+        visibleTo: nextVisible,
+        editableBy: nextEditable
+      });
     } catch {
       // Erro já notificado pelo hook
     }

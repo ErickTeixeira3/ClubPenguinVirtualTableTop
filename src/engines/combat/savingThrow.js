@@ -90,9 +90,11 @@ export function evaluateSavingThrowOutcome(options = {}) {
     parsedDc = Number(dcInput.trim());
   }
 
-  const resolvedDc = Number.isFinite(parsedDc)
-    ? Math.max(0, Math.round(parsedDc))
-    : DEFAULT_DC;
+  if (!Number.isFinite(parsedDc)) {
+    return null;
+  }
+
+  const resolvedDc = Math.max(0, Math.round(parsedDc));
 
   const parsedTotal = Number(rollTotalInput);
   const safeTotal = Number.isFinite(parsedTotal) ? parsedTotal : 0;

@@ -1,6 +1,9 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { ROLL_KINDS } from "../domain/constants.js";
-import { canRespondToSavingThrow, hasControlledByAccess } from "../domain/permissions.js";
+import {
+  canControlToken,
+  canRespondToSavingThrow
+} from "../domain/permissions.js";
 import { resolveSpeakerIdentity } from "../domain/speakerIdentity.js";
 import { summarizeCombatEntryCosts } from "../engines/combat/index.js";
 import { composeDamageFormula } from "../engines/rolls/index.js";
@@ -64,10 +67,10 @@ export default function CombatActionsProvider({
     }
 
     if (selectedTokenOnBoard) {
-      const isControlled =
-        isGM ||
-        Boolean(user && selectedTokenOnBoard.ownerId === user.uid) ||
-        hasControlledByAccess(selectedTokenOnBoard.controlledBy, user?.uid);
+      const isControlled = canControlToken(selectedTokenOnBoard, {
+        uid: user?.uid,
+        isGM
+      });
 
       if (isControlled && selectedTokenOnBoard.characterId) {
         const charFromToken = characters.find(
@@ -154,9 +157,15 @@ export default function CombatActionsProvider({
       ) {
         return;
       }
-      setManualSavingThrowReq(req);
+      const targetToken = req.targetTokenId
+        ? liveTokens.find((t) => t.id === req.targetTokenId) || null
+        : null;
+      setManualSavingThrowReq({
+        ...req,
+        targetLabel: req.targetLabel || targetToken?.label || null
+      });
     },
-    [allCharacters, isGM, user?.uid]
+    [allCharacters, isGM, liveTokens, user?.uid]
   );
 
   const handleExecuteSheetRoll = useCallback(
@@ -460,14 +469,20 @@ export default function CombatActionsProvider({
           membersByUid
         });
 
+        const resolvedTargetToken = savingThrowRequest.targetTokenId
+          ? liveTokens.find((t) => t.id === savingThrowRequest.targetTokenId) ||
+            null
+          : null;
+
         await executeRoll({
-          title: `Resistência (${attributeLabel}) — ${savingThrowRequest.sourceName || savingThrowRequest.sourceRollName || "Teste"}`,
+          title: `Resistência (${attributeLabel}) — ${savingThrowRequest.sourceName || "Teste"}`,
           categoryColor: "#7e22ce",
           description: savingThrowRequest.effectDescription || "",
           character: defenderCharacter,
           senderName:
-            savingThrowRequest.targetName ||
             defenderCharacter?.name ||
+            savingThrowRequest.targetLabel ||
+            resolvedTargetToken?.label ||
             speaker.displayName,
           primaryFormula: formula,
           primaryLabel: `${attributeLabel} (CD ${dc})`,
@@ -530,6 +545,7 @@ export default function CombatActionsProvider({
       resolvedSceneId,
       campaignId,
       campaign,
+      liveTokens,
       resolveActorToken,
       updateCharacterResource,
       consumeCharacterItem,

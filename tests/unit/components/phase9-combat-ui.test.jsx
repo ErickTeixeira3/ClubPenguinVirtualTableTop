@@ -99,7 +99,8 @@ describe("Fase 9 UI — Chat, RollMessageCard, SkillPingCard e CombatModals", ()
     const onOpenDamageModal = vi.fn();
     render(
       <ChatSidebarPanel
-        messages={[baseAttackMsg]}
+        pageMessages={[baseAttackMsg]}
+        liveMessages={[baseAttackMsg]}
         campaignId="camp_1"
         activeCharacter={{ id: "char_p1", name: "Rookie", ownerId: "p1" }}
         characters={[{ id: "char_p1", name: "Rookie", ownerId: "p1" }]}

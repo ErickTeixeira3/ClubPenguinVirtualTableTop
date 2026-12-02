@@ -58,6 +58,7 @@ vi.mock("../../../src/infra/mediaCache.js", () => {
   };
 });
 
+const fogService = await import("../../../src/services/fogService.js");
 const mediaService = await import("../../../src/services/mediaService.js");
 const sceneService = await import("../../../src/services/sceneService.js");
 const tokenService = await import("../../../src/services/tokenService.js");
@@ -76,8 +77,13 @@ describe("Fase 12 — sceneService & mediaService metadata", () => {
         id: "s_b",
         name: "Taverna",
         visibleTo: ["ALL"],
-        mapImage: { externalUrl: "https://cdn.site/b.png", widthPx: 1280, heightPx: 720, sizeBytes: 500 },
-        fogOfWar: { enabled: true, defaultOpaque: false },
+        mapImage: {
+          image: { mediaId: null, url: "https://cdn.site/b.png" },
+          widthPx: 1280,
+          heightPx: 720,
+          mimeType: null
+        },
+        fogDefaults: { enabled: true, defaultOpaque: false },
         isDeleted: false
       },
       {
@@ -399,5 +405,26 @@ describe("Fase 12 — sceneService & mediaService metadata", () => {
       mimeType: "image/webp",
       formattedSize: "2048 B"
     });
+  });
+
+  it("ARQ-7: createScene com fogDefaults.enabled inicializa RTDB e readSceneFog respeita fallback", async () => {
+    const newId = await sceneService.createScene({
+      campaignId: "camp_1",
+      gmId: "gm_1",
+      user: { uid: "gm_1" },
+      isGM: true,
+      name: "Caverna Escura",
+      fogDefaults: { enabled: true, defaultOpaque: true }
+    });
+    expect(fakeDb.rtdb[`vtt_realtime/camp_1/fog/${newId}`]).toMatchObject({
+      enabled: true
+    });
+
+    const fallbackFog = await fogService.readSceneFog({
+      campaignId: "camp_1",
+      sceneId: "scene_sem_rtdb",
+      fogDefaults: { enabled: true, defaultOpaque: true }
+    });
+    expect(fallbackFog).toEqual({ enabled: true, areas: {}, updatedAt: null });
   });
 });

@@ -71,7 +71,16 @@ export default function SavingThrowCoordinator({
         continue;
       }
 
-      return { ...req, parentMessageId: m.id };
+      const matchedTarget = req.targetTokenId
+        ? (m?.roll?.targets || []).find((t) => t?.tokenId === req.targetTokenId) ||
+          null
+        : null;
+
+      return {
+        ...req,
+        parentMessageId: m.id,
+        targetLabel: req.targetLabel || matchedTarget?.label || null
+      };
     }
     return null;
   }, [

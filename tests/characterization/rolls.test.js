@@ -119,8 +119,8 @@ describe("classificação de rolagens", () => {
 describe("resolução de atalhos vinculados por id", () => {
   const character = normalizeCharacter({
     id: "c1",
-    abilities: [
-      {
+    abilities: {
+      ab_fire: {
         id: "ab_fire",
         name: "Bola de Fogo",
         icon: "fire",
@@ -133,34 +133,51 @@ describe("resolução de atalhos vinculados por id", () => {
         range: { type: "ranged", distanceMeters: 18 },
         aoe: { type: "circle", radiusMeters: 3 }
       },
-      { id: "ab_heal", name: "Cura", effectFormula: "1d8", effectType: "heal" }
-    ],
-    skills: [{ id: "sk_luta", name: "Luta", attribute: "forca", bonus: 2 }],
-    inventory: [{ id: "it_pot", name: "Poção", icon: "potion_red", rollFormula: "2d4", effectType: "heal", consumeOnUse: true, qty: 3 }],
-    attributes: [{ key: "forca", label: "Força", value: 3 }],
-    rollGroups: [
-      {
+      ab_heal: { id: "ab_heal", name: "Cura", effectFormula: "1d8", effectType: "heal" }
+    },
+    skills: {
+      sk_luta: { id: "sk_luta", name: "Luta", attributeKey: "forca", bonus: 2 }
+    },
+    inventory: {
+      it_pot: { id: "it_pot", name: "Poção", icon: "potion_red", rollFormula: "2d4", effectType: "heal", consumeOnUse: true, qty: 3 }
+    },
+    attributes: {
+      forca: { key: "forca", label: "Força", value: 3 }
+    },
+    rollGroups: {
+      g1: {
         id: "g1",
-        rolls: [
-          { id: "r_fire", name: "Bola de Fogo", sourceType: "ability", sourceId: "ab_fire" },
-          { id: "r_free", name: "Disparo", sourceType: "custom", hitFormula: "1d20 + 5", rollKind: ROLL_KINDS.ATTACK }
-        ]
+        name: "Combate",
+        rolls: {
+          r_fire: { id: "r_fire", source: { type: "ability", id: "ab_fire" }, overrides: { name: "Bola de Fogo" } },
+          r_free: { id: "r_free", source: { type: "custom", id: null }, overrides: { name: "Disparo" }, custom: { hitFormula: "1d20 + 5", rollKind: ROLL_KINDS.ATTACK } }
+        }
       }
-    ]
+    }
   });
-  const resolveEntry = (entry) => {
+  const resolveEntry = ({ sourceType, sourceId, name = null, icon = null }) => {
     const fixture = normalizeCharacter({
       id: "fixture",
-      rollGroups: [{ id: "fixture_group", rolls: [entry] }]
+      rollGroups: {
+        fixture_group: {
+          id: "fixture_group",
+          name: "Fixture",
+          rolls: {
+            r_test: {
+              id: "r_test",
+              source: { type: sourceType, id: sourceId },
+              overrides: { ...(name ? { name } : {}), ...(icon ? { icon } : {}) }
+            }
+          }
+        }
+      }
     });
-    const normalizedEntry = Object.values(
-      fixture.rollGroups.fixture_group.rolls
-    )[0];
+    const normalizedEntry = fixture.rollGroups.fixture_group.rolls.r_test;
     return resolveDynamicRollEntry(normalizedEntry, character);
   };
 
   it("habilidade: lê a fonte atual pelo sourceId", () => {
-    const resolved = resolveEntry({ id: "r", name: "Bola de Fogo", sourceType: "ability", sourceId: "ab_fire" });
+    const resolved = resolveEntry({ name: "Bola de Fogo", sourceType: "ability", sourceId: "ab_fire" });
     expect(resolved).toMatchObject({
       name: "Bola de Fogo",
       color: "#ff5500",

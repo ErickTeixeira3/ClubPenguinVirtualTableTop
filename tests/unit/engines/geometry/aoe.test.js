@@ -307,4 +307,31 @@ describe("geometry/aoe: computeAoePreview (FUN-31)", () => {
     expect(cone.y2).toBeCloseTo(256 * Math.sin(Math.PI / 6));
     expect(cone.tokensInside).toHaveLength(1);
   });
+
+  it("FUN-6: computeAoePreview resolve range.type SELF (0), TOUCH (1 célula) e distanceMeters === 0", () => {
+    const selfPreview = computeAoePreview({
+      aoeConfig: {
+        range: { type: "self", distanceMeters: 30 },
+        aoe: { type: "circle", radiusMeters: 3 }
+      },
+      origin: { x: 100, y: 200 },
+      mouse: { x: 400, y: 500 },
+      cellSizePx: 64
+    });
+    expect(selfPreview.rangeMeters).toBe(0);
+    expect(selfPreview.circleCenter).toEqual({ x: 100, y: 200 });
+
+    const touchPreview = computeAoePreview({
+      aoeConfig: {
+        range: { type: "touch", distanceMeters: 0 },
+        aoe: { type: "circle", radiusMeters: 1.5 }
+      },
+      origin: { x: 0, y: 0 },
+      mouse: { x: 500, y: 0 },
+      cellSizePx: 64
+    });
+    expect(touchPreview.rangeMeters).toBe(1.5);
+    expect(touchPreview.maxRangePx).toBe(64);
+    expect(touchPreview.circleCenter).toEqual({ x: 64, y: 0 });
+  });
 });

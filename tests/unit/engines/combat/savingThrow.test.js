@@ -96,25 +96,23 @@ describe("engines/combat/savingThrow", () => {
       });
     });
 
-    it("falls back to DEFAULT_DC (12) for invalid/blank dc and evaluates pass threshold", () => {
-      expect(evaluateSavingThrowOutcome()).toEqual({
-        dc: 12,
-        total: 0,
-        passed: false
-      });
-      expect(
-        evaluateSavingThrowOutcome({ dc: "", rollTotal: 12 })
-      ).toEqual({
-        dc: 12,
-        total: 12,
-        passed: true
-      });
+    it("returns null for missing/invalid/blank dc and evaluates valid thresholds", () => {
+      expect(evaluateSavingThrowOutcome()).toBeNull();
+      expect(evaluateSavingThrowOutcome({ dc: "", rollTotal: 12 })).toBeNull();
+      expect(evaluateSavingThrowOutcome({ dc: "abc", rollTotal: 15 })).toBeNull();
       expect(
         evaluateSavingThrowOutcome({ dc: 15, rollTotal: 14 })
       ).toEqual({
         dc: 15,
         total: 14,
         passed: false
+      });
+      expect(
+        evaluateSavingThrowOutcome({ dc: 15, rollTotal: 15 })
+      ).toEqual({
+        dc: 15,
+        total: 15,
+        passed: true
       });
     });
   });

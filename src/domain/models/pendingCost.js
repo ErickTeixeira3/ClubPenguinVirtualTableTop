@@ -1,20 +1,8 @@
-import { PENDING_COST_STATUS, RESOURCE_KEYS } from "../constants.js";
+import { PENDING_COST_STATUS, RESOURCE_KEYS, UNSAFE_KEYS } from "../constants.js";
 import { AppError, ERROR_CODES, validationFail, validationOk } from "../errors.js";
 
 const VALID_STATUSES = new Set(Object.values(PENDING_COST_STATUS));
 const VALID_COST_KEYS = new Set(Object.values(RESOURCE_KEYS));
-
-const UNSAFE_KEYS = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-  "toString",
-  "valueOf",
-  "hasOwnProperty",
-  "isPrototypeOf",
-  "propertyIsEnumerable",
-  "toLocaleString"
-]);
 
 function isPlainRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);

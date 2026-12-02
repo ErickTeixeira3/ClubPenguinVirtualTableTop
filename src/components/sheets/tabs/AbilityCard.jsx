@@ -1,5 +1,5 @@
 import { TRIGGER_TYPE_OPTIONS as TRIGGER_TYPES } from "../sheetConstants";
-import { inferAbilityRollKind } from "../../../engines/rolls";
+import { buildAbilityRollParams, inferAbilityRollKind } from "../../../engines/rolls";
 import CPButton from "../../ui/CPButton.jsx";
 
 /**
@@ -18,12 +18,6 @@ export default function AbilityCard({
   onRequestDelete
 }) {
   const trigMeta = TRIGGER_TYPES.find((t) => t.id === (ab.trigger || "active"));
-  const effType = ab.effectType || (ab.effectFormula ? "damage" : null);
-  const abRollKind = inferAbilityRollKind({
-    hitFormula: ab.hitFormula || "",
-    effectFormula: ab.effectFormula || "",
-    effectType: effType
-  });
 
   return (
     <div
@@ -337,25 +331,7 @@ export default function AbilityCard({
           type="button"
           variant="gold"
           style={{ flex: 1, padding: "3px 6px", fontSize: "10px", height: "24px" }}
-          onClick={() =>
-            onTriggerRoll({
-              title: ab.name,
-              categoryColor: ab.elementColor || "#e53935",
-              description: ab.description || "",
-              primaryFormula: ab.hitFormula || "",
-              primaryLabel: ab.hitFormula ? "Acerto" : "Efeito",
-              rollKind: abRollKind,
-              trigger: ab.trigger || "active",
-              secondaryFormula: ab.effectFormula || "",
-              secondaryLabel: "Dano / Efeito",
-              cost: ab.cost,
-              effectType: effType,
-              savingThrow: ab.savingThrow || null,
-              range: ab.range,
-              aoe: ab.aoe,
-              icon: ab.icon || "sword"
-            })
-          }
+          onClick={() => onTriggerRoll(buildAbilityRollParams(ab))}
         >
           🎲 Rolar
         </CPButton>

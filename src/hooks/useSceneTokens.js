@@ -54,7 +54,7 @@ export function useSceneTokens(sceneId, { fog = null, cellSizePx = 64 } = {}) {
   }, [currentSceneKey, campaignId, sceneId, isRealGM]);
 
   const loaded = Boolean(currentSceneKey && loadedSceneKey === currentSceneKey);
-  const loading = Boolean(currentSceneKey && !loaded);
+
   const activeState = loaded ? tokenState : EMPTY_STATE;
 
   // Na Visão Player do Mestre real, mostra apenas tokens públicos (hiddenTokens fica oculto).
@@ -245,12 +245,9 @@ export function useSceneTokens(sceneId, { fog = null, cellSizePx = 64 } = {}) {
   return useMemo(
     () => ({
       tokens: visibleTokens,
-      allTokens: activeState.tokens,
       publicTokens: activeState.publicTokens,
       hiddenTokens: activeState.hiddenTokens,
-      hiddenTokenIds: activeState.hiddenTokenIds,
       isTokenInHiddenBucket,
-      loading,
       loaded,
       canControl,
       createFreeToken,
@@ -264,12 +261,9 @@ export function useSceneTokens(sceneId, { fog = null, cellSizePx = 64 } = {}) {
     }),
     [
       visibleTokens,
-      activeState.tokens,
       activeState.publicTokens,
       activeState.hiddenTokens,
-      activeState.hiddenTokenIds,
       isTokenInHiddenBucket,
-      loading,
       loaded,
       canControl,
       createFreeToken,

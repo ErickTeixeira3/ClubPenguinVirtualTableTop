@@ -6,6 +6,9 @@ import {
   DEFAULT_COMBATANT_BUDGETS,
   DEFAULT_NAMES
 } from "../../domain/defaults.js";
+import { normalizeCombatant } from "../../domain/models/turnState.js";
+
+export { normalizeCombatant };
 
 const REACTION_KINDS = new Set([
   "reaction",
@@ -14,70 +17,13 @@ const REACTION_KINDS = new Set([
   "saving_throw"
 ]);
 
-export function normalizeCombatant(entry = {}, fallbackIndex = 0) {
-  const safeEntry = entry && typeof entry === "object" ? entry : {};
-  const movementBudgetMeters = Number(
-    safeEntry.movementBudgetMeters ?? DEFAULT_MOVEMENT_BUDGET_METERS
-  );
-  const movementUsedMeters = Math.max(
-    0,
-    Number(safeEntry.movementUsedMeters ?? 0) || 0
-  );
-  // U1 frozen behavior: actionsMax/reactionsMax 0 coerces to 1
-  const actionsMax = Math.max(
-    0,
-    Number(safeEntry.actionsMax ?? DEFAULT_COMBATANT_BUDGETS.actionsMax) || 1
-  );
-  const actionsRemaining = Math.max(
-    0,
-    Number(
-      safeEntry.actionsRemaining !== undefined
-        ? safeEntry.actionsRemaining
-        : actionsMax
-    ) || 0
-  );
-  const reactionsMax = Math.max(
-    0,
-    Number(safeEntry.reactionsMax ?? DEFAULT_COMBATANT_BUDGETS.reactionsMax) || 1
-  );
-  const reactionsRemaining = Math.max(
-    0,
-    Number(
-      safeEntry.reactionsRemaining !== undefined
-        ? safeEntry.reactionsRemaining
-        : reactionsMax
-    ) || 0
-  );
-
-  return {
-    combatantId:
-      safeEntry.combatantId ||
-      safeEntry.tokenId ||
-      safeEntry.characterId ||
-      `${ID_PREFIXES.COMBATANT}_${fallbackIndex}`,
-    tokenId: safeEntry.tokenId || null,
-    characterId: safeEntry.characterId || null,
-    ownerId: safeEntry.ownerId || null,
-    name: safeEntry.name || DEFAULT_NAMES.combatant,
-    initiative: Number(safeEntry.initiative) || 0,
-    movementBudgetMeters: Number.isFinite(movementBudgetMeters)
-      ? Math.max(0, movementBudgetMeters)
-      : DEFAULT_MOVEMENT_BUDGET_METERS,
-    movementUsedMeters,
-    actionsMax,
-    actionsRemaining,
-    reactionsMax,
-    reactionsRemaining
-  };
-}
-
 export function normalizeCombatState(rawCombatState = null) {
   const src =
     rawCombatState && typeof rawCombatState === "object" ? rawCombatState : {};
   const turnOrder = Array.isArray(src.turnOrder)
     ? src.turnOrder.map((c, idx) => normalizeCombatant(c, idx))
     : [];
-  const rawIdx = Number(src.activeTurnIndex) || 0;
+  const rawIdx = Math.trunc(Number(src.activeTurnIndex) || 0);
   const activeTurnIndex =
     turnOrder.length > 0
       ? Math.max(0, Math.min(turnOrder.length - 1, rawIdx))
@@ -85,7 +31,7 @@ export function normalizeCombatState(rawCombatState = null) {
 
   return {
     active: Boolean(src.active),
-    round: Math.max(1, Number(src.round) || 1),
+    round: Math.max(1, Math.trunc(Number(src.round) || 1)),
     activeTurnIndex,
     lockMovementOutsideTurn: src.lockMovementOutsideTurn !== false,
     lockActionsOutsideTurn: src.lockActionsOutsideTurn !== false,

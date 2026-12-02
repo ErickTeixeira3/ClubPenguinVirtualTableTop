@@ -85,8 +85,7 @@ export default function JournalWorkspace({
     return canDeleteResource(folder, { uid: currentUserId, isGM });
   };
 
-  const canMoveFolderNode = (folder) =>
-    Boolean(isGM || (currentUserId && folder?.ownerId === currentUserId));
+  const canMoveFolderNode = (folder) => canDeleteFolderNode(folder);
 
   const {
     draggedNoteId,

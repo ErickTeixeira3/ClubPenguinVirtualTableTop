@@ -239,6 +239,13 @@ describe("campaignService", () => {
       { path: "campaigns/camp1" },
       { activeSceneId: "scene_1", updatedAt: "__SERVER_TS__" }
     );
+    await expect(
+      campaignService.setActiveScene({
+        campaignId: "camp1",
+        sceneId: "bad/scene",
+        firestoreDb: {}
+      })
+    ).rejects.toMatchObject({ code: ERROR_CODES.VALIDATION_FAILED });
 
     runtimeState.blocked = true;
     await expect(

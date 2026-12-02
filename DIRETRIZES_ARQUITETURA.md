@@ -173,11 +173,11 @@ src/
 │   ├── clock.js                      # Relógio injetável + computeServerTime
 │   └── ids.js                        # createId(prefix, { now, random }) + createDeterministicSaveId
 ├── domain/                           # PURO: contratos, constantes, defaults, audiência e permissões
-│   ├── constants.js                  # CLIENT_VERSION, METERS_PER_CELL, CHAT_PAGE_SIZE, PING_LIFETIME_MS, enums congeladas, ID_PREFIXES
+│   ├── constants.js                  # CLIENT_VERSION, METERS_PER_CELL, CHAT_PAGE_SIZE, PING_LIFETIME_MS, enums congeladas, ID_PREFIXES, UNSAFE_KEYS
 │   ├── defaults.js                   # Fonte única de valores padrão e factories puras
 │   ├── errors.js                     # AppError + ERROR_CODES + validationOk/validationFail
 │   ├── audience.js                   # computeAudience + assertAudience
-│   ├── permissions.js                # Predicados únicos (canRead/canEdit/canDelete/canControlToken/canEditDrawing/canSeeSecret/...)
+│   ├── permissions.js                # Predicados únicos (canRead/canEdit/canDelete/canControlToken/canDeleteToken/canEditDrawing/canSeeSecret/...)
 │   ├── speakerIdentity.js            # resolveSpeakerIdentity + toMessageSender
 │   └── models/                       # 21 modelos v2 (normalize, validate, toDoc, fromDoc) + index.js
 ├── engines/                          # PURO: algoritmos de negócio (11 pacotes)
@@ -186,7 +186,7 @@ src/
 │   ├── rolls/                        # rollClassifier (estrutural), shortcutResolver (por id), damageComposer
 │   ├── combat/                       # effectPipeline, targetResolution (por id), triggersAndAssists, savingThrow
 │   ├── geometry/                     # coords, aoe (círculo/cone), hitTest, textBounds (com rotação)
-│   ├── fog/                          # isPointRevealed, partitionTokensByFog
+│   ├── fog/                          # isPointRevealed, isTokenVisibleUnderFog, partitionTokensByFog
 │   ├── folders/                      # buildFolderTree, collectDescendantFolderIds, validateFolderMove, getFolderDisplayPath
 │   ├── journal/                      # sections, aliasMatcher (NFD + ignoredAliases), graph (por leitor)
 │   ├── chat/                         # chatCommandParser (/r, /roll), chatPagination (seq + páginas fixas)
@@ -275,7 +275,7 @@ Campos transversais em coleções de campanha: `campaignId` (igual ao `{campaign
 | `campaigns/{c}/characters/{id}` | Ver §4.2.1 | Mapas indexados por ID + `rev` + `recentOps`. |
 | `campaigns/{c}/folders/{id}` | `campaignId`, `domain` (`"character" \| "journal"`), `name` (sem `/`), `parentId`, `ownerId`, `scope`* (`"gm" \| "player" \| "party"`), `noteType`*, `visibleTo`, `editableBy`, `order`, soft delete (*apenas `journal`) | Hierarquia única por ID (U4). `domain` e `noteType` imutáveis. |
 | `campaigns/{c}/notes/{id}` | Ver §4.2.2 | Campos derivados (`content`, `aliasesNormalized`, `mentionedNoteIds`) nunca persistidos. |
-| `campaigns/{c}/scenes/{id}` | `campaignId`, `name`, `visibleTo`, `mapImage: { image: ImageRef, mimeType, widthPx, heightPx }`, `grid: { enabled, snapToGrid, cellSizePx (>=8), offsetX, offsetY, color, opacity }`, `fogDefaults: { enabled, defaultOpaque }`, `ambientAudio?`, soft delete | Sem `visibleToPlayers` nem `fogOfWar`. `mimeType` é `null` quando `mapImage.image.mediaId == null`. |
+| `campaigns/{c}/scenes/{id}` | `campaignId`, `name`, `visibleTo`, `mapImage: { image: ImageRef, mimeType, widthPx, heightPx }`, `grid: { enabled, snapToGrid, cellSizePx (>=8), offsetX, offsetY, color, opacity }`, `fogDefaults: { enabled, defaultOpaque }`, `ambientAudio?`, soft delete | Sem `visibleToPlayers` nem `fogOfWar`. `mimeType` é `null` quando `mapImage.image.mediaId == null`. `fogDefaults.enabled` inicializa `fog/{sceneId}` no RTDB e atua como fallback quando ausente. |
 | `campaigns/{c}/compendium/{id}` | `campaignId`, `type` (`"ability" \| "spell" \| "skill" \| "item"`), `name`, `category`, `icon`, `elementColor`, `visibleTo`, `cost: { resource, amount }`, `hitFormula`, `effectFormula`, `rollKind`, `trigger`, `effectType`, `range`, `aoe`, `savingThrow`, `bonus`, `attributeKey`, `description`, soft delete | Estruturas aninhadas canônicas; sem `visibleToPlayers` nem chaves planas legadas. |
 | `campaigns/{c}/messages/{id}` | Ver §4.2.3 | `seq` sequencial ligado atomicamente a `state/chat`. |
 | `campaigns/{c}/media/{id}` | `campaignId`, `category` (`"scene" \| "token" \| "avatar"`), `mimeType`, `widthPx`, `heightPx`, `byteLength`, `dataUrl` (`data:...`, `< 800000` bytes), `uploadedBy`, `visibleTo`, `createdAt` | Imutável após criação, exceto ampliação estritamente monotônica de `visibleTo`. Sem soft delete e sem subcoleção `chunks`. |

@@ -1,15 +1,3 @@
-export const UNSAFE_KEYS = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-  "toString",
-  "valueOf",
-  "hasOwnProperty",
-  "isPrototypeOf",
-  "propertyIsEnumerable",
-  "toLocaleString"
-]);
-
 export function stripAccents(str) {
   if (str === null || str === undefined) {
     return "";

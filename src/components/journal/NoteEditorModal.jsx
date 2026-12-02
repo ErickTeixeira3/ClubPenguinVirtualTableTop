@@ -114,7 +114,7 @@ function NoteEditorModalContent({
   const [termToLink, setTermToLink] = useState("");
   const [linkFilterText, setLinkFilterText] = useState("");
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
-  const [pendingNavigationNote, setPendingNavigationNote] = useState(null);
+  const [pendingExitAction, setPendingExitAction] = useState(null);
 
   const isSharedWithParty =
     note?.scope === NOTE_SCOPES.PARTY ||
@@ -250,31 +250,45 @@ function NoteEditorModalContent({
     }
   };
 
+  const handleRequestClose = () => {
+    if (!canEdit || !draft.isDirty) {
+      onClose?.();
+      return;
+    }
+    setPendingExitAction({ type: "close" });
+  };
+
   const handleNavigateToCard = (targetNote) => {
     if (!targetNote || targetNote.id === note?.id) return;
     if (!canEdit || !draft.isDirty) {
       onOpenNote?.(targetNote);
       return;
     }
-    setPendingNavigationNote(targetNote);
+    setPendingExitAction({ type: "navigate", note: targetNote });
   };
 
-  const handleConfirmSaveAndNavigate = async () => {
-    const target = pendingNavigationNote;
-    if (!target) return;
+  const handleConfirmSaveAndExit = async () => {
+    const action = pendingExitAction;
+    if (!action) return;
     const ok = await handleSubmitInternal();
-    setPendingNavigationNote(null);
-    if (ok) {
-      onOpenNote?.(target);
+    setPendingExitAction(null);
+    if (!ok) return;
+    if (action.type === "close") {
+      onClose?.();
+    } else if (action.note) {
+      onOpenNote?.(action.note);
     }
   };
 
-  const handleConfirmDiscardAndNavigate = () => {
-    const target = pendingNavigationNote;
-    setPendingNavigationNote(null);
+  const handleConfirmDiscardAndExit = () => {
+    const action = pendingExitAction;
+    setPendingExitAction(null);
     resetDraft(note);
-    if (target) {
-      onOpenNote?.(target);
+    if (!action) return;
+    if (action.type === "close") {
+      onClose?.();
+    } else if (action.note) {
+      onOpenNote?.(action.note);
     }
   };
 
@@ -323,7 +337,7 @@ function NoteEditorModalContent({
               display: "inline-flex",
               alignItems: "center"
             }}
-            onClick={onClose}
+            onClick={handleRequestClose}
           >
             ✕
           </CPButton>
@@ -598,7 +612,7 @@ function NoteEditorModalContent({
                   display: "inline-flex",
                   alignItems: "center"
                 }}
-                onClick={onClose}
+                onClick={handleRequestClose}
               >
                 {canEdit ? "Cancelar" : "Fechar"}
               </CPButton>
@@ -658,7 +672,7 @@ function NoteEditorModalContent({
           />
         )}
 
-        {pendingNavigationNote && (
+        {pendingExitAction && (
           <ConfirmDialog
             title="Alterações não salvas"
             actions={[
@@ -666,19 +680,19 @@ function NoteEditorModalContent({
                 key: "save",
                 label: "Salvar",
                 variant: "gold",
-                onClick: handleConfirmSaveAndNavigate
+                onClick: handleConfirmSaveAndExit
               },
               {
                 key: "discard",
                 label: "Descartar",
                 variant: "orange",
-                onClick: handleConfirmDiscardAndNavigate
+                onClick: handleConfirmDiscardAndExit
               }
             ]}
             cancelLabel="Cancelar"
             disabled={saving}
             zIndex={Z_LAYERS.portalTooltip}
-            onCancel={() => setPendingNavigationNote(null)}
+            onCancel={() => setPendingExitAction(null)}
           />
         )}
     </WindowModal>

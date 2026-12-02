@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  buildHotbarSlotFromRoll,
   buildShortcutRollParams,
   resolveDynamicRollEntry,
   resolveHotbarSlot
@@ -13,7 +12,6 @@ import CPButton from "../ui/CPButton.jsx";
 export default function QuickActionsHotbar({
   character,
   onExecuteRoll,
-  onUpdateCharacter,
   onSetHotbarSlot = null,
   onOpenSheet,
   onClose,
@@ -126,19 +124,10 @@ export default function QuickActionsHotbar({
     const slotKey = String(slotIdx + 1);
     const resolvedRoll = resolveDynamicRollEntry(roll, character) || roll;
     try {
-      if (onSetHotbarSlot) {
-        await onSetHotbarSlot(character.id, slotKey, {
-          rollGroupId: roll.rollGroupId || resolvedRoll.rollGroupId,
-          rollId: roll.id || resolvedRoll.id
-        });
-      } else if (onUpdateCharacter) {
-        await onUpdateCharacter(character.id, {
-          [`hotbar.${slotKey}`]: buildHotbarSlotFromRoll(
-            resolvedRoll,
-            roll.rollGroupId || resolvedRoll.rollGroupId
-          )
-        });
-      }
+      await onSetHotbarSlot?.(character.id, slotKey, {
+        rollGroupId: roll.rollGroupId || resolvedRoll.rollGroupId,
+        rollId: roll.id || resolvedRoll.id
+      });
       setPickingSlotIndex(null);
     } catch {
       // Erro já notificado pelo hook
@@ -156,11 +145,7 @@ export default function QuickActionsHotbar({
     const slotKey = String(confirmClearSlotIdx + 1);
     setConfirmClearSlotIdx(null);
     try {
-      if (onSetHotbarSlot) {
-        await onSetHotbarSlot(character.id, slotKey, null);
-      } else if (onUpdateCharacter) {
-        await onUpdateCharacter(character.id, { [`hotbar.${slotKey}`]: null });
-      }
+      await onSetHotbarSlot?.(character.id, slotKey, null);
     } catch {
       // Erro já notificado pelo hook
     }

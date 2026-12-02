@@ -264,3 +264,17 @@ export const ID_PREFIXES = deepFreeze({
 export const VALID_ID_PREFIXES = deepFreeze(
   Array.from(new Set(Object.values(ID_PREFIXES)))
 );
+
+export const UNSAFE_KEYS = Object.freeze(
+  new Set([
+    "__proto__",
+    "constructor",
+    "prototype",
+    "toString",
+    "valueOf",
+    "hasOwnProperty",
+    "isPrototypeOf",
+    "propertyIsEnumerable",
+    "toLocaleString"
+  ])
+);

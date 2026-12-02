@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { CLIENT_VERSION } from "../domain/constants.js";
 import { notifyError } from "../services/notificationService.js";
 import {
-  hasUnsavedChanges,
   performProtectedReload,
   registerUnsavedGuard,
   subscribeRuntimeConfig
@@ -65,12 +64,9 @@ export default function RuntimeConfigProvider({ children }) {
   const value = useMemo(
     () => ({
       runtimeConfig: activeState.config,
-      runtimeConfigExists: activeState.exists,
       updateRequired: activeState.updateRequired,
       clientVersionBlocked: activeState.updateRequired,
       clientVersion: activeState.clientVersion,
-      runtimeConfigError: activeState.error,
-      hasUnsavedChanges,
       registerUnsavedGuard,
       requestReload
     }),

@@ -5,6 +5,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -144,8 +145,10 @@ describe("Fase 7 UI — NoteEditorModal, useNoteDraft, Permissões e NoteTypes",
     const linkedViajante = screen.getByText("viajante");
     expect(linkedViajante.getAttribute("title")).toContain("Rei Pinguim");
 
-    // Cancelar não persiste nada no alvo
+    // Cancelar com alterações pendentes abre ConfirmDialog; Descartar fecha sem persistir
     fireEvent.click(screen.getByText("Cancelar").closest("button"));
+    expect(screen.getByText("Alterações não salvas")).toBeTruthy();
+    fireEvent.click(screen.getByText("Descartar").closest("button"));
     expect(onSave).not.toHaveBeenCalled();
     expect(onClose).toHaveBeenCalledTimes(1);
   }, 15000);
@@ -530,5 +533,36 @@ describe("Fase 7 UI — JournalGraphWebView (zoom wheel não-passivo, permissão
 
     expect(screen.getByPlaceholderText("Título do Card").value).toBe("Versão do Outro Jogador");
     expect(screen.queryByText("Recarregar versão atual")).toBeNull();
+  });
+
+  it("UX-2: clicar em ✕ com alterações não salvas abre ConfirmDialog antes de fechar", async () => {
+    const onSave = vi.fn(async () => ({ ok: true }));
+    const onClose = vi.fn();
+    render(
+      <NoteEditorModal
+        note={partyOwnerNote}
+        currentUserId="p1"
+        isGM={false}
+        playersList={[]}
+        accessibleNotes={[partyOwnerNote]}
+        accessibleFolders={[]}
+        characters={[]}
+        onSave={onSave}
+        onClose={onClose}
+      />
+    );
+
+    const titleInput = screen.getByPlaceholderText("Título do Card");
+    fireEvent.change(titleInput, { target: { value: "Rascunho Sujo" } });
+    fireEvent.click(screen.getByText("✕").closest("button"));
+
+    expect(screen.getByText("Alterações não salvas")).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText("Salvar").closest("button"));
+    await waitFor(() => {
+      expect(onSave).toHaveBeenCalledTimes(1);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
   });
 });

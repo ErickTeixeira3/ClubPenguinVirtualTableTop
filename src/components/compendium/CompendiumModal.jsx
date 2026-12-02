@@ -43,7 +43,6 @@ export default function CompendiumModal({
   characters = [],
   activeCharacter = null,
   canEditCharacter,
-  onUpdateCharacter,
   onAddCharacterEntry = null,
   onPullCompendiumEntry = null,
   onCreateEntry,
@@ -64,6 +63,7 @@ export default function CompendiumModal({
   );
 
   const feedbackTimersRef = useRef(new Map());
+  const pullSeqRef = useRef(0);
   useEffect(() => {
     const timers = feedbackTimersRef.current;
     return () => {
@@ -90,41 +90,29 @@ export default function CompendiumModal({
       if (onPullCompendiumEntry) {
         await onPullCompendiumEntry(targetChar.id, entry);
       } else {
-        const existingAttrs = Array.isArray(targetChar.attributes)
-          ? targetChar.attributes.map((a) => a.key)
-          : Object.keys(targetChar.attributes || {});
-        const existingSkills = Array.isArray(targetChar.skills)
-          ? targetChar.skills.map((s) => s.key || s.id)
-          : Object.keys(targetChar.skills || {});
+        const existingAttrs = Object.keys(targetChar.attributes || {});
+        const existingSkills = Object.keys(targetChar.skills || {});
 
         const orderCount =
           entry.type === "item"
-            ? Array.isArray(targetChar.inventory)
-              ? targetChar.inventory.length
-              : Object.keys(targetChar.inventory || {}).length
+            ? Object.keys(targetChar.inventory || {}).length
             : entry.type === "skill"
               ? existingSkills.length
-              : Array.isArray(targetChar.abilities)
-                ? targetChar.abilities.length
-                : Object.keys(targetChar.abilities || {}).length;
+              : Object.keys(targetChar.abilities || {}).length;
 
         const mapped = mapCompendiumEntryToCharacterEntry(entry, {
-          createId: (prefix) =>
-            `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          createId: (prefix) => {
+            pullSeqRef.current += 1;
+            return `${prefix}_${pullSeqRef.current}`;
+          },
           existingKeys: [...existingAttrs, ...existingSkills, ...RESERVED_FORMULA_KEYS],
           existingOrder: orderCount
         });
 
-        if (onAddCharacterEntry) {
-          await onAddCharacterEntry(targetChar.id, mapped.collection, {
-            ...mapped.entry,
-            allowFallbackAttribute: true
-          });
-        } else if (onUpdateCharacter) {
-          await onUpdateCharacter(targetChar.id, {
-            [`${mapped.collection}.${mapped.entryKey}`]: mapped.entry
-          });
-        }
+        await onAddCharacterEntry?.(targetChar.id, mapped.collection, {
+          ...mapped.entry,
+          allowFallbackAttribute: true
+        });
       }
 
       const existingTimer = feedbackTimersRef.current.get(entry.id);

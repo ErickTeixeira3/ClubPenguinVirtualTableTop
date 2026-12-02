@@ -55,7 +55,6 @@ export default function Dock({
   isGM,
   onSendText,
   onExecuteRoll,
-  onUpdateCharacter,
   onSetHotbarSlot,
   onOpenSheet,
   onOpenMyCharacter,
@@ -122,7 +121,6 @@ export default function Dock({
                 character={activeCharacter}
                 anchorRef={hotbarBtnRef}
                 onExecuteRoll={onExecuteRoll}
-                onUpdateCharacter={onUpdateCharacter}
                 onSetHotbarSlot={onSetHotbarSlot}
                 onOpenSheet={onOpenSheet}
                 onClose={() => setHotbarOpen(false)}

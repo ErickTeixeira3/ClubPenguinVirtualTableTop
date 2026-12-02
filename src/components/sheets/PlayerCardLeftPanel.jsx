@@ -101,7 +101,8 @@ export default function PlayerCardLeftPanel({
   const xp = character.xp ?? 0;
 
   const handlePopoutWindow = () => {
-    const cid = campaignId || character?.campaignId || "main-table";
+    const cid = campaignId || character?.campaignId;
+    if (!cid) return;
     const url = `${window.location.origin}${window.location.pathname}?campaignId=${encodeURIComponent(cid)}&sheetId=${encodeURIComponent(character.id)}`;
     window.open(
       url,

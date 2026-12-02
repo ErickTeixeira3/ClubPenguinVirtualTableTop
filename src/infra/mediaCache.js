@@ -1,8 +1,8 @@
 import { AppError, ERROR_CODES } from "../domain/errors.js";
 
-export const IDB_NAME = "cpvtt_media_cache";
-export const IDB_STORE = "media";
-export const IDB_VERSION = 1;
+const IDB_NAME = "cpvtt_media_cache";
+const IDB_STORE = "media";
+const IDB_VERSION = 1;
 
 export function buildMediaCacheKey(campaignId, mediaId) {
   if (typeof campaignId !== "string") {
@@ -303,10 +303,6 @@ export function getCachedMediaMetadataSync(campaignId, mediaId) {
 
 export function setCachedMediaMetadata(campaignId, mediaId, metadata) {
   return defaultMediaCache.setMetadata(campaignId, mediaId, metadata);
-}
-
-export function getCachedMedia(campaignId, mediaId) {
-  return defaultMediaCache.get(campaignId, mediaId);
 }
 
 export function setCachedMedia(campaignId, mediaId, dataUrl, metadata = null) {

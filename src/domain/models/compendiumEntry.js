@@ -537,88 +537,10 @@ export function fromDoc(docData, id = null, context = {}) {
   const src = isPlainRecord(docData) ? docData : {};
   const ctx = isPlainRecord(context) ? context : {};
 
-  let visibleTo = cleanStringList(src.visibleTo);
-  if (typeof src.visibleToPlayers === "boolean") {
-    if (src.visibleToPlayers) {
-      visibleTo = ["ALL"];
-    } else {
-      visibleTo = visibleTo.filter((entry) => entry !== "ALL");
-      if (visibleTo.length === 0 && isTrimmedNonEmpty(ctx.gmId)) {
-        visibleTo = [trimOrEmpty(ctx.gmId)];
-      }
-    }
-  }
-
-  const cost = isPlainRecord(src.cost)
-    ? src.cost
-    : {
-        resource: src.costResource ?? "mp",
-        amount: src.costAmount ?? 0
-      };
-
-  const range = isPlainRecord(src.range)
-    ? {
-        ...src.range,
-        type: src.range.type ?? src.rangeType,
-        distanceMeters:
-          src.range.distanceMeters ?? src.rangeMeters ?? src.distanceMeters
-      }
-    : src.rangeType !== undefined ||
-        src.rangeMeters !== undefined ||
-        src.distanceMeters !== undefined
-      ? {
-          type: src.rangeType,
-          distanceMeters: src.rangeMeters ?? src.distanceMeters
-        }
-      : undefined;
-
-  const aoe = isPlainRecord(src.aoe)
-    ? {
-        ...src.aoe,
-        type: src.aoe.type ?? src.aoeType,
-        radiusMeters: src.aoe.radiusMeters ?? src.aoeRadiusMeters,
-        coneAngleDeg:
-          src.aoe.coneAngleDeg ?? src.coneAngleDeg ?? src.aoeConeAngleDeg
-      }
-    : src.aoeType !== undefined ||
-        src.aoeRadiusMeters !== undefined ||
-        src.aoeConeAngleDeg !== undefined ||
-        src.coneAngleDeg !== undefined
-      ? {
-          type: src.aoeType,
-          radiusMeters: src.aoeRadiusMeters,
-          coneAngleDeg: src.coneAngleDeg ?? src.aoeConeAngleDeg
-        }
-      : undefined;
-
-  const hitFormula =
-    (typeof src.hitFormula === "string" && src.hitFormula.trim().length > 0
-      ? src.hitFormula
-      : undefined) ??
-    (src.type === COMPENDIUM_TYPES.SKILL ? src.formula : undefined) ??
-    src.hitFormula ??
-    "";
-  const effectFormula =
-    (typeof src.effectFormula === "string" && src.effectFormula.trim().length > 0
-      ? src.effectFormula
-      : undefined) ??
-    src.rollFormula ??
-    src.effectFormula ??
-    "";
-
-  return normalizeCompendiumEntry(
-    {
-      ...src,
-      visibleTo,
-      cost,
-      hitFormula,
-      effectFormula,
-      range,
-      aoe,
-      attributeKey: src.attributeKey ?? src.attribute
-    },
-    { ...ctx, id: id ?? ctx.id ?? src.id ?? null }
-  );
+  return normalizeCompendiumEntry(src, {
+    ...ctx,
+    id: id ?? ctx.id ?? src.id ?? null
+  });
 }
 
 export function toDoc(entry) {

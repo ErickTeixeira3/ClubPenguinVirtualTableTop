@@ -237,26 +237,7 @@ export function fromDoc(docData, id = undefined) {
   const src = isPlainRecord(docData) ? docData : {};
   const resolvedId = id ?? src.id ?? null;
 
-  let from = src.from;
-  if (
-    from === undefined &&
-    typeof src.startX === "number" &&
-    Number.isFinite(src.startX) &&
-    typeof src.startY === "number" &&
-    Number.isFinite(src.startY)
-  ) {
-    from = { x: src.startX, y: src.startY };
-  }
-
-  return normalizePing(
-    {
-      ...src,
-      authorId: src.authorId ?? src.senderId ?? null,
-      createdAt: src.createdAt ?? src.timestamp ?? null,
-      from: from ?? null
-    },
-    { id: resolvedId }
-  );
+  return normalizePing(src, { id: resolvedId });
 }
 
 export function toDoc(ping) {

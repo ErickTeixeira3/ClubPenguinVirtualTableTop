@@ -1,16 +1,7 @@
 // Caracterização (Fase 0 / migrado para engine puro na Fase 11): pipeline de efeitos (computeModifiedEffectValue em src/engines/combat).
 import { describe, expect, it } from "vitest";
+import { ERROR_CODES } from "../../src/domain/errors.js";
 import { computeModifiedEffectValue } from "../../src/engines/combat/index.js";
-
-const shieldBearer = {
-  abilities: [
-    { id: "ab_shield", name: "Escudo", combatModifiers: [{ phase: "incoming", flatDelta: -3, effectTypes: ["damage"] }] },
-    { id: "ab_off", name: "Desligada", enabled: false, combatModifiers: [{ phase: "incoming", flatDelta: -100 }] }
-  ],
-  inventory: [
-    { id: "it_amulet", name: "Amuleto", combatModifiers: [{ phase: "incoming", multiplier: 0.5, effectTypes: ["heal"] }] }
-  ]
-};
 
 describe("computeModifiedEffectValue", () => {
   it.each([
@@ -31,12 +22,10 @@ describe("computeModifiedEffectValue", () => {
     });
   });
 
-  it("tipo desconhecido é tratado como dano", () => {
-    expect(computeModifiedEffectValue({ baseValue: 4, effectType: "xyz" })).toMatchObject({
-      effectType: "damage",
-      resourceKey: "hp",
-      resourceDelta: -4
-    });
+  it("tipo desconhecido lança AppError com INVALID_ENUM_VALUE", () => {
+    expect(() => computeModifiedEffectValue({ baseValue: 4, effectType: "xyz" })).toThrowError(
+      expect.objectContaining({ code: ERROR_CODES.INVALID_ENUM_VALUE })
+    );
   });
 
   it("metade arredonda para baixo; base negativa vira 0", () => {
@@ -44,21 +33,14 @@ describe("computeModifiedEffectValue", () => {
     expect(computeModifiedEffectValue({ baseValue: -5 }).finalValue).toBe(0);
   });
 
-  it("aplica modificadores de entrada do alvo filtrados por tipo de efeito e ignora os desligados", () => {
-    const damage = computeModifiedEffectValue({ baseValue: 10, effectType: "damage", targetCharacter: shieldBearer });
-    expect(damage.finalValue).toBe(7);
-    expect(damage.appliedModifiers).toEqual([{ id: "ab_shield", label: "Escudo", flatDelta: -3, multiplier: 1 }]);
-
-    const heal = computeModifiedEffectValue({ baseValue: 10, effectType: "heal", targetCharacter: shieldBearer });
-    expect(heal.finalValue).toBe(5);
-    expect(heal.appliedModifiers).toEqual([{ id: "it_amulet", label: "Amuleto", flatDelta: 0, multiplier: 0.5 }]);
-  });
-
-  it("aplica primeiro os modificadores de saída (origem) e depois os de entrada (alvo e token)", () => {
+  it("modificadores manuais e hooks aplicam saída antes da entrada", () => {
     const result = computeModifiedEffectValue({
       baseValue: 10,
-      sourceCharacter: { combatModifiers: [{ id: "fury", label: "Fúria", phase: "outgoing", flatDelta: 2 }] },
-      targetToken: { combatModifiers: [{ id: "armor", label: "Armadura", phase: "incoming", multiplier: 0.5 }] }
+      effectType: "damage",
+      manualModifiers: [
+        { id: "fury", label: "Fúria", phase: "outgoing", flatDelta: 2 },
+        { id: "armor", label: "Armadura", phase: "incoming", multiplier: 0.5 }
+      ]
     });
     expect(result.finalValue).toBe(6);
     expect(result.appliedModifiers.map((m) => m.id)).toEqual(["fury", "armor"]);
@@ -91,7 +73,6 @@ describe("computeModifiedEffectValue", () => {
       baseValue: 10,
       scaleMode: "custom",
       customValue: "7",
-      targetCharacter: shieldBearer,
       manualModifiers: [{ id: "m", label: "Ajuste", phase: "outgoing", flatDelta: 1 }]
     });
     expect(custom).toMatchObject({ baseValue: 7, finalValue: 8, scaleMode: "custom", resourceDelta: -8 });

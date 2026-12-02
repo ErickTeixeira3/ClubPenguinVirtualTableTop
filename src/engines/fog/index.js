@@ -1,1 +1,5 @@
-export { isPointRevealed, partitionTokensByFog } from "./fog.js";
+export {
+  isPointRevealed,
+  isTokenVisibleUnderFog,
+  partitionTokensByFog
+} from "./fog.js";

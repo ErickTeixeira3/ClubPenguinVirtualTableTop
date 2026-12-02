@@ -369,26 +369,6 @@ export async function updateCompendiumEntry({
   return nextUpdates;
 }
 
-export async function setCompendiumVisibility({
-  firestoreDb = db,
-  campaignId,
-  entryId,
-  isPublic,
-  user,
-  gmId = null,
-  isRealGM = false
-}) {
-  return updateCompendiumEntry({
-    firestoreDb,
-    campaignId,
-    entryId,
-    user,
-    gmId,
-    isRealGM,
-    updates: { isPublic: Boolean(isPublic) }
-  });
-}
-
 export async function softDeleteCompendiumEntry({
   firestoreDb = db,
   campaignId,

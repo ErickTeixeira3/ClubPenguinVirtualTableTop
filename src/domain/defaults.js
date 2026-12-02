@@ -11,20 +11,9 @@ import {
   SKILL_AOE_TYPES,
   SKILL_RANGE_TYPES,
   TOKEN_KINDS,
-  TRIGGER_TYPES
+  TRIGGER_TYPES,
+  UNSAFE_KEYS
 } from "./constants.js";
-
-const UNSAFE_KEYS = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-  "toString",
-  "valueOf",
-  "hasOwnProperty",
-  "isPrototypeOf",
-  "propertyIsEnumerable",
-  "toLocaleString"
-]);
 
 function deepFreeze(value) {
   if (value === null || typeof value !== "object") {

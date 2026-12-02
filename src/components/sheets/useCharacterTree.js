@@ -19,7 +19,7 @@ function resolveOwnerLabel(ownerId, gmId, membersByUid = {}) {
   );
 }
 
-export function buildPlayerList(membersByUid = {}, gmId = null) {
+function buildPlayerList(membersByUid = {}, gmId = null) {
   return Object.entries(membersByUid || {})
     .filter(([uid]) => uid !== gmId)
     .map(([uid, m]) => ({
@@ -34,7 +34,7 @@ export function buildPlayerList(membersByUid = {}, gmId = null) {
  * - Visão do Jogador: "Suas Fichas" + seções D-DER-5 agrupadas por dono ("Compartilhado — <Dono>"),
  *   aplicando A11 (exclui fichas de terceiros apenas com `["ALL"]`, salvo dentro de pasta com acesso explícito).
  */
-export function buildCharacterTreeSections({
+function buildCharacterTreeSections({
   characters = [],
   folders = [],
   currentUserUid = null,

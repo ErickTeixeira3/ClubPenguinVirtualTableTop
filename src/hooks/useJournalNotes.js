@@ -190,7 +190,10 @@ export function useJournalNotes() {
         sourceNote,
         ...options
       });
-      if (!res) return null;
+      if (!res || res.ok === false || !res.noteId) {
+        if (res?.error) notifyError(res.error);
+        return null;
+      }
       setRawItems((prev) =>
         prev.some((n) => n.id === res.noteId) ? prev : [res.clonedNote, ...prev]
       );
@@ -203,7 +206,7 @@ export function useJournalNotes() {
 
   const shareNoteWithTarget = async (noteId, target) => {
     try {
-      await shareJournalNoteWithTarget({
+      const res = await shareJournalNoteWithTarget({
         campaignId,
         campaign,
         user,
@@ -213,14 +216,20 @@ export function useJournalNotes() {
         noteId,
         target
       });
+      if (res?.ok === false) {
+        notifyError(res.error || "Não foi possível compartilhar o card.");
+        return false;
+      }
+      return true;
     } catch (err) {
       notifyError(err);
+      return false;
     }
   };
 
   const revokeNoteAccess = async (noteId, target) => {
     try {
-      await revokeJournalNoteAccess({
+      const res = await revokeJournalNoteAccess({
         campaignId,
         campaign,
         user,
@@ -230,22 +239,34 @@ export function useJournalNotes() {
         noteId,
         target
       });
+      if (res?.ok === false) {
+        notifyError(res.error || "Não foi possível alterar o acesso ao card.");
+        return false;
+      }
+      return true;
     } catch (err) {
       notifyError(err);
+      return false;
     }
   };
 
   const deleteNote = async (noteId) => {
     try {
-      await softDeleteJournalNote({
+      const res = await softDeleteJournalNote({
         campaignId,
         user,
         isGM,
         note: rawNotes.find((n) => n.id === noteId),
         noteId
       });
+      if (res?.ok === false) {
+        notifyError(res.error || "Não foi possível excluir o card.");
+        return false;
+      }
+      return true;
     } catch (err) {
       notifyError(err);
+      return false;
     }
   };
 

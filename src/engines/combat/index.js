@@ -1,7 +1,4 @@
-export {
-  collectEntityCombatModifiers,
-  computeModifiedEffectValue
-} from "./effectPipeline.js";
+export { computeModifiedEffectValue } from "./effectPipeline.js";
 export {
   resolveTokenTargetData,
   buildTargetInfo,

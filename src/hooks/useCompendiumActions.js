@@ -1,7 +1,6 @@
 import { useCallback } from "react";
 import {
   createCompendiumEntry,
-  setCompendiumVisibility,
   softDeleteCompendiumEntry,
   updateCompendiumEntry
 } from "../services/compendiumService.js";
@@ -54,21 +53,6 @@ export function useCompendiumActions({ rawEntries = [] } = {}) {
     [runWithNotice, rawEntries, campaignId, user, campaign?.gmId, isRealGM]
   );
 
-  const setEntryVisibility = useCallback(
-    (entryId, isPublic) =>
-      runWithNotice(() =>
-        setCompendiumVisibility({
-          campaignId,
-          entryId,
-          isPublic,
-          user,
-          gmId: campaign?.gmId || null,
-          isRealGM
-        })
-      ),
-    [runWithNotice, campaignId, user, campaign?.gmId, isRealGM]
-  );
-
   const deleteEntry = useCallback(
     (entryId) =>
       runWithNotice(() =>
@@ -85,7 +69,6 @@ export function useCompendiumActions({ rawEntries = [] } = {}) {
   return {
     createEntry,
     updateEntry,
-    setEntryVisibility,
     deleteEntry
   };
 }

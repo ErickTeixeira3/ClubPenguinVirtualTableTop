@@ -61,12 +61,15 @@ export default function MainApp() {
   const turnApi = useTurnState();
 
   const activeSceneId = scenesApi.activeScene?.id || null;
+  const activeSceneFogDefaultEnabled = Boolean(
+    scenesApi.activeScene?.fogDefaults?.enabled
+  );
   const cellSizePx = Math.max(
     MIN_GRID_CELL_SIZE_PX,
     Number(scenesApi.activeScene?.grid?.cellSizePx) || DEFAULT_CELL_SIZE_PX
   );
 
-  const fogApi = useFog(activeSceneId);
+  const fogApi = useFog(activeSceneId, activeSceneFogDefaultEnabled);
   const tokensApi = useSceneTokens(activeSceneId, {
     fog: fogApi.fog,
     cellSizePx
@@ -496,7 +499,7 @@ function MainAppInner({
           campaignId={campaignId}
           members={members}
           isGM={isGM}
-          messages={chatApi.messages}
+          messages={chatApi.liveMessages}
           activeCharacter={activeCharacter}
           allCharacters={allCharacters}
           tokensApi={tokensApi}
@@ -582,7 +585,6 @@ function MainAppInner({
       isGM={isGM}
       onSendText={chatApi.sendTextMessage}
       onExecuteRoll={handleExecuteSheetRoll}
-      onUpdateCharacter={charactersApi.updateCharacter}
       onSetHotbarSlot={charactersApi.setCharacterHotbarSlot}
       onOpenSheet={(charId) => setOpenCharacterId(charId)}
       onOpenMyCharacter={handleOpenMyCharacter}
@@ -603,7 +605,6 @@ function MainAppInner({
       charactersCount={charactersApi.characters.length}
       notesCount={journalApi.accessibleNotes.length}
       chatProps={{
-        messages: chatApi.messages,
         liveMessages: chatApi.liveMessages,
         pageMessages: chatApi.pageMessages,
         currentPage: chatApi.currentPage,
@@ -703,7 +704,6 @@ function MainAppInner({
             characters={charactersApi.characters}
             activeCharacter={activeCharacter}
             canEditCharacter={charactersApi.canEditCharacter}
-            onUpdateCharacter={charactersApi.updateCharacter}
             onAddCharacterEntry={charactersApi.addCharacterEntry}
             onPullCompendiumEntry={charactersApi.pullCompendiumEntry}
             onCreateEntry={compendiumApi.createEntry}

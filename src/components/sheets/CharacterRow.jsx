@@ -27,9 +27,7 @@ export default function CharacterRow({
       : canDeleteResource(character, { uid: currentUserId, isGM });
 
   // Excluir, mover e arrastar a ficha pertencem ao dono ou ao Mestre (V-16 / D-3).
-  const canManage = Boolean(
-    isGM || (currentUserId && character?.ownerId === currentUserId)
-  );
+  const canManage = canDelete;
 
   const resolvedCampaignId = campaignId || character?.campaignId || "";
   const { url: avatarUrl } = useMediaUrl(

@@ -95,6 +95,7 @@ vi.mock("../../../src/services/runtimeConfigService.js", () => ({
   assertClientUpToDate: vi.fn()
 }));
 
+const { isReleasedToPlayers } = await import("../../../src/domain/permissions.js");
 const visibilityService = await import("../../../src/services/visibilityService.js");
 const mediaService = await import("../../../src/services/mediaService.js");
 const journalService = await import("../../../src/services/journalService.js");
@@ -144,19 +145,19 @@ describe("Fase 4 — visibilityService canônico", () => {
 
   it("isReleasedToPlayers ignora visibleToPlayers legado e bloqueia scope gm", () => {
     expect(
-      visibilityService.isReleasedToPlayers({ visibleToPlayers: true, visibleTo: ["gm1"] }, null)
+      isReleasedToPlayers({ visibleToPlayers: true, visibleTo: ["gm1"] }, null)
     ).toBe(false);
     expect(
-      visibilityService.isReleasedToPlayers({ visibleToPlayers: false, visibleTo: ["ALL"] }, null)
+      isReleasedToPlayers({ visibleToPlayers: false, visibleTo: ["ALL"] }, null)
     ).toBe(true);
     expect(
-      visibilityService.isReleasedToPlayers({ scope: "gm", visibleTo: ["ALL"] }, "gm1")
+      isReleasedToPlayers({ scope: "gm", visibleTo: ["ALL"] }, "gm1")
     ).toBe(false);
     expect(
-      visibilityService.isReleasedToPlayers({ visibleTo: ["gm1", "player1"] }, "player1")
+      isReleasedToPlayers({ visibleTo: ["gm1", "player1"] }, "player1")
     ).toBe(true);
     expect(
-      visibilityService.isReleasedToPlayers({ visibleTo: ["gm1"] }, null)
+      isReleasedToPlayers({ visibleTo: ["gm1"] }, null)
     ).toBe(false);
   });
 });
@@ -383,5 +384,24 @@ describe("Fase 4 — journalService simetria e media grant", () => {
     });
 
     expect(firestoreSpies.updateDoc).not.toHaveBeenCalled();
+  });
+
+  it("MOR-1: grantMediaAudience valida expansão via cache sem chamar getDoc (CUS-1)", async () => {
+    const uploaded = await mediaService.uploadDataUrlMedia({
+      dataUrl: "data:image/webp;base64,AAAA",
+      category: "avatar",
+      campaignId: "camp1",
+      uploadedBy: "u1",
+      visibleTo: ["u1"]
+    });
+    firestoreSpies.getDoc.mockClear();
+    const res = await mediaService.grantMediaAudience({
+      campaignId: "camp1",
+      mediaId: uploaded.mediaId,
+      visibleTo: ["u2"]
+    });
+    expect(res.updated).toBe(true);
+    expect(res.visibleTo).toEqual(["u1", "u2"]);
+    expect(firestoreSpies.getDoc).not.toHaveBeenCalled();
   });
 });

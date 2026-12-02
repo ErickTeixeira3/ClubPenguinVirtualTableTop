@@ -5,7 +5,10 @@ export {
   isAttackRollMessage
 } from "./rollClassifier.js";
 export {
+  buildAbilityRollParams,
+  buildItemRollParams,
   buildSkillFormula,
+  buildSkillModifierFormula,
   resolveDynamicRollEntry,
   resolveHotbarSlot,
   buildHotbarSlotFromRoll,

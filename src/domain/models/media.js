@@ -275,7 +275,6 @@ export function fromDoc(docData, id = null, context = {}) {
 
   const byteLength =
     src.byteLength ??
-    src.sizeBytes ??
     (typeof src.dataUrl === "string" ? src.dataUrl.length : 0);
 
   return normalizeMedia(

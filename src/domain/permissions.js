@@ -1,16 +1,9 @@
-import { CHARACTER_TYPES, NOTE_SCOPES, TOKEN_KINDS } from "./constants.js";
-
-const UNSAFE_KEYS = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-  "toString",
-  "valueOf",
-  "hasOwnProperty",
-  "isPrototypeOf",
-  "propertyIsEnumerable",
-  "toLocaleString"
-]);
+import {
+  CHARACTER_TYPES,
+  NOTE_SCOPES,
+  TOKEN_KINDS,
+  UNSAFE_KEYS
+} from "./constants.js";
 
 function trimNonEmpty(value) {
   if (typeof value !== "string") {
@@ -212,6 +205,17 @@ export function canControlToken(token, { uid, isGM = false } = {}) {
     return true;
   }
   return hasControlledByAccess(token.controlledBy, safeUid);
+}
+
+export function canDeleteToken(token, { uid, isGM = false } = {}) {
+  const safeUid = trimNonEmpty(uid);
+  if (!safeUid || !token || typeof token !== "object") {
+    return false;
+  }
+  if (isGM) {
+    return true;
+  }
+  return token.kind !== TOKEN_KINDS.NPC && Boolean(token.ownerId && token.ownerId === safeUid);
 }
 
 export function canUserWriteTokenProjection(

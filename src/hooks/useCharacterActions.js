@@ -9,7 +9,6 @@ import {
   removeEntry,
   renameCharacter as renameCharacterService,
   reorderEntries,
-  setCharacterImageUrl as setCharacterImageUrlService,
   setHotbarSlot,
   shareCharacter as shareCharacterService,
   softDeleteCharacter,
@@ -628,25 +627,6 @@ export function useCharacterActions({
     [runWithNotice, findCharacter, canEdit, campaignId, user, syncCharacterProjection]
   );
 
-  const setCharacterImageUrl = useCallback(
-    (charId, targetField = "avatar", url = null) =>
-      runWithNotice(async () => {
-        const target = findCharacter(charId);
-        if (!target || !canEdit(target)) return null;
-        const res = await setCharacterImageUrlService({
-          campaignId,
-          charId,
-          targetField,
-          url
-        });
-        await syncCharacterProjection(
-          mergeProjectedCharacter(target, { [res.field]: res.imageRef })
-        );
-        return res;
-      }),
-    [runWithNotice, findCharacter, canEdit, campaignId, syncCharacterProjection]
-  );
-
   const deleteCharacter = useCallback(
     (charId) =>
       runWithNotice(async () => {
@@ -692,7 +672,6 @@ export function useCharacterActions({
       shareCharacter,
       transferCharacter,
       uploadCharacterImage,
-      setCharacterImageUrl,
       deleteCharacter,
       pullCompendiumEntry
     }),
@@ -711,7 +690,6 @@ export function useCharacterActions({
       shareCharacter,
       transferCharacter,
       uploadCharacterImage,
-      setCharacterImageUrl,
       deleteCharacter,
       pullCompendiumEntry
     ]

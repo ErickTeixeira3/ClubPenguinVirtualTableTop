@@ -144,7 +144,7 @@ export function fromDoc(docData) {
   return normalizePresence({
     kind: src.kind ?? PRESENCE_KINDS.MAIN,
     sheetId: src.sheetId ?? null,
-    connectedAt: src.connectedAt ?? src.updatedAt ?? null
+    connectedAt: src.connectedAt ?? null
   });
 }
 

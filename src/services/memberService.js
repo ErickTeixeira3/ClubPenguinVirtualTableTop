@@ -24,16 +24,19 @@ import { AppError, ERROR_CODES } from "../domain/errors.js";
 import {
   DEFAULT_CAMPAIGN_SCHEMA_VERSION,
   normalizeCampaign,
-  toCampaignDoc
+  toCampaignDoc,
+  validateCampaign
 } from "../domain/models/campaign.js";
+import { normalizeChatState, validateChatState } from "../domain/models/chatState.js";
 import {
   normalizeInvite,
   normalizeInviteEmail,
   toInviteDoc,
-  toInviteEmailKey
+  toInviteEmailKey,
+  validateInvite
 } from "../domain/models/invite.js";
-import { normalizeMember, toMemberDoc } from "../domain/models/member.js";
-import { normalizeTurnState } from "../domain/models/turnState.js";
+import { normalizeMember, toMemberDoc, validateMember } from "../domain/models/member.js";
+import { normalizeTurnState, validateTurnState } from "../domain/models/turnState.js";
 import { inviteConverter, memberConverter } from "../infra/converters/index.js";
 import { db, rtdb } from "../infra/firebase.js";
 import {
@@ -251,6 +254,19 @@ export async function joinWithInvite({
     },
     { uid: user.uid, campaignId }
   );
+  const memberCheck = validateMember(memberEntity);
+  if (!memberCheck.ok) {
+    throw memberCheck.errors[0];
+  }
+  const acceptedInviteCheck = validateInvite(
+    normalizeInvite(
+      { ...invite, acceptedBy: user.uid, updatedAt: serverTimestamp() },
+      { emailLower, campaignId }
+    )
+  );
+  if (!acceptedInviteCheck.ok) {
+    throw acceptedInviteCheck.errors[0];
+  }
 
   const batch = writeBatch(firestoreDb);
   batch.set(
@@ -365,6 +381,10 @@ export async function createCampaign({
     },
     { id: targetCampaignId }
   );
+  const campaignCheck = validateCampaign(campaignEntity);
+  if (!campaignCheck.ok) {
+    throw campaignCheck.errors[0];
+  }
 
   const displayName =
     (typeof user.displayName === "string" && user.displayName.trim()) ||
@@ -387,6 +407,22 @@ export async function createCampaign({
     },
     { uid: user.uid, campaignId: targetCampaignId }
   );
+  const memberCheck = validateMember(memberEntity);
+  if (!memberCheck.ok) {
+    throw memberCheck.errors[0];
+  }
+
+  const initialChatState = normalizeChatState({ lastSeq: 0, lastMessageId: null });
+  const chatCheck = validateChatState(initialChatState);
+  if (!chatCheck.ok) {
+    throw chatCheck.errors[0];
+  }
+
+  const initialTurnState = normalizeTurnState(null);
+  const turnCheck = validateTurnState(initialTurnState);
+  if (!turnCheck.ok) {
+    throw turnCheck.errors[0];
+  }
 
   const batch = writeBatch(firestoreDb);
   batch.set(
@@ -399,12 +435,11 @@ export async function createCampaign({
   );
   batch.set(doc(firestoreDb, chatStateDocPath(targetCampaignId)), {
     campaignId: targetCampaignId,
-    lastSeq: 0,
-    lastMessageId: null
+    ...initialChatState
   });
   batch.set(doc(firestoreDb, turnStateDocPath(targetCampaignId)), {
     campaignId: targetCampaignId,
-    ...normalizeTurnState(null),
+    ...initialTurnState,
     updatedAt: serverTimestamp()
   });
   try {
@@ -466,6 +501,10 @@ export async function inviteMember({
     },
     { emailLower, campaignId }
   );
+  const inviteCheck = validateInvite(inviteEntity);
+  if (!inviteCheck.ok) {
+    throw inviteCheck.errors[0];
+  }
 
   await setDoc(inviteRef, toInviteDoc(inviteEntity));
   await rtdbSet(rtdbRef(realtimeDb, inviteMetaPath(campaignId, emailKey)), true);

@@ -4,7 +4,7 @@ import { AppError, ERROR_CODES } from "../../../src/domain/errors.js";
 
 describe("domain/audience", () => {
   describe("computeAudience", () => {
-    it("handles message visibility modes (public, gm_only, self) and deduplicates", () => {
+    it("handles message visibility modes (public, gm_only) and rejects legacy self", () => {
       expect(
         computeAudience({ visibility: "public", senderUid: "p1", gmId: "gm1" })
       ).toEqual({
@@ -30,12 +30,9 @@ describe("domain/audience", () => {
         editableBy: []
       });
 
-      expect(
+      expect(() =>
         computeAudience({ visibility: "self", senderUid: "p1" })
-      ).toEqual({
-        visibleTo: ["p1"],
-        editableBy: []
-      });
+      ).toThrowError(expect.objectContaining({ code: ERROR_CODES.INVALID_AUDIENCE }));
     });
 
     it("enforces scope invariants for gm, party, and player", () => {

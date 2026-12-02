@@ -1,6 +1,7 @@
+import { UNSAFE_KEYS } from "../../domain/constants.js";
 import { AppError, ERROR_CODES } from "../../domain/errors.js";
 import { evaluateDiceToken } from "../dice/index.js";
-import { normalizeFormulaKey, UNSAFE_KEYS } from "./normalize.js";
+import { normalizeFormulaKey } from "./normalize.js";
 import { parseFormulaTokens, tokenizeFormula } from "./parser.js";
 import { buildCharacterVariableMap } from "./variables.js";
 

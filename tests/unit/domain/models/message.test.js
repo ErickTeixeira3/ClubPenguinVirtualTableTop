@@ -24,10 +24,9 @@ describe("domain/models/message", () => {
         campaignId: "camp_1",
         type: "emote",
         seq: 2,
-        senderId: "u_1",
-        senderName: "Pingu",
-        icon: "snowflake",
-        timestampMs: 1234
+        sender: { uid: "u_1", displayName: "Pingu" },
+        emote: { icon: "snowflake" },
+        createdAt: 1234
       },
       "msg_2"
     );
@@ -40,11 +39,11 @@ describe("domain/models/message", () => {
         campaignId: "camp_1",
         type: "skill_ping",
         seq: 3,
-        senderId: "u_1",
-        skillData: {
+        sender: { uid: "u_1", displayName: "Pingu" },
+        skillPing: {
           id: "ab_1",
           name: "Jato de Neve",
-          attribute: "intelecto"
+          attributeKey: "intelecto"
         }
       },
       "msg_3"
@@ -53,65 +52,75 @@ describe("domain/models/message", () => {
     expect(pingMsg.skillPing.attributeKey).toBe("intelecto");
     expect(validateMessage(pingMsg).ok).toBe(true);
 
-    const legacyRoll = fromMessageDoc(
+    const v2Roll = fromMessageDoc(
       {
         campaignId: "camp_1",
-        type: "ability_roll",
+        type: "roll",
         seq: 4,
         visibility: "gm_only",
-        senderId: "u_1",
-        senderName: "Pingu",
-        characterId: "char_1",
-        characterMediaId: "med_c1",
-        rollData: {
+        sender: {
+          uid: "u_1",
+          displayName: "Pingu",
+          characterId: "char_1",
+          image: { mediaId: "med_c1", url: null }
+        },
+        roll: {
+          kind: "attack",
           title: "Ataque",
-          rollKind: "attack",
           categoryColor: "#ff0000",
-          primary: { total: 18 },
-          costPaid: { resource: "MP", amount: 2 },
-          targetInfo: {
-            isAttackRoll: true,
-            isHit: true,
-            defense: 15,
-            targets: [{ tokenId: "tok_1", sceneId: "s_1", name: "Inimigo", defense: 15 }]
+          rolls: [{ id: "primary", label: "Acerto", formula: "1d20", rolls: [18], total: 18, modifier: 0, crit: false, fumble: false }],
+          costs: [{ kind: "resource", characterId: "char_1", resource: "mp", amount: 2 }],
+          targets: [{ tokenId: "tok_1", label: "Inimigo", hit: true, crit: false, fumble: false }],
+          hitEvaluation: {
+            status: "done",
+            results: [{ tokenId: "tok_1", hit: true, crit: false, fumble: false }]
           },
           savingThrowRequest: {
             id: "save_1",
-            attribute: "reflexos",
-            dc: 0,
-            sourceRollName: "Ataque"
+            attributeKey: "reflexos",
+            dc: 0
           },
-          damageConfig: { formula: "2d6", label: "Gelo", effectType: "damage" },
-          parentMessageId: "msg_parent",
-          respondedToSaveId: "save_0",
-          appliedEffects: [{ opId: "op_1", effectType: "damage", finalValue: 8 }]
+          secondary: { formula: "2d6", label: "Gelo", effectType: "damage", deferred: true, rolled: false },
+          respondsTo: { messageId: "msg_parent", saveId: "save_0" },
+          appliedEffects: {
+            op_1: {
+              opId: "op_1",
+              tokenId: "tok_1",
+              effectType: "damage",
+              baseValue: 8,
+              finalValue: 8,
+              scaleMode: "full",
+              appliedBy: "gm_1",
+              appliedAt: 100
+            }
+          }
         }
       },
       "msg_4",
       { gmId: "gm_1" }
     );
 
-    expect(legacyRoll.type).toBe("roll");
-    expect(legacyRoll.visibleTo).toEqual(["gm_1", "u_1"]);
-    expect(legacyRoll.sender.image).toEqual({ mediaId: "med_c1", url: null });
-    expect(legacyRoll.roll.hitEvaluation).toEqual({
+    expect(v2Roll.type).toBe("roll");
+    expect(v2Roll.visibleTo).toEqual(["gm_1", "u_1"]);
+    expect(v2Roll.sender.image).toEqual({ mediaId: "med_c1", url: null });
+    expect(v2Roll.roll.hitEvaluation).toEqual({
       status: "done",
       results: [{ tokenId: "tok_1", hit: true, crit: false, fumble: false }]
     });
-    expect(legacyRoll.roll.targets[0]).not.toHaveProperty("defense");
-    expect(legacyRoll.roll.savingThrowRequest.dc).toBe(0);
-    expect(legacyRoll.roll.respondsTo).toEqual({
+    expect(v2Roll.roll.targets[0]).not.toHaveProperty("defense");
+    expect(v2Roll.roll.savingThrowRequest.dc).toBe(0);
+    expect(v2Roll.roll.respondsTo).toEqual({
       messageId: "msg_parent",
       saveId: "save_0"
     });
-    expect(legacyRoll.roll.appliedEffects.op_1.finalValue).toBe(8);
-    expect(validateMessage(legacyRoll)).toEqual({ ok: true, errors: [] });
+    expect(v2Roll.roll.appliedEffects.op_1.finalValue).toBe(8);
+    expect(validateMessage(v2Roll)).toEqual({ ok: true, errors: [] });
 
-    const docOut = toMessageDoc(legacyRoll);
+    const docOut = toMessageDoc(v2Roll);
     expect(docOut).not.toHaveProperty("id");
     expect(docOut).not.toHaveProperty("rollData");
     expect(docOut).not.toHaveProperty("timestampMs");
-    expect(fromMessageDoc(docOut, "msg_4")).toEqual(legacyRoll);
+    expect(fromMessageDoc(docOut, "msg_4")).toEqual(v2Roll);
   });
 
   it("forbids defense inside roll.hitEvaluation & roll.targets, rejects seq: 0, and catches invalid fields", () => {
@@ -232,7 +241,7 @@ describe("domain/models/message", () => {
     });
     expect(invalidHitEvalNested.ok).toBe(false);
 
-    const legacyV1TargetHit = fromMessageDoc(
+    const v2UnsafeTarget = fromMessageDoc(
       {
         campaignId: "c1",
         type: "roll",
@@ -241,18 +250,18 @@ describe("domain/models/message", () => {
         sender: { uid: "u1", displayName: 123, image: { mediaId: null, url: null } },
         opId: 99,
         deletedBy: "  ",
-        rollData: {
+        roll: {
           title: 123,
-          targetInfo: { tokenId: "tok_single", name: "Goblin" },
-          appliedEffects: JSON.parse('[null, {"opId":"__proto__"},{"finalValue":3}]')
+          targets: [{ tokenId: "tok_single", label: "Goblin" }],
+          appliedEffects: JSON.parse('{"__proto__":{},"op_safe":{"finalValue":3}}')
         }
       },
       null,
       null
     );
-    expect(legacyV1TargetHit.seq).toBe(5);
-    expect(legacyV1TargetHit.roll.targets[0].tokenId).toBe("tok_single");
-    expect(legacyV1TargetHit.roll.appliedEffects.legacy_2.finalValue).toBe(3);
+    expect(v2UnsafeTarget.seq).toBe(5);
+    expect(v2UnsafeTarget.roll.targets[0].tokenId).toBe("tok_single");
+    expect(v2UnsafeTarget.roll.appliedEffects.op_safe.finalValue).toBe(3);
 
     const emoteDocOut = toMessageDoc(
       fromMessageDoc(

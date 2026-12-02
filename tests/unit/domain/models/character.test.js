@@ -61,82 +61,78 @@ describe("domain/models/character", () => {
     expect(fromCharacterDoc(docOut, "char_1")).toEqual(char);
   });
 
-  it("converts v1 array attributes, skills, abilities, inventory, rollGroups, hotbar, and remaps sk_* IDs", () => {
-    const legacyDoc = {
+  it("normalizes v2 maps, remaps savingThrow/hotbar, and validates complete characters", () => {
+    const v2Doc = {
       campaignId: "camp_1",
       type: "pc",
       ownerId: "u_1",
       name: "Mago",
-      avatarMediaId: "med_av",
-      avatarExternalUrl: "https://ignored.com/av.png",
-      defaultToken: {
-        mediaId: "med_tok",
+      avatar: { mediaId: "med_av", url: null },
+      token: {
+        image: { mediaId: "med_tok", url: null },
         sizeInCells: 2,
-        showName: false,
-        ringColor: "#ff0000"
+        showName: false
       },
-      attributes: [
-        { key: "forca", label: "Força", value: 3 },
-        { key: "intelecto", label: "Intelecto", value: 5 }
-      ],
-      skills: [
-        { id: "sk_101", name: "Arcanismo!", attribute: "intelecto", bonus: 4 }
-      ],
-      abilities: [
-        {
+      attributes: {
+        forca: { key: "forca", label: "Força", value: 3, order: 0 },
+        intelecto: { key: "intelecto", label: "Intelecto", value: 5, order: 1 }
+      },
+      skills: {
+        arcanismo: { key: "arcanismo", name: "Arcanismo!", attributeKey: "intelecto", bonus: 4, order: 0 }
+      },
+      abilities: {
+        ab_1: {
           id: "ab_1",
           name: "Bola de Fogo",
-          costResource: "mp",
-          costAmount: 5,
-          rangeType: "ranged",
-          rangeMeters: 18,
-          aoeType: "circle",
-          aoeRadiusMeters: 6,
+          cost: { resource: "mp", amount: 5 },
+          range: { type: "ranged", distanceMeters: 18 },
+          aoe: { type: "circle", radiusMeters: 6, coneAngleDeg: 45 },
           savingThrow: {
             enabled: true,
             dcFormula: "0",
-            attribute: "resistencia"
+            attributeKey: "resistencia"
           }
         }
-      ],
-      inventory: [
-        {
+      },
+      inventory: {
+        inv_1: {
           id: "inv_1",
           name: "Poção",
-          quantity: 3,
+          qty: 3,
           consumeOnUse: true
         }
-      ],
-      rollGroups: [
-        {
+      },
+      rollGroups: {
+        grp_combate: {
           id: "grp_combate",
           name: "Ações de Combate",
-          rolls: [
-            {
+          rolls: {
+            r_1: {
               id: "r_1",
-              sourceType: "skill",
-              sourceId: "sk_101",
-              customName: "Teste Arcano"
+              source: { type: "skill", id: "arcanismo" },
+              overrides: { name: "Teste Arcano" }
             },
-            {
+            r_2: {
               id: "r_2",
-              sourceType: "custom",
-              hitFormula: "1d20+@intelecto",
-              effectFormula: "2d6",
-              rollKind: "attack",
-              effectType: "damage"
+              source: { type: "custom", id: null },
+              custom: {
+                hitFormula: "1d20+@intelecto",
+                effectFormula: "2d6",
+                rollKind: "attack",
+                effectType: "damage"
+              }
             }
-          ]
+          }
         }
-      ],
-      hotbar: [
-        { rollId: "r_1" },
-        { rollGroupId: "grp_combate", rollId: "r_2" },
-        { rollId: "missing_roll" }
-      ]
+      },
+      hotbar: {
+        1: { rollGroupId: "grp_combate", rollId: "r_1" },
+        2: { rollGroupId: "grp_combate", rollId: "r_2" },
+        3: null
+      }
     };
 
-    const converted = fromCharacterDoc(legacyDoc, "char_legacy");
+    const converted = fromCharacterDoc(v2Doc, "char_legacy");
     expect(converted.avatar).toEqual({ mediaId: "med_av", url: null });
     expect(converted.token).toEqual({
       image: { mediaId: "med_tok", url: null },
@@ -245,7 +241,7 @@ describe("domain/models/character", () => {
 
   it("protects against UNSAFE_KEYS and rejects legacy fields and out-of-range values", () => {
     const polluted = JSON.parse(
-      '{"__proto__":{"key":"x","value":1},"constructor":{"key":"y","value":2},"forca":3}'
+      '{"__proto__":{"key":"x","value":1},"constructor":{"key":"y","value":2},"forca":{"key":"forca","label":"Força","value":3}}'
     );
     const attrs = normalizeCharacterAttributes(polluted);
     expect(Object.hasOwn(attrs, "__proto__")).toBe(false);
@@ -255,7 +251,7 @@ describe("domain/models/character", () => {
     const pollutedSkills = JSON.parse(
       '{"__proto__":{"name":"Bad"},"luta":{"name":"Luta","attributeKey":"forca","bonus":2}}'
     );
-    const skills = normalizeCharacterSkills(pollutedSkills, { legacyMode: true });
+    const skills = normalizeCharacterSkills(pollutedSkills);
     expect(Object.hasOwn(skills, "__proto__")).toBe(false);
     expect(skills.luta.bonus).toBe(2);
 
@@ -291,7 +287,7 @@ describe("domain/models/character", () => {
     expect(codes).toContain(ERROR_CODES.OUT_OF_RANGE);
     expect(codes).toContain(ERROR_CODES.VALIDATION_FAILED);
 
-    const mapAttrsAndLegacyHotbar = fromCharacterDoc(
+    const mapAttrsAndHotbar = fromCharacterDoc(
       {
         campaignId: "c1",
         ownerId: "u1",
@@ -300,12 +296,12 @@ describe("domain/models/character", () => {
         folderId: 99,
         deletedBy: " ",
         attributes: {
-          forca: 4,
+          forca: { key: "forca", label: "Força", value: 4 },
           bad_null: null,
           agilidade: { key: "agilidade", label: "Agilidade", value: "3" }
         },
         skills: {
-          acrobacia: { name: "Acrobacia", attribute: "agilidade", bonus: "2" },
+          acrobacia: { name: "Acrobacia", attributeKey: "agilidade", bonus: "2" },
           bad_null: null
         },
         abilities: {
@@ -334,7 +330,7 @@ describe("domain/models/character", () => {
               },
               r_2: {
                 id: "r_2",
-                sourceType: "custom",
+                source: { type: "custom", id: null },
                 custom: {
                   hitFormula: "1d20",
                   effectFormula: "1d6",
@@ -346,16 +342,16 @@ describe("domain/models/character", () => {
           }
         },
         hotbar: {
-          1: { rollId: "r_1" },
+          1: { rollGroupId: "grp_combate", rollId: "r_1" },
           2: null
         }
       },
       null,
       null
     );
-    expect(mapAttrsAndLegacyHotbar.attributes.forca.value).toBe(4);
-    expect(mapAttrsAndLegacyHotbar.hotbar["1"].rollGroupId).toBe("grp_combate");
-    expect(mapAttrsAndLegacyHotbar.inventory.inv_1.qty).toBe(2);
+    expect(mapAttrsAndHotbar.attributes.forca.value).toBe(4);
+    expect(mapAttrsAndHotbar.hotbar["1"].rollGroupId).toBe("grp_combate");
+    expect(mapAttrsAndHotbar.inventory.inv_1.qty).toBe(2);
 
     const badSubStructures = validateCharacter({
       id: "char_bad",
@@ -417,13 +413,17 @@ describe("domain/models/character", () => {
     expect(badHotbarSlotShape.ok).toBe(false);
     expect(fromCharacterDoc(null, null, null).name).toBe("Novo Pinguim");
     expect(normalizeCharacter(null, null).level).toBe(1);
+    expect(normalizeCharacterAttributes([])).toEqual({});
     expect(
-      normalizeCharacterAttributes([null, { key: "__proto__", value: 1 }, { label: "Força", value: "2" }])
-        .forca.value
+      normalizeCharacterAttributes(
+        JSON.parse('{"__proto__":{"value":1},"forca":{"label":"Força","value":"2"}}')
+      ).forca.value
     ).toBe(2);
+    expect(normalizeCharacterSkills([])).toEqual({});
     expect(
-      normalizeCharacterSkills([null, { name: "__proto__" }, { name: "Luta", bonus: "1" }])
-        .luta.bonus
+      normalizeCharacterSkills(
+        JSON.parse('{"__proto__":{"name":"Bad"},"luta":{"name":"Luta","bonus":"1"}}')
+      ).luta.bonus
     ).toBe(1);
   });
 });

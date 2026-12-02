@@ -212,6 +212,14 @@ describe("domain/constants", () => {
     expect(constants.ID_PREFIXES.SAVE).toBe("save");
   });
 
+  it("exports UNSAFE_KEYS as a frozen Set and validates deep-freeze", () => {
+    expect(constants.UNSAFE_KEYS).toBeInstanceOf(Set);
+    expect(constants.UNSAFE_KEYS.has("__proto__")).toBe(true);
+    expect(constants.UNSAFE_KEYS.has("constructor")).toBe(true);
+    expect(constants.UNSAFE_KEYS.has("prototype")).toBe(true);
+    expect(Object.isFrozen(constants.UNSAFE_KEYS)).toBe(true);
+  });
+
   it("deep-freezes every exported object and array", () => {
     for (const exportedValue of Object.values(constants)) {
       assertDeepFrozen(exportedValue);

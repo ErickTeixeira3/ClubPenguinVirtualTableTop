@@ -298,7 +298,6 @@ export function useChatRolls() {
   );
 
   return {
-    messages: visibleLiveMessages,
     liveMessages: visibleLiveMessages,
     pageMessages,
     currentPage,

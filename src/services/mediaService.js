@@ -8,6 +8,11 @@ import {
 } from "firebase/firestore";
 import { computeAudience } from "../domain/audience.js";
 import { ID_PREFIXES } from "../domain/constants.js";
+import {
+  normalizeMedia,
+  validateMedia,
+  validateMediaAudienceExpansion
+} from "../domain/models/media.js";
 import { db, DEFAULT_CAMPAIGN_ID } from "../infra/firebase.js";
 import { mediaDocPath } from "../infra/firestorePaths.js";
 import { createId } from "../infra/ids.js";
@@ -145,6 +150,27 @@ export async function uploadCompressedMedia({
     visibleTo
   });
 
+  const mediaEntity = normalizeMedia(
+    {
+      id: mediaId,
+      campaignId: targetCampaignId,
+      category,
+      mimeType: result.mimeType,
+      widthPx: result.widthPx,
+      heightPx: result.heightPx,
+      byteLength,
+      dataUrl: result.dataUrl,
+      uploadedBy,
+      visibleTo: audience.visibleTo,
+      createdAt: null
+    },
+    { id: mediaId, campaignId: targetCampaignId }
+  );
+  const mediaCheck = validateMedia(mediaEntity);
+  if (!mediaCheck.ok) {
+    throw mediaCheck.errors[0];
+  }
+
   const mediaRef = doc(db, mediaDocPath(targetCampaignId, mediaId));
   await setDoc(mediaRef, {
     id: mediaId,
@@ -208,6 +234,27 @@ export async function uploadDataUrlMedia({
     uploadedBy,
     visibleTo
   });
+
+  const mediaEntity = normalizeMedia(
+    {
+      id: mediaId,
+      campaignId: targetCampaignId,
+      category,
+      mimeType: compressed.mimeType,
+      widthPx: compressed.widthPx,
+      heightPx: compressed.heightPx,
+      byteLength,
+      dataUrl: compressed.dataUrl,
+      uploadedBy,
+      visibleTo: audience.visibleTo,
+      createdAt: null
+    },
+    { id: mediaId, campaignId: targetCampaignId }
+  );
+  const mediaCheck = validateMedia(mediaEntity);
+  if (!mediaCheck.ok) {
+    throw mediaCheck.errors[0];
+  }
 
   const mediaRef = doc(db, mediaDocPath(targetCampaignId, mediaId));
   await setDoc(mediaRef, {
@@ -291,6 +338,15 @@ export async function grantMediaAudience({
       visibleTo: getCachedAudienceSnapshot(targetCampaignId, cleanId),
       updated: false
     };
+  }
+
+  const previousAudience = getCachedAudienceSnapshot(targetCampaignId, cleanId);
+  const expansionCheck = validateMediaAudienceExpansion(
+    previousAudience,
+    Array.from(new Set([...previousAudience, ...toAdd]))
+  );
+  if (!expansionCheck.ok) {
+    throw expansionCheck.errors[0];
   }
 
   const mediaRef = doc(firestoreDb, mediaDocPath(targetCampaignId, cleanId));

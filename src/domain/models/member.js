@@ -173,9 +173,7 @@ export function fromDoc(docData, uid = null, context = {}) {
   const src = isPlainRecord(docData) ? docData : {};
   const ctx = isPlainRecord(context) ? context : {};
   const resolvedUid = uid ?? ctx.uid ?? src.uid ?? src.id ?? "";
-  const avatar = isPlainRecord(src.avatar)
-    ? fromImageRefDoc(src.avatar)
-    : fromImageRefDoc(src);
+  const avatar = fromImageRefDoc(src.avatar);
 
   return normalizeMember(
     {

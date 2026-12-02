@@ -175,7 +175,6 @@ export function useScenes({ characters = [] } = {}) {
 
   return {
     scenes,
-    rawScenes,
     activeScene,
     scenesError,
     createScene,

@@ -1,7 +1,8 @@
 import {
   DEFAULT_CELL_SIZE_PX,
   METERS_PER_CELL,
-  SKILL_AOE_TYPES
+  SKILL_AOE_TYPES,
+  SKILL_RANGE_TYPES
 } from "../../domain/constants.js";
 import { DEFAULT_AOE, DEFAULT_RANGE } from "../../domain/defaults.js";
 import {
@@ -125,10 +126,17 @@ export function computeAoePreview(params = {}) {
     aoeConfig.aoe?.coneAngleDeg ?? aoeConfig.coneAngleDeg ?? aoeConfig.aoeConeAngleDeg;
   const coneAngleDeg = resolvePositiveNumber(rawConeAngle, DEFAULT_AOE.coneAngleDeg);
 
+  const rangeType = aoeConfig.range?.type ?? aoeConfig.rangeType ?? null;
   const rawRange = aoeConfig.range?.distanceMeters ?? aoeConfig.rangeMeters;
   const parsedRange = parseFiniteNumber(rawRange);
   const rangeMeters =
-    parsedRange !== null && parsedRange >= 0 ? parsedRange : DEFAULT_RANGE.distanceMeters;
+    rangeType === SKILL_RANGE_TYPES.SELF
+      ? 0
+      : rangeType === SKILL_RANGE_TYPES.TOUCH
+        ? metersPerCell
+        : parsedRange !== null && parsedRange >= 0
+          ? parsedRange
+          : DEFAULT_RANGE.distanceMeters;
 
   const radiusPx = metersToPixels(radiusMeters, cellSizePx, metersPerCell);
   const maxRangePx = metersToPixels(rangeMeters, cellSizePx, metersPerCell);

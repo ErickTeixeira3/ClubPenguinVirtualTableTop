@@ -1,21 +1,13 @@
-import { DEFAULT_CELL_SIZE_PX, TOKEN_KINDS } from "../../domain/constants.js";
+import {
+  DEFAULT_CELL_SIZE_PX,
+  TOKEN_KINDS,
+  UNSAFE_KEYS
+} from "../../domain/constants.js";
 import {
   hasControlledByAccess,
   normalizeControlledByList
 } from "../../domain/permissions.js";
 import { getTokenCenter } from "../geometry/index.js";
-
-const UNSAFE_KEYS = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-  "toString",
-  "valueOf",
-  "hasOwnProperty",
-  "isPrototypeOf",
-  "propertyIsEnumerable",
-  "toLocaleString"
-]);
 
 function isFiniteNum(value) {
   return typeof value === "number" && Number.isFinite(value);
@@ -113,6 +105,41 @@ export function isPointRevealed(px, py, fogState) {
   return revealed;
 }
 
+export function isTokenVisibleUnderFog(token, options = {}) {
+  if (!token || typeof token !== "object") {
+    return false;
+  }
+  const safeOpts = options && typeof options === "object" ? options : {};
+  const {
+    fogState = null,
+    cellSizePx = DEFAULT_CELL_SIZE_PX,
+    gmId = null,
+    isGM = false,
+    canControl = false
+  } = safeOpts;
+
+  if (isGM) {
+    return true;
+  }
+  if (token.hidden === true) {
+    return false;
+  }
+  const fogEnabled = Boolean(
+    fogState && typeof fogState === "object" && fogState.enabled
+  );
+  const safeGmId = typeof gmId === "string" ? gmId.trim() : "";
+  if (
+    !fogEnabled ||
+    token.kind === TOKEN_KINDS.PC ||
+    canControl ||
+    isPlayerControlled(token, safeGmId)
+  ) {
+    return true;
+  }
+  const center = getTokenCenter(token, cellSizePx);
+  return Boolean(center && isPointRevealed(center.x, center.y, fogState));
+}
+
 export function partitionTokensByFog(params = {}) {
   const safeParams = params && typeof params === "object" ? params : {};
   const {
@@ -124,26 +151,16 @@ export function partitionTokensByFog(params = {}) {
 
   const publicTokens = [];
   const hiddenTokens = [];
-  const fogEnabled = Boolean(
-    fogState && typeof fogState === "object" && fogState.enabled
-  );
-  const safeGmId = typeof gmId === "string" ? gmId.trim() : "";
 
   for (const token of normalizeTokensList(tokens)) {
-    if (token.hidden === true) {
-      hiddenTokens.push(token);
-      continue;
-    }
     if (
-      !fogEnabled ||
-      token.kind === TOKEN_KINDS.PC ||
-      isPlayerControlled(token, safeGmId)
+      isTokenVisibleUnderFog(token, {
+        fogState,
+        cellSizePx,
+        gmId,
+        isGM: false
+      })
     ) {
-      publicTokens.push(token);
-      continue;
-    }
-    const center = getTokenCenter(token, cellSizePx);
-    if (center && isPointRevealed(center.x, center.y, fogState)) {
       publicTokens.push(token);
     } else {
       hiddenTokens.push(token);

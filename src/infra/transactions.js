@@ -3,22 +3,15 @@ import {
   serverTimestamp
 } from "firebase/firestore";
 import { runTransaction as runRtdbTransaction } from "firebase/database";
-import { RECENT_OPS_LIMIT, RESOURCE_KEYS } from "../domain/constants.js";
+import {
+  RECENT_OPS_LIMIT,
+  RESOURCE_KEYS,
+  UNSAFE_KEYS
+} from "../domain/constants.js";
 import { AppError, ERROR_CODES } from "../domain/errors.js";
 import { systemClock } from "./clock.js";
 
 const VALID_RESOURCE_KEYS = new Set(Object.values(RESOURCE_KEYS));
-const UNSAFE_KEYS = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-  "toString",
-  "valueOf",
-  "hasOwnProperty",
-  "isPrototypeOf",
-  "propertyIsEnumerable",
-  "toLocaleString"
-]);
 
 function assertValidOpId(opId) {
   if (typeof opId !== "string") {

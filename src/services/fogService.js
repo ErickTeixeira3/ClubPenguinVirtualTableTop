@@ -11,6 +11,7 @@ import { AppError, ERROR_CODES } from "../domain/errors.js";
 import {
   normalizeFog,
   normalizeFogArea,
+  validateFog,
   validateFogArea
 } from "../domain/models/index.js";
 import { fogMapper } from "../infra/converters/rtdbMappers.js";
@@ -20,21 +21,24 @@ import { sceneFogPath } from "../infra/rtdbPaths.js";
 import { assertClientUpToDate } from "./runtimeConfigService.js";
 import { cleanRtdbValue } from "./tokenService.js";
 
-const DEFAULT_EMPTY_FOG = Object.freeze({
-  enabled: false,
-  areas: {},
-  updatedAt: null
-});
+function buildDefaultFog(fogDefaults = null) {
+  return normalizeFog({
+    enabled: Boolean(fogDefaults?.enabled),
+    areas: {},
+    updatedAt: null
+  });
+}
 
 export function subscribeFog({
   campaignId,
   sceneId,
+  fogDefaults = null,
   realtimeDb = rtdb,
   onData,
   onError
 }) {
   if (!campaignId || !sceneId) {
-    onData?.({ ...DEFAULT_EMPTY_FOG, areas: {} });
+    onData?.(buildDefaultFog(fogDefaults));
     return () => {};
   }
 
@@ -42,16 +46,45 @@ export function subscribeFog({
     ref(realtimeDb, sceneFogPath(campaignId, sceneId)),
     (snap) => {
       if (!snap.exists()) {
-        onData?.({ ...DEFAULT_EMPTY_FOG, areas: {} });
+        onData?.(buildDefaultFog(fogDefaults));
         return;
       }
       const parsed = fogMapper.fromRtdb(snap.val());
-      onData?.(parsed || normalizeFog({}));
+      onData?.(parsed || buildDefaultFog(fogDefaults));
     },
     (err) => {
       onError?.(err);
     }
   );
+}
+
+export async function initializeSceneFog({
+  campaignId,
+  sceneId,
+  enabled = false,
+  isGM = false,
+  realtimeDb = rtdb
+}) {
+  assertClientUpToDate();
+  if (!isGM) {
+    throw new AppError(
+      ERROR_CODES.PERMISSION_DENIED,
+      "Apenas o Mestre pode inicializar a névoa de guerra."
+    );
+  }
+  if (!campaignId || !sceneId) return null;
+
+  const normalized = buildDefaultFog({ enabled });
+  const check = validateFog(normalized);
+  if (!check.ok) {
+    throw check.errors[0];
+  }
+
+  await rtdbSet(ref(realtimeDb, sceneFogPath(campaignId, sceneId)), {
+    enabled: normalized.enabled,
+    updatedAt: rtdbServerTimestamp()
+  });
+  return normalized;
 }
 
 export async function setFogEnabled({
@@ -145,6 +178,12 @@ export async function resetFogCoverAll({
   }
   if (!campaignId || !sceneId) return;
 
+  const normalized = normalizeFog({ enabled: true, areas: {}, updatedAt: null });
+  const check = validateFog(normalized);
+  if (!check.ok) {
+    throw check.errors[0];
+  }
+
   await rtdbSet(ref(realtimeDb, sceneFogPath(campaignId, sceneId)), {
     enabled: true,
     updatedAt: rtdbServerTimestamp()
@@ -154,14 +193,15 @@ export async function resetFogCoverAll({
 export async function readSceneFog({
   campaignId,
   sceneId,
+  fogDefaults = null,
   realtimeDb = rtdb
 }) {
   if (!campaignId || !sceneId) {
-    return { ...DEFAULT_EMPTY_FOG, areas: {} };
+    return buildDefaultFog(fogDefaults);
   }
   const snap = await rtdbGet(ref(realtimeDb, sceneFogPath(campaignId, sceneId)));
   if (!snap.exists()) {
-    return { ...DEFAULT_EMPTY_FOG, areas: {} };
+    return buildDefaultFog(fogDefaults);
   }
-  return fogMapper.fromRtdb(snap.val()) || normalizeFog({});
+  return fogMapper.fromRtdb(snap.val()) || buildDefaultFog(fogDefaults);
 }

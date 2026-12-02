@@ -409,22 +409,12 @@ export function fromDoc(docData, id = null, context = {}) {
   const src = isPlainRecord(docData) ? docData : {};
   const ctx = isPlainRecord(context) ? context : {};
 
-  const domain =
-    src.domain ??
-    src.folderType ??
-    (src.noteType ? FOLDER_DOMAINS.JOURNAL : FOLDER_DOMAINS.CHARACTER);
-
-  const name = src.name ?? src.title;
   const resolvedId = id ?? ctx.id ?? src.id ?? "";
 
   const normalizedInput = {
     ...src,
-    domain,
-    name,
-    scope: domain === FOLDER_DOMAINS.CHARACTER ? null : src.scope,
-    noteType: domain === FOLDER_DOMAINS.CHARACTER ? null : src.noteType,
-    createdAt: src.createdAt ?? src.updatedAtMs ?? null,
-    updatedAt: src.updatedAt ?? src.updatedAtMs ?? null
+    scope: src.domain === FOLDER_DOMAINS.CHARACTER ? null : src.scope,
+    noteType: src.domain === FOLDER_DOMAINS.CHARACTER ? null : src.noteType
   };
 
   return normalizeFolder(normalizedInput, { ...ctx, id: resolvedId });

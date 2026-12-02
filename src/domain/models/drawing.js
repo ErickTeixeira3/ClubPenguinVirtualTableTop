@@ -469,26 +469,7 @@ export function fromDoc(docData, id = undefined) {
   const src = isPlainRecord(docData) ? docData : {};
   const resolvedId = id ?? src.id ?? null;
 
-  let type = src.type ?? src.shapeType;
-  if (type === undefined || type === null) {
-    if (typeof src.text === "string") {
-      type = DRAWING_TYPES.TEXT;
-    } else if (Array.isArray(src.points)) {
-      type = DRAWING_TYPES.STROKE;
-    }
-  }
-
-  return normalizeDrawing(
-    {
-      ...src,
-      type,
-      authorId: src.authorId ?? src.createdBy ?? null,
-      createdAt: src.createdAt ?? src.timestamp ?? null,
-      strokeColor: src.strokeColor ?? src.color,
-      strokeWidth: src.strokeWidth ?? src.width
-    },
-    { id: resolvedId }
-  );
+  return normalizeDrawing(src, { id: resolvedId });
 }
 
 export function toDoc(drawing) {

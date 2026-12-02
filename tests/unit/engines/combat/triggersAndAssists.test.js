@@ -199,8 +199,8 @@ describe("engines/combat/triggersAndAssists", () => {
         }
       ]);
       expect(summary).toEqual({
-        mp: 7,
-        hp: 4,
+        mp: 5,
+        hp: 3,
         itemsToConsume: [{ itemId: "it_potion", qty: 1 }]
       });
     });

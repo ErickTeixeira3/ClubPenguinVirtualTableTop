@@ -1,5 +1,10 @@
 import { assertAudience, computeAudience } from "../audience.js";
-import { FOLDER_DOMAINS, NOTE_SCOPES, NOTE_TYPES } from "../constants.js";
+import {
+  FOLDER_DOMAINS,
+  NOTE_SCOPES,
+  NOTE_TYPES,
+  UNSAFE_KEYS
+} from "../constants.js";
 import { DEFAULT_NAMES } from "../defaults.js";
 import { AppError, ERROR_CODES, validationFail, validationOk } from "../errors.js";
 import {
@@ -11,18 +16,6 @@ import {
 
 const VALID_NOTE_SCOPES = new Set(Object.values(NOTE_SCOPES));
 const VALID_NOTE_TYPES = new Set(Object.values(NOTE_TYPES));
-
-const UNSAFE_KEYS = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-  "toString",
-  "valueOf",
-  "hasOwnProperty",
-  "isPrototypeOf",
-  "propertyIsEnumerable",
-  "toLocaleString"
-]);
 
 export const LEGACY_NOTE_KEYS = Object.freeze([
   "content",
@@ -78,54 +71,29 @@ function cleanStringList(list) {
 }
 
 function normalizeSections(rawSections) {
-  if (!rawSections) {
+  if (!isPlainRecord(rawSections)) {
     return {};
   }
   const result = {};
-  if (Array.isArray(rawSections)) {
-    rawSections.forEach((entry, index) => {
-      if (!isPlainRecord(entry)) {
-        return;
-      }
-      const key = trimOrEmpty(entry.id) || `sec_${index + 1}`;
-      if (UNSAFE_KEYS.has(key)) {
-        return;
-      }
-      result[key] = {
-        id: key,
-        title: typeof entry.title === "string" ? entry.title : "",
-        content: typeof entry.content === "string" ? entry.content : "",
-        order:
-          typeof entry.order === "number" && Number.isFinite(entry.order)
-            ? entry.order
-            : index
-      };
-    });
-    return result;
-  }
-
-  if (isPlainRecord(rawSections)) {
-    let fallbackOrder = 0;
-    for (const [key, entry] of Object.entries(rawSections)) {
-      if (UNSAFE_KEYS.has(key) || !isPlainRecord(entry)) {
-        continue;
-      }
-      const cleanKey = key.trim();
-      if (!cleanKey || UNSAFE_KEYS.has(cleanKey)) {
-        continue;
-      }
-      const entryId = trimOrEmpty(entry.id) || cleanKey;
-      result[cleanKey] = {
-        id: entryId,
-        title: typeof entry.title === "string" ? entry.title : "",
-        content: typeof entry.content === "string" ? entry.content : "",
-        order:
-          typeof entry.order === "number" && Number.isFinite(entry.order)
-            ? entry.order
-            : fallbackOrder
-      };
-      fallbackOrder += 1;
+  let fallbackOrder = 0;
+  for (const [key, entry] of Object.entries(rawSections)) {
+    if (UNSAFE_KEYS.has(key) || !isPlainRecord(entry)) {
+      continue;
     }
+    const cleanKey = key.trim();
+    if (!cleanKey || UNSAFE_KEYS.has(cleanKey)) {
+      continue;
+    }
+    result[cleanKey] = {
+      id: cleanKey,
+      title: typeof entry.title === "string" ? entry.title : "",
+      content: typeof entry.content === "string" ? entry.content : "",
+      order:
+        typeof entry.order === "number" && Number.isFinite(entry.order)
+          ? entry.order
+          : fallbackOrder
+    };
+    fallbackOrder += 1;
   }
   return result;
 }

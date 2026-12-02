@@ -1,17 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { EFFECT_TYPES } from "../../../../src/domain/constants.js";
+import { ERROR_CODES } from "../../../../src/domain/errors.js";
 import * as combatBarrel from "../../../../src/engines/combat/index.js";
-import {
-  collectEntityCombatModifiers,
-  computeModifiedEffectValue
-} from "../../../../src/engines/combat/index.js";
+import { computeModifiedEffectValue } from "../../../../src/engines/combat/index.js";
 
 describe("engines/combat/effectPipeline", () => {
   it("exports all expected combat barrel helpers", () => {
     expect(Object.keys(combatBarrel).sort()).toEqual([
       "buildTargetInfo",
       "collectCombatTriggers",
-      "collectEntityCombatModifiers",
       "collectSavingThrowAssists",
       "composeSavingThrowFormula",
       "computeModifiedEffectValue",
@@ -22,89 +19,6 @@ describe("engines/combat/effectPipeline", () => {
       "resolveTokenTargetData",
       "summarizeCombatEntryCosts"
     ]);
-  });
-
-  describe("collectEntityCombatModifiers", () => {
-    it("returns empty list for nullish or non-object entities", () => {
-      expect(collectEntityCombatModifiers(null)).toEqual([]);
-      expect(collectEntityCombatModifiers("invalid")).toEqual([]);
-    });
-
-    it("collects from v2 ID-indexed maps and v1 arrays while filtering disabled, phase, and effectTypes", () => {
-      const entity = {
-        combatModifiers: {
-          m1: { flatDelta: 2, phase: "outgoing" },
-          m2: { flatDelta: 5, phase: "incoming", enabled: false }
-        },
-        abilities: {
-          ab1: {
-            name: "Aura",
-            combatModifiers: [
-              { id: "m_ab", label: "Aura +3", flatDelta: 3, multiplier: 1.5, phase: "incoming", effectTypes: [EFFECT_TYPES.DAMAGE] },
-              { flatDelta: 9, phase: "incoming", effectTypes: [EFFECT_TYPES.HEAL] }
-            ]
-          },
-          ab_off: {
-            enabled: false,
-            combatModifiers: [{ flatDelta: 99, phase: "incoming" }]
-          },
-          ab_bad: "not_an_object"
-        },
-        inventory: [
-          null,
-          {
-            id: "it1",
-            name: "Amuleto",
-            combatModifiers: {
-              c1: { flatDelta: -1, phase: "incoming" }
-            }
-          }
-        ],
-        conditions: {
-          cond1: {
-            combatModifiers: [{ flatDelta: -2 }]
-          }
-        }
-      };
-
-      const incoming = collectEntityCombatModifiers(
-        entity,
-        "incoming",
-        EFFECT_TYPES.DAMAGE
-      );
-      expect(incoming).toEqual([
-        {
-          id: "m_ab",
-          label: "Aura +3",
-          phase: "incoming",
-          flatDelta: 3,
-          multiplier: 1.5
-        },
-        {
-          id: "c1",
-          label: "Amuleto",
-          phase: "incoming",
-          flatDelta: -1,
-          multiplier: 1
-        },
-        {
-          id: "cond1",
-          label: "Modificador",
-          phase: "incoming",
-          flatDelta: -2,
-          multiplier: 1
-        }
-      ]);
-
-      const outgoing = collectEntityCombatModifiers(
-        entity,
-        "outgoing",
-        EFFECT_TYPES.DAMAGE
-      );
-      expect(outgoing).toHaveLength(2);
-      expect(outgoing[0].flatDelta).toBe(2);
-      expect(outgoing[1].flatDelta).toBe(-2);
-    });
   });
 
   describe("computeModifiedEffectValue", () => {
@@ -153,40 +67,25 @@ describe("engines/combat/effectPipeline", () => {
         })
       ).toMatchObject({ resourceKey: null, resourceDelta: 0 });
 
-      expect(
+      expect(() =>
         computeModifiedEffectValue({
           baseValue: 4,
           effectType: "unknown_type"
         })
-      ).toMatchObject({ effectType: EFFECT_TYPES.DAMAGE, resourceDelta: -4 });
+      ).toThrowError(
+        expect.objectContaining({ code: ERROR_CODES.INVALID_ENUM_VALUE })
+      );
     });
 
     it("applies outgoing -> incoming -> hooks -> half floor math cleanly", () => {
-      const source = {
-        abilities: {
-          fury: {
-            name: "Fúria",
-            combatModifiers: [{ phase: "outgoing", flatDelta: 3 }]
-          }
-        }
-      };
-      const target = {
-        conditions: {
-          shield: {
-            name: "Escudo",
-            combatModifiers: [{ phase: "incoming", flatDelta: -2, multiplier: 0.5 }]
-          }
-        }
-      };
-
       const res = computeModifiedEffectValue({
         baseValue: 7,
         scaleMode: "half",
         effectType: EFFECT_TYPES.DAMAGE,
-        sourceCharacter: source,
-        targetCharacter: target,
         manualModifiers: [
+          { id: "fury", label: "Fúria", phase: "outgoing", flatDelta: 3 },
           { id: "m_out", label: "Manual Out", phase: "outgoing", flatDelta: 2 },
+          { id: "shield", label: "Escudo", phase: "incoming", flatDelta: -2, multiplier: 0.5 },
           { id: "m_in", label: "Manual In", phase: "incoming", flatDelta: -1 },
           { id: "m_off", enabled: false, flatDelta: 99 }
         ],
@@ -203,21 +102,17 @@ describe("engines/combat/effectPipeline", () => {
         ]
       });
 
-      // 7 + 3 (out) + 2 (manual out) = 12; 12 - 2 = 10 * 0.5 = 5; 5 - 1 = 4; 4 + 1 (hook) = 5; floor(5/2) = 2
+      // 7 + 3 + 2 (out) = 12; 12 - 2 = 10 * 0.5 = 5; 5 - 1 = 4; 4 + 1 (hook) = 5; floor(5/2) = 2
       expect(res.finalValue).toBe(2);
       expect(res.resourceDelta).toBe(-2);
       expect(res.appliedModifiers).toHaveLength(5);
     });
 
-    it("isolates custom scaleMode and handles empty customValue fallback", () => {
-      const source = {
-        abilities: [{ combatModifiers: [{ phase: "outgoing", flatDelta: 10 }] }]
-      };
+    it("handles custom scaleMode and empty customValue fallback", () => {
       const custom = computeModifiedEffectValue({
         baseValue: 10,
         scaleMode: "custom",
         customValue: "15",
-        sourceCharacter: source,
         manualModifiers: [{ id: "m1", label: "Extra", flatDelta: 3 }],
         modifierHooks: [() => ({ flatDelta: 50 })]
       });

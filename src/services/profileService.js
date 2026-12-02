@@ -2,6 +2,7 @@ import { updateProfile } from "firebase/auth";
 import { doc, serverTimestamp, updateDoc } from "firebase/firestore";
 import { AppError, ERROR_CODES } from "../domain/errors.js";
 import { normalizeImageRef } from "../domain/models/imageRef.js";
+import { normalizeMember, validateMember } from "../domain/models/member.js";
 import { auth, db } from "../infra/firebase.js";
 import { memberDocPath } from "../infra/firestorePaths.js";
 import { compressImageToWebP } from "../infra/imageCompression.js";
@@ -87,6 +88,21 @@ export async function updateMemberProfile({
       });
     }
     photoChanged = true;
+  }
+
+  const memberCandidate = normalizeMember(
+    {
+      ...(currentMember || {}),
+      uid,
+      campaignId,
+      displayName: cleanName,
+      avatar: nextAvatar
+    },
+    { uid, campaignId }
+  );
+  const memberCheck = validateMember(memberCandidate);
+  if (!memberCheck.ok) {
+    throw memberCheck.errors[0];
   }
 
   const memberRef = doc(firestoreDb, memberDocPath(campaignId, uid));

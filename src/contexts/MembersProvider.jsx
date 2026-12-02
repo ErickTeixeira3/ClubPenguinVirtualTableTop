@@ -315,44 +315,30 @@ export default function MembersProvider({ children }) {
     [uid, campaignId, myMember]
   );
 
-  const compressAvatarFile = useCallback(
-    (file) => profileService.compressAvatarFile(file),
-    []
-  );
-
-  const membersError =
-    activeKey && membersState.sessionKey === activeKey ? membersState.error : "";
-
   const value = useMemo(
     () => ({
       members,
       membersByUid,
-      resolvedAvatars: scopedResolvedAvatars,
       memberAvatarsByUid,
       invites,
-      membersError,
       myMember,
       myAvatarUrl,
       inviteMember,
       revokeMember,
       revokeInvite,
-      updateMyProfile,
-      compressAvatarFile
+      updateMyProfile
     }),
     [
       members,
       membersByUid,
-      scopedResolvedAvatars,
       memberAvatarsByUid,
       invites,
-      membersError,
       myMember,
       myAvatarUrl,
       inviteMember,
       revokeMember,
       revokeInvite,
-      updateMyProfile,
-      compressAvatarFile
+      updateMyProfile
     ]
   );
 

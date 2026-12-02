@@ -610,8 +610,8 @@ describe("characterService & compendiumService — regras v2 e T3 (PERF-08)", ()
       canEditCharacter: () => true,
       campaign: { gmId: "gm1" },
       updatedFields: {
-        hpCurrent: 12,
-        externalUrl: "https://example.com/tok.png"
+        bars: { hpCurrent: 12, hpMax: 25 },
+        image: { mediaId: null, url: "https://example.com/tok.png" }
       },
       updateCharacter
     });
@@ -735,5 +735,35 @@ describe("characterService & compendiumService — regras v2 e T3 (PERF-08)", ()
       })
     );
     spyProject.mockRestore();
+  });
+
+  it("INT-5: updateCharacterFields aplica allowlist explícita e restringe type ao GM", async () => {
+    await expect(
+      characterService.updateCharacterFields({
+        campaignId: "camp1",
+        charId: "pc_tx",
+        updates: { arbitraryEvilField: "x" },
+        isGM: true
+      })
+    ).rejects.toMatchObject({ code: ERROR_CODES.VALIDATION_FAILED });
+
+    await expect(
+      characterService.updateCharacterFields({
+        campaignId: "camp1",
+        charId: "pc_tx",
+        updates: { type: "npc" },
+        isGM: false
+      })
+    ).rejects.toMatchObject({ code: ERROR_CODES.PERMISSION_DENIED });
+
+    await characterService.updateCharacterFields({
+      campaignId: "camp1",
+      charId: "pc_tx",
+      updates: { type: "npc", defense: 14 },
+      isGM: true
+    });
+    const lastWrite = fakeDb.writes.at(-1);
+    expect(lastWrite.payload.type).toBe("npc");
+    expect(lastWrite.payload.defense).toBe(14);
   });
 });

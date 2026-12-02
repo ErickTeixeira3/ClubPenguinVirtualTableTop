@@ -1,4 +1,9 @@
-import { LAYER_NAMES, RECENT_OPS_LIMIT, TOKEN_KINDS } from "../constants.js";
+import {
+  LAYER_NAMES,
+  RECENT_OPS_LIMIT,
+  TOKEN_KINDS,
+  UNSAFE_KEYS
+} from "../constants.js";
 import {
   DEFAULT_COLORS,
   DEFAULT_FREE_TOKEN_DEFENSE,
@@ -15,18 +20,6 @@ import {
 
 const VALID_TOKEN_KINDS = new Set(Object.values(TOKEN_KINDS));
 const VALID_LAYERS = new Set(Object.values(LAYER_NAMES));
-
-const UNSAFE_KEYS = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-  "toString",
-  "valueOf",
-  "hasOwnProperty",
-  "isPrototypeOf",
-  "propertyIsEnumerable",
-  "toLocaleString"
-]);
 
 export const LEGACY_TOKEN_KEYS = Object.freeze([
   "campaignId",
@@ -627,40 +620,10 @@ export function fromSecretDoc(docData) {
   const raw = isPlainRecord(docData) ? docData : {};
   const src = isPlainRecord(raw.secrets) ? raw.secrets : raw;
 
-  let hp = src.hp;
-  if (
-    hp === undefined &&
-    (src.hpCurrent !== undefined || src.hpMax !== undefined)
-  ) {
-    if (src.hpCurrent != null || src.hpMax != null) {
-      hp = {
-        current: src.hpCurrent ?? src.hpMax ?? 0,
-        max: src.hpMax ?? src.hpCurrent ?? 0
-      };
-    } else {
-      hp = null;
-    }
-  }
-
-  let mp = src.mp;
-  if (
-    mp === undefined &&
-    (src.mpCurrent !== undefined || src.mpMax !== undefined)
-  ) {
-    if (src.mpCurrent != null || src.mpMax != null) {
-      mp = {
-        current: src.mpCurrent ?? src.mpMax ?? 0,
-        max: src.mpMax ?? src.mpCurrent ?? 0
-      };
-    } else {
-      mp = null;
-    }
-  }
-
   return normalizeTokenSecret({
     defense: src.defense,
-    hp: hp ?? null,
-    mp: mp ?? null,
+    hp: src.hp ?? null,
+    mp: src.mp ?? null,
     showBarsToPlayers: src.showBarsToPlayers,
     recentOps: src.recentOps
   });
@@ -684,61 +647,11 @@ export function fromDoc(docData, id = undefined) {
   const resolvedId = id ?? src.id ?? null;
 
   const characterId = trimOrNull(src.characterId);
-  let kind = src.kind;
-  if (kind === undefined || kind === null) {
-    if (!characterId) {
-      kind = TOKEN_KINDS.FREE;
-    } else if (src.characterType === "npc" || src.isGmToken === true) {
-      kind = TOKEN_KINDS.NPC;
-    } else {
-      kind = TOKEN_KINDS.PC;
-    }
-  }
-
-  const isV2Doc =
-    Object.hasOwn(src, "kind") ||
-    Object.hasOwn(src, "rev") ||
-    Object.hasOwn(src, "bars");
-
-  let label;
-  if (src.label !== undefined) {
-    label = src.label;
-  } else if (typeof src.name === "string") {
-    label = src.name.trim() || null;
-  } else if (isV2Doc) {
-    label = null;
-  } else {
-    label = DEFAULT_NAMES.token;
-  }
-
-  const image =
-    src.image !== undefined
-      ? fromImageRefDoc(src.image)
-      : fromImageRefDoc({
-          mediaId: src.mediaId,
-          externalUrl: src.externalUrl
-        });
-
-  const hidden =
-    typeof src.hidden === "boolean"
-      ? src.hidden
-      : typeof src.visibleToPlayers === "boolean"
-        ? !src.visibleToPlayers
-        : false;
-
-  let bars = src.bars;
-  if (bars === undefined) {
-    if (
-      src.hpCurrent !== undefined ||
-      src.hpMax !== undefined ||
-      src.mpCurrent !== undefined ||
-      src.mpMax !== undefined
-    ) {
-      bars = projectPublicBars(fromSecretDoc(src));
-    } else {
-      bars = null;
-    }
-  }
+  const kind = src.kind;
+  const label = src.label ?? null;
+  const image = fromImageRefDoc(src.image);
+  const hidden = typeof src.hidden === "boolean" ? src.hidden : false;
+  const bars = src.bars ?? null;
 
   return normalizeToken(
     {

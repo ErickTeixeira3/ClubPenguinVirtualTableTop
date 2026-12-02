@@ -64,7 +64,7 @@ describe("A30: gravações por caminho de campo", () => {
     const updateCharacter = vi.fn(async () => {});
     await syncTokenUpdatesToCharacter({
       token: { id: "t1", characterId: "c1" },
-      updatedFields: { hpCurrent: 18 },
+      updatedFields: { bars: { hpCurrent: 18 } },
       allCharacters: [{ id: "c1", ownerId: "player1", type: "pc", resources: { hp: { current: 30, max: 30 } } }],
       campaign: { gmId: "gm1" },
       canEditCharacter: () => true,

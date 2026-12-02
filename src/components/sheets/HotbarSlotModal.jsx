@@ -20,8 +20,6 @@ export default function HotbarSlotModal({
 
   if (!hotbarModalRoll || !character) return null;
 
-  const isLegacyArrayHotbar = Array.isArray(character.hotbar);
-
   return (
     <WindowModal
       variant="cp"
@@ -82,9 +80,7 @@ export default function HotbarSlotModal({
       >
         {Array.from({ length: 9 }).map((_, slotIdx) => {
           const slotKey = String(slotIdx + 1);
-          const rawSlot = isLegacyArrayHotbar
-            ? character.hotbar[slotIdx]
-            : character.hotbar?.[slotKey] ?? null;
+          const rawSlot = character.hotbar?.[slotKey] ?? null;
           const currentSlot = resolveHotbarSlot(rawSlot, character);
           const isThisRoll =
             Boolean(rawSlot?.rollId) && rawSlot.rollId === hotbarModalRoll.id;

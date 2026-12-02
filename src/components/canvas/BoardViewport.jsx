@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../../contexts/AuthContext";
+import { useCampaign } from "../../contexts/CampaignContext";
 import { useTargetSelection } from "../../contexts/TargetSelectionContext.js";
 import {
   DEFAULT_CELL_SIZE_PX,
@@ -12,7 +13,11 @@ import {
 } from "../../domain/constants.js";
 import { DEFAULT_GRID_CONFIG } from "../../domain/defaults.js";
 import { AppError, ERROR_CODES } from "../../domain/errors.js";
-import { toControlledByMap } from "../../domain/permissions.js";
+import {
+  canDeleteToken as canDeleteTokenPermission,
+  toControlledByMap
+} from "../../domain/permissions.js";
+import { isTokenVisibleUnderFog } from "../../engines/fog/index.js";
 import {
   computeRulerStats,
   doesDrawingIntersectRect,
@@ -88,6 +93,7 @@ export default function BoardViewport({
   onAdjustPcResource
 }) {
   const { user } = useAuth();
+  const { campaign } = useCampaign();
   const boardSurfaceRef = useRef(null);
 
   const sceneId = activeScene?.id || null;
@@ -116,8 +122,7 @@ export default function BoardViewport({
     fog,
     toggleFogEnabled,
     addFogArea,
-    resetFogCoverAll,
-    isPointRevealed
+    resetFogCoverAll
   } = fogApi;
   const fogEnabled = Boolean(fog?.enabled);
 
@@ -207,7 +212,7 @@ export default function BoardViewport({
   const currentUid = user?.uid || null;
 
   const canDeleteToken = useCallback(
-    (tok) => Boolean(tok && (isGM || (currentUid && tok.ownerId === currentUid))),
+    (tok) => canDeleteTokenPermission(tok, { uid: currentUid, isGM }),
     [isGM, currentUid]
   );
 
@@ -242,12 +247,15 @@ export default function BoardViewport({
         }
         return t;
       })
-      .filter((t) => {
-        if (isGM || !fogEnabled) return true;
-        if (t.kind === TOKEN_KINDS.PC || canControlToken(t)) return true;
-        const sizePx = (t.sizeInCells || 1) * cellSizePx;
-        return isPointRevealed(t.x + sizePx / 2, t.y + sizePx / 2);
-      });
+      .filter((t) =>
+        isTokenVisibleUnderFog(t, {
+          fogState: fog,
+          cellSizePx,
+          gmId: campaign?.gmId || null,
+          isGM,
+          canControl: canControlToken(t)
+        })
+      );
   }, [
     tokens,
     drag.draggingToken,
@@ -255,10 +263,10 @@ export default function BoardViewport({
     cellSizePx,
     widthPx,
     heightPx,
+    fog,
+    campaign?.gmId,
     isGM,
-    fogEnabled,
-    canControlToken,
-    isPointRevealed
+    canControlToken
   ]);
 
   const aoe = useAoeDemarcation({
@@ -1008,6 +1016,7 @@ export default function BoardViewport({
         const hpDelta = formData.resourceDeltas?.hp;
         const mpDelta = formData.resourceDeltas?.mp;
         const pcUpdates = {};
+        const pcBars = {};
         if (isDirty("label")) pcUpdates.label = formData.label;
         if (isDirty("ringColor")) pcUpdates.ringColor = formData.ringColor;
         if (isDirty("showName")) pcUpdates.showName = formData.showName;
@@ -1015,10 +1024,10 @@ export default function BoardViewport({
         if (imageChanged) pcUpdates.image = resolvedImage;
         if (isDirty("defense")) pcUpdates.defense = formData.defense;
         if (isDirty("hpMax") && formData.hp?.max != null) {
-          pcUpdates.hpMax = formData.hp.max;
+          pcBars.hpMax = formData.hp.max;
         }
         if (isDirty("mpMax") && formData.mp?.max != null) {
-          pcUpdates.mpMax = formData.mp.max;
+          pcBars.mpMax = formData.mp.max;
         }
 
         if (isDirty("hpCurrent")) {
@@ -1027,7 +1036,7 @@ export default function BoardViewport({
               await onAdjustPcResource?.(editingToken.characterId, "hp", hpDelta);
             }
           } else if (formData.hp?.current != null) {
-            pcUpdates.hpCurrent = formData.hp.current;
+            pcBars.hpCurrent = formData.hp.current;
           }
         }
         if (isDirty("mpCurrent")) {
@@ -1036,8 +1045,11 @@ export default function BoardViewport({
               await onAdjustPcResource?.(editingToken.characterId, "mp", mpDelta);
             }
           } else if (formData.mp?.current != null) {
-            pcUpdates.mpCurrent = formData.mp.current;
+            pcBars.mpCurrent = formData.mp.current;
           }
+        }
+        if (Object.keys(pcBars).length > 0) {
+          pcUpdates.bars = pcBars;
         }
 
         if (Object.keys(pcUpdates).length > 0) {

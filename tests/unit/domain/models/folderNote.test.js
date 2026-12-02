@@ -19,10 +19,9 @@ describe("domain/models/folder", () => {
     const charFolder = fromFolderDoc(
       {
         campaignId: "camp_1",
-        folderType: "character",
-        isFolder: true,
+        domain: "character",
+        name: "Heróis",
         scope: "player",
-        title: "Heróis",
         ownerId: "u_1"
       },
       "f_1"
@@ -337,14 +336,14 @@ describe("domain/models/note", () => {
       expect(legacyCheck.errors.some((e) => e.details?.field === legacyKey)).toBe(true);
     }
 
-    const arrSectionsNote = fromNoteDoc(
+    const mapSectionsNote = fromNoteDoc(
       {
         campaignId: "c1",
         scope: "invalid_scope",
         ownerId: "u1",
         visibleTo: ["u1", "u2"],
         editableBy: ["u1"],
-        sections: [{ id: "s1", title: "T", content: "C", order: 0 }, null],
+        sections: { s1: { title: "T", content: "C", order: 0 } },
         image: { mediaId: "med_1", url: null },
         graphPosition: { x: "10", y: "20", pinned: false },
         rev: "2",
@@ -357,8 +356,9 @@ describe("domain/models/note", () => {
       null,
       null
     );
-    expect(arrSectionsNote.sections.s1.title).toBe("T");
-    expect(arrSectionsNote.rev).toBe(2);
+    expect(mapSectionsNote.sections.s1.id).toBe("s1");
+    expect(mapSectionsNote.sections.s1.title).toBe("T");
+    expect(mapSectionsNote.rev).toBe(2);
     expect(fromNoteDoc(null, null, null).title).toBe("Sem Título");
 
     const badSectionsAndGraph = validateNote({

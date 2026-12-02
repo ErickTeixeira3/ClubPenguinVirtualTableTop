@@ -1,5 +1,8 @@
-import { DEFAULT_MOVEMENT_BUDGET_METERS } from "../constants.js";
-import { DEFAULT_NAMES } from "../defaults.js";
+import {
+  DEFAULT_MOVEMENT_BUDGET_METERS,
+  ID_PREFIXES
+} from "../constants.js";
+import { DEFAULT_COMBATANT_BUDGETS, DEFAULT_NAMES } from "../defaults.js";
 import { AppError, ERROR_CODES, validationFail, validationOk } from "../errors.js";
 
 function isPlainRecord(value) {
@@ -28,28 +31,40 @@ export function normalizeCombatant(entry = {}, fallbackIndex = 0) {
     trimOrNull(src.combatantId) ||
     tokenId ||
     characterId ||
-    `comb_${fallbackIndex}`;
+    `${ID_PREFIXES.COMBATANT}_${fallbackIndex}`;
   const ownerId = trimOrNull(src.ownerId);
   const name = trimOrNull(src.name) || DEFAULT_NAMES.combatant;
 
-  const rawBudget = Number(src.movementBudgetMeters);
-  const movementBudgetMeters =
-    Number.isFinite(rawBudget) && rawBudget >= 0
-      ? rawBudget
-      : DEFAULT_MOVEMENT_BUDGET_METERS;
+  const hasExplicitBudget =
+    src.movementBudgetMeters !== undefined &&
+    src.movementBudgetMeters !== null &&
+    src.movementBudgetMeters !== "";
+  const rawBudget = hasExplicitBudget ? Number(src.movementBudgetMeters) : NaN;
+  const movementBudgetMeters = Number.isFinite(rawBudget)
+    ? Math.max(0, rawBudget)
+    : DEFAULT_MOVEMENT_BUDGET_METERS;
 
   const movementUsedMeters = Math.max(
     0,
     Number(src.movementUsedMeters ?? 0) || 0
   );
-  const actionsMax = Math.max(0, Number(src.actionsMax ?? 1) || 1);
+  // U1 frozen behavior: actionsMax/reactionsMax 0 coerces to 1
+  const actionsMax = Math.max(
+    0,
+    Number(src.actionsMax ?? DEFAULT_COMBATANT_BUDGETS.actionsMax) || 1
+  );
   const actionsRemaining = Math.max(
     0,
     Number(
-      src.actionsRemaining !== undefined ? src.actionsRemaining : actionsMax
+      src.actionsRemaining !== undefined
+        ? src.actionsRemaining
+        : actionsMax
     ) || 0
   );
-  const reactionsMax = Math.max(0, Number(src.reactionsMax ?? 1) || 1);
+  const reactionsMax = Math.max(
+    0,
+    Number(src.reactionsMax ?? DEFAULT_COMBATANT_BUDGETS.reactionsMax) || 1
+  );
   const reactionsRemaining = Math.max(
     0,
     Number(
@@ -80,7 +95,7 @@ export function normalizeTurnState(raw = {}) {
   const rawOrder = Array.isArray(src.turnOrder) ? src.turnOrder : [];
   const turnOrder = rawOrder.map((entry, idx) => normalizeCombatant(entry, idx));
 
-  const round = Math.max(1, Number(src.round) || 1);
+  const round = Math.max(1, Math.trunc(Number(src.round) || 1));
   const activeTurnIndex =
     turnOrder.length > 0
       ? Math.max(

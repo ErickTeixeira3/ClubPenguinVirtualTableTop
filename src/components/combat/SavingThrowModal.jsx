@@ -5,6 +5,7 @@ import {
   composeSavingThrowFormula
 } from "../../engines/combat/index.js";
 import { normalizeFormulaKey } from "../../engines/formula/index.js";
+import { buildSkillModifierFormula } from "../../engines/rolls/index.js";
 import WindowModal from "../ui/WindowModal";
 import { Z_LAYERS } from "../ui/zLayers.js";
 import {
@@ -63,12 +64,11 @@ export default function SavingThrowModal({
       skills.forEach((sk) => {
         if (!sk?.name) return;
         const key = sk.key || normalizeFormulaKey(sk.name);
-        const attrKey = sk.attributeKey || "";
         if (!map.has(key)) {
           map.set(key, {
             id: key,
             label: sk.name,
-            formula: attrKey ? `@${attrKey} + ${Number(sk.bonus) || 0}` : `${Number(sk.bonus) || 0}`,
+            formula: buildSkillModifierFormula(sk)
           });
         }
       });
@@ -155,8 +155,8 @@ export default function SavingThrowModal({
   };
 
   const subtitle = `${
-    savingThrowRequest.targetName || defenderCharacter?.name || "Defensor"
-  } • ${savingThrowRequest.sourceName || savingThrowRequest.sourceRollName || "Habilidade"}`;
+    defenderCharacter?.name || savingThrowRequest.targetLabel || "Defensor"
+  } • ${savingThrowRequest.sourceName || "Habilidade"}`;
 
   return (
     <WindowModal

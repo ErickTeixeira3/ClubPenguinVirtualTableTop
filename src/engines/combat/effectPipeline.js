@@ -1,81 +1,16 @@
 import { EFFECT_TYPES, EFFECT_TYPE_META } from "../../domain/constants.js";
-
-function toEntryList(collection) {
-  if (Array.isArray(collection)) {
-    return collection;
-  }
-  if (collection && typeof collection === "object") {
-    return Object.entries(collection)
-      .map(([key, val]) => {
-        if (!val || typeof val !== "object" || Array.isArray(val)) {
-          return null;
-        }
-        return val.id ? val : { id: key, ...val };
-      })
-      .filter(Boolean);
-  }
-  return [];
-}
-
-export function collectEntityCombatModifiers(
-  entity,
-  phase = "incoming",
-  effectType = EFFECT_TYPES.DAMAGE
-) {
-  if (!entity || typeof entity !== "object") {
-    return [];
-  }
-
-  const collected = [];
-  const scanList = (items, sourceTag) => {
-    for (const entry of toEntryList(items)) {
-      if (!entry || entry.enabled === false) {
-        continue;
-      }
-      for (const mod of toEntryList(entry.combatModifiers)) {
-        if (!mod || mod.enabled === false) {
-          continue;
-        }
-        if (mod.phase && mod.phase !== phase) {
-          continue;
-        }
-        if (
-          Array.isArray(mod.effectTypes) &&
-          mod.effectTypes.length > 0 &&
-          !mod.effectTypes.includes(effectType)
-        ) {
-          continue;
-        }
-        collected.push({
-          id: mod.id || entry.id || `${sourceTag}_${collected.length}`,
-          label: mod.label || entry.name || "Modificador",
-          phase,
-          flatDelta: Number(mod.flatDelta) || 0,
-          multiplier:
-            mod.multiplier !== undefined && mod.multiplier !== null
-              ? Number(mod.multiplier)
-              : 1
-        });
-      }
-    }
-  };
-
-  if (entity.combatModifiers) {
-    scanList([{ combatModifiers: entity.combatModifiers }], "direct");
-  }
-  scanList(entity.abilities, "ability");
-  scanList(entity.inventory, "item");
-  scanList(entity.conditions, "condition");
-
-  return collected;
-}
+import { AppError, ERROR_CODES } from "../../domain/errors.js";
 
 export function computeModifiedEffectValue(options = {}) {
   const src = options && typeof options === "object" ? options : {};
   const baseValue = src.baseValue ?? 0;
   const scaleMode = src.scaleMode ?? "full";
   const customValue = src.customValue ?? null;
-  const effectType = src.effectType ?? EFFECT_TYPES.DAMAGE;
+  const rawEffectType = src.effectType;
+  const effectType =
+    rawEffectType === undefined || rawEffectType === null
+      ? EFFECT_TYPES.DAMAGE
+      : rawEffectType;
   const sourceCharacter = src.sourceCharacter ?? null;
   const targetCharacter = src.targetCharacter ?? null;
   const targetToken = src.targetToken ?? null;
@@ -86,8 +21,18 @@ export function computeModifiedEffectValue(options = {}) {
     ? src.modifierHooks
     : [];
 
-  const effectMeta =
-    EFFECT_TYPE_META[effectType] || EFFECT_TYPE_META[EFFECT_TYPES.DAMAGE];
+  if (
+    typeof effectType !== "string" ||
+    !Object.hasOwn(EFFECT_TYPE_META, effectType)
+  ) {
+    throw new AppError(
+      ERROR_CODES.INVALID_ENUM_VALUE,
+      `Tipo de efeito desconhecido: "${String(effectType)}".`,
+      { field: "effectType", value: effectType }
+    );
+  }
+
+  const effectMeta = EFFECT_TYPE_META[effectType];
 
   const hasCustom =
     scaleMode === "custom" &&
@@ -127,29 +72,14 @@ export function computeModifiedEffectValue(options = {}) {
   };
 
   if (scaleMode !== "custom") {
-    const outgoingMods = [
-      ...collectEntityCombatModifiers(
-        sourceCharacter,
-        "outgoing",
-        effectMeta.id
-      ),
-      ...manualModifiers.filter(
-        (m) => m && m.phase === "outgoing" && m.enabled !== false
-      )
-    ];
+    const outgoingMods = manualModifiers.filter(
+      (m) => m && m.phase === "outgoing" && m.enabled !== false
+    );
     applyModList(outgoingMods);
 
-    const incomingMods = [
-      ...collectEntityCombatModifiers(
-        targetCharacter,
-        "incoming",
-        effectMeta.id
-      ),
-      ...collectEntityCombatModifiers(targetToken, "incoming", effectMeta.id),
-      ...manualModifiers.filter(
-        (m) => m && m.phase !== "outgoing" && m.enabled !== false
-      )
-    ];
+    const incomingMods = manualModifiers.filter(
+      (m) => m && m.phase !== "outgoing" && m.enabled !== false
+    );
     applyModList(incomingMods);
 
     for (const hookFn of modifierHooks) {

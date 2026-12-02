@@ -17,7 +17,6 @@ export default function RollMessageCard({
   messages = [],
   campaignId,
   onRequestDelete = null,
-  onDeleteMessage = null,
   onOpenDamageModal,
   onOpenSavingThrowModal,
   onApplyEffect
@@ -59,7 +58,7 @@ export default function RollMessageCard({
     cardStyle
   } = model;
 
-  const handleDeleteClick = onRequestDelete || (onDeleteMessage ? () => onDeleteMessage(msg.id) : null);
+  const handleDeleteClick = onRequestDelete;
 
   return (
     <div

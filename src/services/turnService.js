@@ -1,4 +1,5 @@
 import { doc, onSnapshot, serverTimestamp, setDoc } from "firebase/firestore";
+import { validateTurnState } from "../domain/models/turnState.js";
 import {
   advanceTurnInState,
   consumeActionInState,
@@ -49,6 +50,10 @@ export async function persistTurnState(
   if (!campaignId) return null;
   assertClientUpToDate();
   const normalized = normalizeCombatState(turnState);
+  const check = validateTurnState(normalized);
+  if (!check.ok) {
+    throw check.errors[0];
+  }
   await setDoc(doc(firestoreDb, turnStateDocPath(campaignId)), {
     campaignId,
     ...normalized,

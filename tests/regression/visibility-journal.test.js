@@ -13,7 +13,7 @@ vi.mock("../../src/services/mediaService.js", () => ({
 }));
 
 const rtdbPaths = await import("../../src/infra/rtdbPaths.js");
-const { applyOwnerAndGmAudience } = await import("../../src/services/visibilityService.js");
+const { computeAudience } = await import("../../src/domain/audience.js");
 const journalService = await import("../../src/services/journalService.js");
 
 beforeEach(resetFakeDb);
@@ -27,21 +27,25 @@ describe("A1-A3: desenhos e pings em nós irmãos do RTDB", () => {
 
 describe("A7-A8: transferência e audiência mínima", () => {
   it("transferir inclui o novo dono em visibleTo e editableBy", () => {
-    const merged = applyOwnerAndGmAudience(
-      { ownerId: "player2" },
-      { ownerId: "gm1", visibleTo: ["gm1"], editableBy: ["gm1"] },
-      "gm1"
-    );
+    const merged = computeAudience({
+      ownerId: "player2",
+      scope: "player",
+      visibleTo: ["gm1"],
+      editableBy: ["gm1"],
+      gmId: "gm1"
+    });
     expect(merged.visibleTo).toContain("player2");
     expect(merged.editableBy).toContain("player2");
   });
 
   it("remover ALL mantém o dono na audiência", () => {
-    const removedAll = applyOwnerAndGmAudience(
-      { visibleTo: [] },
-      { ownerId: "player1", visibleTo: ["ALL"], editableBy: ["player1"] },
-      "gm1"
-    );
+    const removedAll = computeAudience({
+      ownerId: "player1",
+      scope: "player",
+      visibleTo: [],
+      editableBy: ["player1"],
+      gmId: "gm1"
+    });
     expect(removedAll.visibleTo).toContain("player1");
     expect(removedAll.visibleTo).not.toContain("ALL");
   });

@@ -101,12 +101,6 @@ export function computeAudience({
         editableBy: []
       };
     }
-    if (visibility === "self") {
-      return {
-        visibleTo: cleanAudienceList([cleanSender]),
-        editableBy: []
-      };
-    }
     if (visibility === MESSAGE_VISIBILITY.PUBLIC) {
       return {
         visibleTo: ["ALL"],

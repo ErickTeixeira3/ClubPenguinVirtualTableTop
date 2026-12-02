@@ -5,7 +5,8 @@ import {
   MESSAGE_STATUS,
   MESSAGE_TYPES,
   MESSAGE_VISIBILITY,
-  ROLL_KINDS
+  ROLL_KINDS,
+  UNSAFE_KEYS
 } from "../constants.js";
 import {
   DEFAULT_COLORS,
@@ -29,18 +30,6 @@ const VALID_STATUSES = new Set(Object.values(MESSAGE_STATUS));
 const VALID_ROLL_KINDS = new Set(Object.values(ROLL_KINDS));
 const VALID_EFFECT_TYPES = new Set(Object.values(EFFECT_TYPES));
 const VALID_HIT_EVAL_STATUSES = new Set(Object.values(HIT_EVALUATION_STATUS));
-
-const UNSAFE_KEYS = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-  "toString",
-  "valueOf",
-  "hasOwnProperty",
-  "isPrototypeOf",
-  "propertyIsEnumerable",
-  "toLocaleString"
-]);
 
 const LEGACY_MESSAGE_KEYS = [
   "timestampMs",
@@ -146,8 +135,7 @@ function normalizeSkillPing(rawSkill) {
     savingThrow: createDefaultSavingThrow(rawSkill.savingThrow),
     range: createDefaultRange(rawSkill.range),
     aoe: createDefaultAoe(rawSkill.aoe),
-    attributeKey:
-      trimOrEmpty(rawSkill.attributeKey ?? rawSkill.attribute) || "forca",
+    attributeKey: trimOrEmpty(rawSkill.attributeKey) || "forca",
     bonus:
       typeof rawSkill.bonus === "number" && Number.isFinite(rawSkill.bonus)
         ? rawSkill.bonus
@@ -163,7 +151,7 @@ function normalizeTarget(rawTarget) {
     tokenId: trimOrNull(src.tokenId),
     sceneId: trimOrNull(src.sceneId),
     characterId: trimOrNull(src.characterId),
-    label: trimOrEmpty(src.label ?? src.name) || DEFAULT_NAMES.target
+    label: trimOrEmpty(src.label) || DEFAULT_NAMES.target
   };
 }
 
@@ -211,12 +199,12 @@ function normalizeSavingThrowRequest(rawReq) {
     targetTokenId: trimOrNull(rawReq.targetTokenId),
     targetSceneId: trimOrNull(rawReq.targetSceneId),
     dc: dcVal,
-    attributeKey: trimOrEmpty(rawReq.attributeKey ?? rawReq.attribute),
+    attributeKey: trimOrEmpty(rawReq.attributeKey),
     effectDescription:
       typeof rawReq.effectDescription === "string"
         ? rawReq.effectDescription
         : "",
-    sourceName: trimOrEmpty(rawReq.sourceName ?? rawReq.sourceRollName)
+    sourceName: trimOrEmpty(rawReq.sourceName)
   };
 }
 
@@ -267,7 +255,7 @@ function normalizeAppliedEffects(rawEffects) {
       scaleMode: trimOrEmpty(effect.scaleMode) || "full",
       finalValue: Number(effect.finalValue) || 0,
       targetTokenId: trimOrNull(effect.targetTokenId),
-      targetLabel: trimOrEmpty(effect.targetLabel ?? effect.targetName),
+      targetLabel: trimOrEmpty(effect.targetLabel),
       appliedBy: trimOrNull(effect.appliedBy),
       at: effect.at ?? null
     };
@@ -831,164 +819,21 @@ export function validateMessage(message) {
   return errors.length === 0 ? validationOk() : validationFail(errors);
 }
 
-function convertLegacyRollData(src, rawRollData) {
-  if (!isPlainRecord(rawRollData)) {
-    return null;
-  }
-  const targetInfo = isPlainRecord(rawRollData.targetInfo)
-    ? rawRollData.targetInfo
-    : null;
-  let targets = Array.isArray(rawRollData.targets)
-    ? rawRollData.targets.map(normalizeTarget)
-    : [];
-  if (targets.length === 0 && targetInfo) {
-    if (Array.isArray(targetInfo.targets)) {
-      targets = targetInfo.targets.map(normalizeTarget);
-    } else if (targetInfo.tokenId) {
-      targets = [normalizeTarget(targetInfo)];
-    }
-  }
-
-  let hitEvaluation = rawRollData.hitEvaluation;
-  if (!isPlainRecord(hitEvaluation)) {
-    if (targetInfo && targetInfo.isAttackRoll && typeof targetInfo.isHit === "boolean") {
-      const results = targets.map((t) => ({
-        tokenId: t.tokenId,
-        hit: Boolean(targetInfo.isHit),
-        crit: Boolean(targetInfo.isCrit),
-        fumble: Boolean(targetInfo.isFumble)
-      }));
-      hitEvaluation = {
-        status: HIT_EVALUATION_STATUS.DONE,
-        results
-      };
-    } else {
-      hitEvaluation = {
-        status: HIT_EVALUATION_STATUS.NONE,
-        results: []
-      };
-    }
-  }
-
-  const rolls = Array.isArray(rawRollData.rolls)
-    ? rawRollData.rolls
-    : rawRollData.primary
-      ? [rawRollData.primary]
-      : [];
-
-  const costs = Array.isArray(rawRollData.costs)
-    ? rawRollData.costs
-    : isPlainRecord(rawRollData.costPaid)
-      ? [
-          {
-            resource: String(rawRollData.costPaid.resource || "mp").toLowerCase(),
-            amount: Number(rawRollData.costPaid.amount) || 0
-          }
-        ]
-      : [];
-
-  let respondsTo = rawRollData.respondsTo ?? null;
-  if (!respondsTo && rawRollData.parentMessageId && rawRollData.respondedToSaveId) {
-    respondsTo = {
-      messageId: rawRollData.parentMessageId,
-      saveId: rawRollData.respondedToSaveId
-    };
-  }
-
-  let secondary = rawRollData.secondary ?? null;
-  if (!secondary && isPlainRecord(rawRollData.damageConfig)) {
-    secondary = {
-      formula: rawRollData.damageConfig.formula || "",
-      label: rawRollData.damageConfig.label || "Dano",
-      effectType: rawRollData.damageConfig.effectType || EFFECT_TYPES.DAMAGE,
-      deferred: true,
-      rolled: false
-    };
-  }
-
-  let appliedEffects = rawRollData.appliedEffects;
-  if (Array.isArray(appliedEffects)) {
-    const converted = {};
-    appliedEffects.forEach((eff, idx) => {
-      if (!isPlainRecord(eff)) {
-        return;
-      }
-      const key =
-        typeof eff.opId === "string" && eff.opId.trim()
-          ? eff.opId.trim()
-          : `legacy_${idx}`;
-      if (!UNSAFE_KEYS.has(key)) {
-        converted[key] = eff;
-      }
-    });
-    appliedEffects = converted;
-  }
-
-  return {
-    kind: rawRollData.kind ?? rawRollData.rollKind ?? ROLL_KINDS.CHECK,
-    title: rawRollData.title,
-    icon: rawRollData.icon ?? src.icon ?? null,
-    color: rawRollData.color ?? rawRollData.categoryColor,
-    rolls,
-    costs,
-    targets,
-    hitEvaluation,
-    savingThrowRequest: rawRollData.savingThrowRequest ?? null,
-    respondsTo,
-    secondary,
-    allyCostOps: rawRollData.allyCostOps ?? [],
-    appliedEffects: appliedEffects ?? {}
-  };
-}
-
 export function fromDoc(docData, id = null, context = {}) {
   const src = isPlainRecord(docData) ? docData : {};
   const ctx = isPlainRecord(context) ? context : {};
 
-  const type = src.type === "ability_roll" ? MESSAGE_TYPES.ROLL : src.type;
-
-  let sender = src.sender;
-  if (!isPlainRecord(sender)) {
-    const charId = trimOrNull(src.characterId);
-    const mediaId = charId
-      ? src.characterMediaId || src.senderAvatarMediaId
-      : src.senderAvatarMediaId || src.characterMediaId;
-    sender = {
-      uid: src.senderId ?? "",
-      characterId: charId,
-      displayName: src.senderName ?? DEFAULT_NAMES.member,
-      image: fromImageRefDoc({
-        mediaId,
-        url: src.senderPhotoURL
-      })
-    };
-  } else {
-    sender = {
-      ...sender,
-      image: fromImageRefDoc(sender.image)
-    };
-  }
-
-  const emote =
-    src.emote ??
-    (type === MESSAGE_TYPES.EMOTE && src.icon ? { icon: src.icon } : null);
-
-  const skillPing = src.skillPing ?? src.skillData ?? null;
-  const roll = isPlainRecord(src.roll)
-    ? convertLegacyRollData(src, src.roll)
-    : isPlainRecord(src.rollData)
-      ? convertLegacyRollData(src, src.rollData)
-      : null;
+  const sender = isPlainRecord(src.sender)
+    ? {
+        ...src.sender,
+        image: fromImageRefDoc(src.sender.image)
+      }
+    : null;
 
   return normalizeMessage(
     {
       ...src,
-      type,
-      sender,
-      emote,
-      skillPing,
-      roll,
-      createdAt: src.createdAt ?? src.timestampMs ?? null
+      sender
     },
     { ...ctx, id: id ?? ctx.id ?? src.id ?? null }
   );

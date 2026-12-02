@@ -106,10 +106,10 @@ describe("engines/combat/targetResolution", () => {
       });
       expect(secretWithoutNumber.defense).toBe(DEFAULT_FREE_TOKEN_DEFENSE);
 
-      const legacyTokenDefense = resolveTokenTargetData({
-        targetedToken: { id: "tok_leg", defense: 13 }
+      const rootTokenWithoutSecret = resolveTokenTargetData({
+        targetedToken: { id: "tok_leg", kind: TOKEN_KINDS.NPC, defense: 13 }
       });
-      expect(legacyTokenDefense.defense).toBe(13);
+      expect(rootTokenWithoutSecret.defense).toBeNull();
 
       const inferredPc = resolveTokenTargetData({
         targetedToken: {

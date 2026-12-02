@@ -3,7 +3,8 @@ import {
   RESOURCE_KEYS,
   ROLL_KINDS,
   ROLL_SOURCE_TYPES,
-  TRIGGER_TYPES
+  TRIGGER_TYPES,
+  UNSAFE_KEYS
 } from "../../domain/constants.js";
 import {
   DEFAULT_ABILITY_COST,
@@ -15,18 +16,6 @@ import {
   effectRollKind,
   inferAbilityRollKind
 } from "./rollClassifier.js";
-
-const UNSAFE_KEYS = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-  "toString",
-  "valueOf",
-  "hasOwnProperty",
-  "isPrototypeOf",
-  "propertyIsEnumerable",
-  "toLocaleString"
-]);
 
 const VALID_ROLL_KINDS = new Set(Object.values(ROLL_KINDS));
 
@@ -72,19 +61,100 @@ function buildOverridesObject(overrideName, overrideIcon, overrideColor) {
   return result;
 }
 
-export function buildSkillFormula(skill) {
+export function buildSkillModifierFormula(skill) {
   const src = skill && typeof skill === "object" ? skill : {};
-  const attrKey = trimNonEmpty(src.attributeKey) || "forca";
+  const attrKey = trimNonEmpty(src.attributeKey);
   const rawBonus = Number(src.bonus);
   const bonus = Number.isFinite(rawBonus) ? rawBonus : 0;
 
+  if (!attrKey) {
+    return `${bonus}`;
+  }
   if (bonus > 0) {
-    return `1d20 + @${attrKey} + ${bonus}`;
+    return `@${attrKey} + ${bonus}`;
   }
   if (bonus < 0) {
-    return `1d20 + @${attrKey} - ${Math.abs(bonus)}`;
+    return `@${attrKey} - ${Math.abs(bonus)}`;
   }
-  return `1d20 + @${attrKey}`;
+  return `@${attrKey}`;
+}
+
+export function buildSkillFormula(skill) {
+  const src = skill && typeof skill === "object" ? skill : {};
+  const modifier = buildSkillModifierFormula({
+    ...src,
+    attributeKey: trimNonEmpty(src.attributeKey) || "forca"
+  });
+  return `1d20 + ${modifier}`;
+}
+
+export function buildAbilityRollParams(ability) {
+  const ab = ability && typeof ability === "object" ? ability : {};
+  const hitFormula = ab.hitFormula || "";
+  const effectFormula = ab.effectFormula || "";
+  const effectType =
+    ab.effectType || (effectFormula ? EFFECT_TYPES.DAMAGE : null);
+  const rollKind = VALID_ROLL_KINDS.has(ab.rollKind)
+    ? ab.rollKind
+    : inferAbilityRollKind({ hitFormula, effectFormula, effectType });
+
+  return {
+    title: ab.name || DEFAULT_NAMES.roll,
+    categoryColor: ab.elementColor || DEFAULT_COLORS.abilityElement,
+    description: ab.description || "",
+    primaryFormula: hitFormula,
+    primaryLabel: hitFormula ? "Acerto" : "Efeito",
+    rollKind,
+    trigger: ab.trigger || TRIGGER_TYPES.ACTIVE,
+    secondaryFormula: effectFormula,
+    secondaryLabel: "Dano / Efeito",
+    cost: ab.cost,
+    effectType,
+    savingThrow: ab.savingThrow || null,
+    range: ab.range,
+    aoe: ab.aoe,
+    icon: ab.icon || "sword"
+  };
+}
+
+export function buildItemRollParams(item, options = {}) {
+  const it = item && typeof item === "object" ? item : {};
+  const opts = options && typeof options === "object" ? options : {};
+  const titlePrefix = typeof opts.titlePrefix === "string" ? opts.titlePrefix : "";
+  const icon = trimNonEmpty(opts.icon) || trimNonEmpty(it.icon) || "sword";
+  const primaryFormula = it.rollFormula || "1d20";
+  const effectType = it.effectType || EFFECT_TYPES.HEAL;
+  const rollKind = VALID_ROLL_KINDS.has(it.rollKind)
+    ? it.rollKind
+    : inferAbilityRollKind({
+        hitFormula: "",
+        effectFormula: primaryFormula,
+        effectType
+      });
+
+  return {
+    title: `${titlePrefix}${it.name || DEFAULT_NAMES.roll}`,
+    categoryColor: it.elementColor || DEFAULT_COLORS.itemElement,
+    description: it.description || "",
+    primaryFormula,
+    primaryLabel: "Uso / Efeito",
+    rollKind,
+    trigger: it.trigger || TRIGGER_TYPES.ACTIVE,
+    effectType,
+    savingThrow: it.savingThrow || null,
+    deferSecondaryDamage: false,
+    icon,
+    ...(it.consumeOnUse && it.id
+      ? {
+          consumableItem: {
+            itemId: it.id,
+            name: it.name || DEFAULT_NAMES.roll,
+            consumeOnUse: true,
+            qty: Number(it.qty ?? 0)
+          }
+        }
+      : {})
+  };
 }
 
 export function resolveDynamicRollEntry(entry, character) {

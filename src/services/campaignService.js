@@ -77,8 +77,19 @@ export async function setActiveScene({
   firestoreDb = db
 }) {
   assertClientUpToDate();
+  let resolvedSceneId = null;
+  if (sceneId !== null && sceneId !== undefined && sceneId !== "") {
+    if (typeof sceneId !== "string" || sceneId.includes("/") || !sceneId.trim()) {
+      throw new AppError(
+        ERROR_CODES.VALIDATION_FAILED,
+        "Identificador de cena inválido.",
+        { field: "sceneId" }
+      );
+    }
+    resolvedSceneId = sceneId.trim();
+  }
   await updateDoc(doc(firestoreDb, campaignDocPath(campaignId)), {
-    activeSceneId: sceneId || null,
+    activeSceneId: resolvedSceneId,
     updatedAt: serverTimestamp()
   });
 }

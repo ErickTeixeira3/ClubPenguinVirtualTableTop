@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { Z_LAYERS } from "../../ui/zLayers.js";
-import { inferAbilityRollKind } from "../../../engines/rolls";
+import { buildItemRollParams } from "../../../engines/rolls";
 import ConfirmDialog from "../../ui/ConfirmDialog";
 import { renderCpFlashIcon } from "../CpFlashIcons";
 import CpIconPicker from "../CpIconPicker";
@@ -19,7 +19,6 @@ export default function SheetInventoryTab({
   canEdit,
   triggerRoll,
   pinToRollGroup,
-  onUpdateCharacter,
   onUpdateCharacterEntry = null,
   onRemoveCharacterEntry = null,
   onConsumeCharacterItem = null,
@@ -34,17 +33,9 @@ export default function SheetInventoryTab({
   const handleUpdateItemIcon = async (itemId, newIcon) => {
     if (!canEdit) return;
     try {
-      if (onUpdateCharacterEntry) {
-        await onUpdateCharacterEntry(character.id, "inventory", itemId, { icon: newIcon });
-      } else if (Array.isArray(character.inventory)) {
-        await onUpdateCharacter(character.id, {
-          inventory: inventory.map((it) =>
-            it.id === itemId ? { ...it, icon: newIcon } : it
-          )
-        });
-      } else {
-        await onUpdateCharacter(character.id, { [`inventory.${itemId}.icon`]: newIcon });
-      }
+      await onUpdateCharacterEntry?.(character.id, "inventory", itemId, {
+        icon: newIcon
+      });
       dispatchInventory({
         type: "SET_FIELD",
         field: "inspectedIconPickerOpen",
@@ -71,28 +62,14 @@ export default function SheetInventoryTab({
 
       const nextQty = Math.max(0, (Number(target.qty) || 0) + delta);
       if (nextQty <= 0) {
-        if (onRemoveCharacterEntry) {
-          await onRemoveCharacterEntry(character.id, "inventory", itemId);
-        } else if (Array.isArray(character.inventory)) {
-          await onUpdateCharacter(character.id, {
-            inventory: inventory.filter((it) => it.id !== itemId)
-          });
-        }
+        await onRemoveCharacterEntry?.(character.id, "inventory", itemId);
         dispatchInventory({ type: "CLEAR_INSPECTED" });
         return;
       }
 
-      if (onUpdateCharacterEntry) {
-        await onUpdateCharacterEntry(character.id, "inventory", itemId, { qty: nextQty });
-      } else if (Array.isArray(character.inventory)) {
-        await onUpdateCharacter(character.id, {
-          inventory: inventory.map((it) =>
-            it.id === itemId ? { ...it, qty: nextQty } : it
-          )
-        });
-      } else {
-        await onUpdateCharacter(character.id, { [`inventory.${itemId}.qty`]: nextQty });
-      }
+      await onUpdateCharacterEntry?.(character.id, "inventory", itemId, {
+        qty: nextQty
+      });
     } catch {
       // Erro já notificado pelo hook
     }
@@ -103,13 +80,7 @@ export default function SheetInventoryTab({
     const itemId = confirmDeleteItem.id;
     dispatchInventory({ type: "CLOSE_DELETE_CONFIRM" });
     try {
-      if (onRemoveCharacterEntry) {
-        await onRemoveCharacterEntry(character.id, "inventory", itemId);
-      } else if (Array.isArray(character.inventory)) {
-        await onUpdateCharacter(character.id, {
-          inventory: inventory.filter((it) => it.id !== itemId)
-        });
-      }
+      await onRemoveCharacterEntry?.(character.id, "inventory", itemId);
       if (inspectedItemId === itemId) {
         dispatchInventory({ type: "CLEAR_INSPECTED" });
       }
@@ -345,37 +316,12 @@ export default function SheetInventoryTab({
                   if (usingItemRef.current) return;
                   usingItemRef.current = true;
                   try {
-                    const effType = inspectedItem.effectType || "heal";
-                    const itemRollKind =
-                      inspectedItem.rollKind ||
-                      inferAbilityRollKind({
-                        hitFormula: "",
-                        effectFormula: inspectedItem.rollFormula || "1d20",
-                        effectType: effType
-                      });
-                    const rollAccepted = await triggerRoll({
-                      title: `Item: ${inspectedItem.name}`,
-                      categoryColor: "#38c172",
-                      description: inspectedItem.description || "",
-                      primaryFormula: inspectedItem.rollFormula || "1d20",
-                      primaryLabel: "Uso / Efeito",
-                      rollKind: itemRollKind,
-                      trigger: inspectedItem.trigger || "active",
-                      effectType: effType,
-                      savingThrow: inspectedItem.savingThrow || null,
-                      deferSecondaryDamage: false,
-                      icon: resolveItemIcon(inspectedItem),
-                      ...(inspectedItem.consumeOnUse
-                        ? {
-                            consumableItem: {
-                              itemId: inspectedItem.id,
-                              name: inspectedItem.name,
-                              consumeOnUse: true,
-                              qty: Number(inspectedItem.qty ?? 0)
-                            }
-                          }
-                        : {})
-                    });
+                    const rollAccepted = await triggerRoll(
+                      buildItemRollParams(inspectedItem, {
+                        icon: resolveItemIcon(inspectedItem),
+                        titlePrefix: "Item: "
+                      })
+                    );
                     if (
                       rollAccepted !== false &&
                       inspectedItem.consumeOnUse &&

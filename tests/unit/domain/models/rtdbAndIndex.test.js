@@ -47,25 +47,25 @@ import {
 
 describe("domain/models/token", () => {
   it("converts v1 RTDB token docs, splits/combines public & secret payloads, and handles RTDB null omission", () => {
-    const legacy = {
+    const v2Raw = {
       campaignId: "camp_1",
       sceneId: "scene_1",
-      name: "Pinguim",
+      kind: "pc",
+      label: "Pinguim",
       characterId: "char_1",
-      characterType: "pc",
       ownerId: "u_1",
-      controlledBy: ["u_1", "u_2"],
-      visibleToPlayers: true,
-      mediaId: "med_tok",
-      defense: 14,
-      hpCurrent: 20,
-      hpMax: 25,
-      mpCurrent: 10,
-      mpMax: 15,
-      showBarsToPlayers: true
+      controlledBy: { u_1: true, u_2: true },
+      hidden: false,
+      image: { mediaId: "med_tok", url: null },
+      secrets: {
+        defense: 14,
+        hp: { current: 20, max: 25 },
+        mp: { current: 10, max: 15 },
+        showBarsToPlayers: true
+      }
     };
 
-    const { publicDoc, secretDoc } = splitTokenDoc(legacy, "tok_1");
+    const { publicDoc, secretDoc } = splitTokenDoc(v2Raw, "tok_1");
     expect(publicDoc.kind).toBe("pc");
     expect(publicDoc).not.toHaveProperty("campaignId");
     expect(publicDoc).not.toHaveProperty("sceneId");
@@ -203,32 +203,34 @@ describe("domain/models/token", () => {
     });
     expect(badSecretOps.ok).toBe(false);
 
-    const npcLegacy = splitTokenDoc(
+    const npcV2 = splitTokenDoc(
       {
+        kind: "npc",
         characterId: "char_npc",
-        characterType: "npc",
         ownerId: "gm1",
-        name: "   ",
-        visibleToPlayers: false,
-        hpCurrent: 12,
-        mpMax: 8,
-        showBarsToPlayers: true,
+        label: null,
+        hidden: true,
+        secrets: {
+          hp: { current: 12, max: 12 },
+          mp: { current: 8, max: 8 },
+          showBarsToPlayers: true
+        },
         updatedAt: "100",
         updatedBy: " gm1 "
       },
       "tok_npc"
     );
-    expect(npcLegacy.publicDoc.kind).toBe("npc");
-    expect(npcLegacy.publicDoc.hidden).toBe(true);
-    expect(npcLegacy.publicDoc.label).toBeNull();
-    expect(npcLegacy.secretDoc.hp).toEqual({ current: 12, max: 12 });
-    expect(npcLegacy.secretDoc.mp).toEqual({ current: 8, max: 8 });
+    expect(npcV2.publicDoc.kind).toBe("npc");
+    expect(npcV2.publicDoc.hidden).toBe(true);
+    expect(npcV2.publicDoc.label).toBeNull();
+    expect(npcV2.secretDoc.hp).toEqual({ current: 12, max: 12 });
+    expect(npcV2.secretDoc.mp).toEqual({ current: 8, max: 8 });
     expect(fromTokenDoc(null).kind).toBe("free");
     expect(
       normalizeToken({ ringColor: 123, label: 42, bars: { hpCurrent: null } }).ringColor
     ).toBe("");
     expect(
-      fromTokenSecretDoc({ hpCurrent: null, hpMax: null, mpCurrent: null, mpMax: null }).hp
+      fromTokenSecretDoc({ hp: null, mp: null }).hp
     ).toBeNull();
 
     // resolveCharacterTokenImage & buildPcProjectionFromCharacter edge branches
@@ -310,11 +312,10 @@ describe("domain/models/drawing", () => {
   it("normalizes and validates stroke, rect, circle, and text drawings without cross-variant leakage", () => {
     const stroke = fromDrawingDoc(
       {
-        campaignId: "c1",
-        sceneId: "s1",
+        type: "stroke",
         points: [{ x: 0, y: 0 }, { x: 10, y: 10 }],
-        createdBy: "u1",
-        timestamp: 500
+        authorId: "u1",
+        createdAt: 500
       },
       "drw_1"
     );
@@ -326,7 +327,7 @@ describe("domain/models/drawing", () => {
 
     const rect = fromDrawingDoc(
       {
-        shapeType: "rect",
+        type: "rect",
         color: "#fff",
         width: 2,
         hasFill: true,
@@ -345,6 +346,7 @@ describe("domain/models/drawing", () => {
 
     const text = fromDrawingDoc(
       {
+        type: "text",
         text: "Atenção!",
         x: 5,
         y: 5,
@@ -472,13 +474,11 @@ describe("domain/models/ping", () => {
   it("handles standard ping vs snowball, expiration helper, and strips expiresAt", () => {
     const ping = fromPingDoc(
       {
-        campaignId: "c1",
-        sceneId: "s1",
-        senderId: "u1",
+        kind: "ping",
+        authorId: "u1",
         x: 100,
         y: 200,
-        timestamp: 1000,
-        expiresAt: 3200
+        createdAt: 1000
       },
       "ping_1"
     );
@@ -493,11 +493,11 @@ describe("domain/models/ping", () => {
 
     const snowball = fromPingDoc(
       {
+        kind: "snowball",
         authorId: "u1",
         x: 300,
         y: 400,
-        startX: 10,
-        startY: 20
+        from: { x: 10, y: 20 }
       },
       "ping_2"
     );
@@ -538,15 +538,11 @@ describe("domain/models/ping", () => {
 describe("domain/models/fog & presence", () => {
   it("converts fog array/map areas, sorts deterministically, and strips drawings/pings", () => {
     const fog = fromFogDoc({
-      campaignId: "c1",
-      sceneId: "s1",
       enabled: true,
-      drawings: {},
-      pings: {},
-      areas: [
-        { id: "area_2", op: "hide", x: 0, y: 0, w: 50, h: 50, createdAt: 200 },
-        { id: "area_1", op: "reveal", x: 0, y: 0, w: 100, h: 100, createdAt: 100 }
-      ],
+      areas: {
+        area_2: { id: "area_2", op: "hide", x: 0, y: 0, w: 50, h: 50, createdAt: 200 },
+        area_1: { id: "area_1", op: "reveal", x: 0, y: 0, w: 100, h: 100, createdAt: 100 }
+      },
       updatedAt: 500
     });
     expect(Object.keys(fog.areas)).toEqual(["area_2", "area_1"]);
@@ -597,10 +593,9 @@ describe("domain/models/fog & presence", () => {
 
   it("normalizes and validates presence main vs sheet and strips profile fields", () => {
     const main = fromPresenceDoc({
-      uid: "u1",
-      displayName: "Pingu",
-      online: true,
-      updatedAt: 1000
+      kind: "main",
+      sheetId: null,
+      connectedAt: 1000
     });
     expect(main).toEqual({ kind: "main", sheetId: null, connectedAt: 1000 });
     expect(validatePresence(main)).toEqual({ ok: true, errors: [] });

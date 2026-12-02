@@ -12,9 +12,12 @@ describe("engines/rolls/rollClassifier", () => {
   it("exports all expected barrel helpers", () => {
     expect(Object.keys(rollsBarrel).sort()).toEqual([
       "applyD20ModeToFormula",
+      "buildAbilityRollParams",
       "buildHotbarSlotFromRoll",
+      "buildItemRollParams",
       "buildShortcutRollParams",
       "buildSkillFormula",
+      "buildSkillModifierFormula",
       "classifyRollKind",
       "composeDamageFormula",
       "doubleDiceInFormula",

@@ -1,22 +1,14 @@
-import { FOLDER_DOMAINS, NOTE_SCOPES } from "../../domain/constants.js";
+import {
+  FOLDER_DOMAINS,
+  NOTE_SCOPES,
+  UNSAFE_KEYS
+} from "../../domain/constants.js";
 import {
   AppError,
   ERROR_CODES,
   validationFail,
   validationOk
 } from "../../domain/errors.js";
-
-const UNSAFE_KEYS = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-  "toString",
-  "valueOf",
-  "hasOwnProperty",
-  "isPrototypeOf",
-  "propertyIsEnumerable",
-  "toLocaleString"
-]);
 
 const VALID_DOMAINS = new Set(Object.values(FOLDER_DOMAINS));
 
@@ -145,7 +137,7 @@ function compareByOrderThenName(a, b) {
 export function validateFolderName(name) {
   if (typeof name !== "string") {
     return validationFail(
-      new AppError(ERROR_CODES.INVALID_TYPE, "Folder name must be a string", {
+      new AppError(ERROR_CODES.INVALID_TYPE, "O nome da pasta deve ser um texto.", {
         field: "name"
       })
     );
@@ -155,7 +147,7 @@ export function validateFolderName(name) {
     return validationFail(
       new AppError(
         ERROR_CODES.INVALID_FOLDER_NAME,
-        "Folder name cannot be empty",
+        "O nome da pasta não pode ficar vazio.",
         { field: "name" }
       )
     );
@@ -164,7 +156,7 @@ export function validateFolderName(name) {
     return validationFail(
       new AppError(
         ERROR_CODES.INVALID_FOLDER_NAME,
-        'Folder name cannot contain "/"',
+        'O nome da pasta não pode conter "/".',
         { field: "name", name: trimmed }
       )
     );
@@ -405,7 +397,7 @@ export function validateFolderMove(params = {}) {
 
   if (!folder || typeof folder !== "object" || Array.isArray(folder)) {
     return validationFail(
-      new AppError(ERROR_CODES.MISSING_REQUIRED_FIELD, "Folder is required", {
+      new AppError(ERROR_CODES.MISSING_REQUIRED_FIELD, "Pasta é obrigatória.", {
         field: "folder"
       })
     );
@@ -416,7 +408,7 @@ export function validateFolderMove(params = {}) {
     return validationFail(
       new AppError(
         ERROR_CODES.MISSING_REQUIRED_FIELD,
-        "Folder id is required",
+        "Identificador da pasta é obrigatório.",
         { field: "folder.id" }
       )
     );
@@ -424,7 +416,7 @@ export function validateFolderMove(params = {}) {
 
   if (!VALID_DOMAINS.has(folder.domain)) {
     return validationFail(
-      new AppError(ERROR_CODES.INVALID_ENUM_VALUE, "Invalid folder domain", {
+      new AppError(ERROR_CODES.INVALID_ENUM_VALUE, "Domínio de pasta inválido.", {
         domain: folder.domain
       })
     );
@@ -438,7 +430,7 @@ export function validateFolderMove(params = {}) {
     return validationFail(
       new AppError(
         ERROR_CODES.INVALID_TYPE,
-        "targetParentId must be a string or null",
+        "O identificador da pasta de destino deve ser texto ou nulo.",
         { targetParentId }
       )
     );
@@ -449,7 +441,7 @@ export function validateFolderMove(params = {}) {
     return validationFail(
       new AppError(
         ERROR_CODES.INVALID_REFERENCE,
-        "Target parent folder ID cannot be empty",
+        "O identificador da pasta de destino não pode ficar vazio.",
         { targetParentId }
       )
     );
@@ -459,7 +451,7 @@ export function validateFolderMove(params = {}) {
     return validationFail(
       new AppError(
         ERROR_CODES.CYCLE_DETECTED,
-        "A folder cannot be moved into itself",
+        "Uma pasta não pode ser movida para dentro de si mesma.",
         { folderId, targetParentId: targetId }
       )
     );
@@ -471,7 +463,7 @@ export function validateFolderMove(params = {}) {
     return validationFail(
       new AppError(
         ERROR_CODES.INVALID_REFERENCE,
-        "Target parent folder not found",
+        "Pasta de destino não encontrada.",
         { targetParentId: targetId }
       )
     );
@@ -500,7 +492,7 @@ export function validateFolderMove(params = {}) {
     errors.push(
       new AppError(
         ERROR_CODES.CYCLE_DETECTED,
-        "Cannot move a folder into one of its descendants",
+        "Não é possível mover uma pasta para uma de suas subpastas.",
         { folderId, targetParentId: targetId }
       )
     );
@@ -510,7 +502,7 @@ export function validateFolderMove(params = {}) {
     errors.push(
       new AppError(
         ERROR_CODES.INCOMPATIBLE_FOLDER,
-        "Target parent folder belongs to a different domain",
+        "A pasta de destino pertence a outro domínio.",
         {
           folderDomain: folder.domain,
           targetDomain: targetParent.domain
@@ -522,7 +514,7 @@ export function validateFolderMove(params = {}) {
       errors.push(
         new AppError(
           ERROR_CODES.INCOMPATIBLE_FOLDER,
-          "Character folders in the same subtree must share the same ownerId",
+          "Pastas de personagens na mesma hierarquia devem ter o mesmo dono.",
           {
             folderOwnerId: folder.ownerId || null,
             targetOwnerId: targetParent.ownerId || null
@@ -535,7 +527,7 @@ export function validateFolderMove(params = {}) {
       errors.push(
         new AppError(
           ERROR_CODES.INCOMPATIBLE_FOLDER,
-          "Journal folders must share the same scope as their parent",
+          "Pastas do diário devem manter o mesmo escopo da pasta pai.",
           {
             folderScope: folder.scope,
             targetScope: targetParent.scope
@@ -547,7 +539,7 @@ export function validateFolderMove(params = {}) {
       errors.push(
         new AppError(
           ERROR_CODES.INCOMPATIBLE_FOLDER,
-          "Journal folders must share the same noteType as their parent",
+          "Pastas do diário devem manter o mesmo tipo da pasta pai.",
           {
             folderNoteType: folder.noteType,
             targetNoteType: targetParent.noteType
@@ -562,7 +554,7 @@ export function validateFolderMove(params = {}) {
       errors.push(
         new AppError(
           ERROR_CODES.INCOMPATIBLE_FOLDER,
-          "Player-scoped journal folders must share the same ownerId",
+          "Pastas pessoais de jogador devem pertencer ao mesmo dono.",
           {
             folderOwnerId: folder.ownerId || null,
             targetOwnerId: targetParent.ownerId || null
@@ -581,7 +573,7 @@ export function validateItemFolderPlacement(params = {}) {
 
   if (!item || typeof item !== "object" || Array.isArray(item)) {
     return validationFail(
-      new AppError(ERROR_CODES.MISSING_REQUIRED_FIELD, "Item is required", {
+      new AppError(ERROR_CODES.MISSING_REQUIRED_FIELD, "Item é obrigatório.", {
         field: "item"
       })
     );
@@ -590,7 +582,7 @@ export function validateItemFolderPlacement(params = {}) {
   const effectiveDomain = domain ?? targetFolder?.domain;
   if (!VALID_DOMAINS.has(effectiveDomain)) {
     return validationFail(
-      new AppError(ERROR_CODES.INVALID_ENUM_VALUE, "Invalid folder domain", {
+      new AppError(ERROR_CODES.INVALID_ENUM_VALUE, "Domínio de pasta inválido.", {
         domain: effectiveDomain
       })
     );
@@ -604,7 +596,7 @@ export function validateItemFolderPlacement(params = {}) {
     return validationFail(
       new AppError(
         ERROR_CODES.INVALID_TYPE,
-        "targetFolder must be an object or null",
+        "A pasta de destino deve ser um objeto ou nula.",
         { targetFolder }
       )
     );
@@ -614,7 +606,7 @@ export function validateItemFolderPlacement(params = {}) {
     return validationFail(
       new AppError(
         ERROR_CODES.INVALID_REFERENCE,
-        "Target folder is deleted",
+        "A pasta de destino foi excluída.",
         { folderId: targetFolder.id ?? null }
       )
     );
@@ -626,7 +618,7 @@ export function validateItemFolderPlacement(params = {}) {
     errors.push(
       new AppError(
         ERROR_CODES.INCOMPATIBLE_FOLDER,
-        "Target folder belongs to a different domain",
+        "A pasta de destino pertence a outro domínio.",
         {
           itemDomain: effectiveDomain,
           folderDomain: targetFolder.domain
@@ -638,7 +630,7 @@ export function validateItemFolderPlacement(params = {}) {
       errors.push(
         new AppError(
           ERROR_CODES.INCOMPATIBLE_FOLDER,
-          "Character must share ownerId with target folder",
+          "A ficha deve ter o mesmo dono da pasta de destino.",
           {
             itemOwnerId: item.ownerId || null,
             folderOwnerId: targetFolder.ownerId || null
@@ -651,7 +643,7 @@ export function validateItemFolderPlacement(params = {}) {
       errors.push(
         new AppError(
           ERROR_CODES.INCOMPATIBLE_FOLDER,
-          "Note must share scope with target folder",
+          "O card deve ter o mesmo escopo da pasta de destino.",
           {
             itemScope: item.scope,
             folderScope: targetFolder.scope
@@ -663,7 +655,7 @@ export function validateItemFolderPlacement(params = {}) {
       errors.push(
         new AppError(
           ERROR_CODES.INCOMPATIBLE_FOLDER,
-          "Note must share noteType with target folder",
+          "O card deve ter o mesmo tipo da pasta de destino.",
           {
             itemNoteType: item.noteType,
             folderNoteType: targetFolder.noteType
@@ -678,7 +670,7 @@ export function validateItemFolderPlacement(params = {}) {
       errors.push(
         new AppError(
           ERROR_CODES.INCOMPATIBLE_FOLDER,
-          "Player-scoped note must share ownerId with target folder",
+          "O card pessoal deve pertencer ao mesmo dono da pasta de destino.",
           {
             itemOwnerId: item.ownerId || null,
             folderOwnerId: targetFolder.ownerId || null

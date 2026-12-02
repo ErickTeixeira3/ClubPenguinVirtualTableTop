@@ -34,9 +34,7 @@ function isTrimmedNonEmpty(value) {
   );
 }
 
-function trimOrEmpty(value) {
-  return typeof value === "string" ? value.trim() : "";
-}
+
 
 function trimOrNull(value) {
   if (typeof value !== "string") {
@@ -93,12 +91,7 @@ export function buildSceneMapImage({
   heightPx = undefined
 } = {}) {
   const existing = isPlainRecord(existingMapImage) ? existingMapImage : {};
-  const existingImage = isPlainRecord(existing.image)
-    ? normalizeImageRef(existing.image)
-    : fromImageRefDoc({
-        mediaId: existing.mediaId,
-        externalUrl: existing.externalUrl
-      });
+  const existingImage = normalizeImageRef(existing.image);
 
   const fallbackW =
     resolvePositiveDimension(widthPx) ??
@@ -157,12 +150,7 @@ export function buildSceneMapImage({
   }
 
   if (isPlainRecord(mapImage)) {
-    const explicitImage = isPlainRecord(mapImage.image)
-      ? normalizeImageRef(mapImage.image)
-      : fromImageRefDoc({
-          mediaId: mapImage.mediaId,
-          externalUrl: mapImage.externalUrl ?? mapImage.url
-        });
+    const explicitImage = normalizeImageRef(mapImage.image);
     const mimeType =
       explicitImage.mediaId !== null
         ? trimOrNull(mapImage.mimeType) ?? trimOrNull(existing.mimeType) ?? null
@@ -628,25 +616,10 @@ export function fromDoc(docData, id = null, context = {}) {
   const src = isPlainRecord(docData) ? docData : {};
   const ctx = isPlainRecord(context) ? context : {};
 
-  let visibleTo = cleanStringList(src.visibleTo);
-  if (typeof src.visibleToPlayers === "boolean") {
-    if (src.visibleToPlayers) {
-      visibleTo = ["ALL"];
-    } else {
-      visibleTo = visibleTo.filter((entry) => entry !== "ALL");
-      if (visibleTo.length === 0 && isTrimmedNonEmpty(ctx.gmId)) {
-        visibleTo = [trimOrEmpty(ctx.gmId)];
-      }
-    }
-  }
+  const visibleTo = cleanStringList(src.visibleTo);
 
   const rawMapImage = isPlainRecord(src.mapImage) ? src.mapImage : {};
-  const image = isPlainRecord(rawMapImage.image)
-    ? fromImageRefDoc(rawMapImage.image)
-    : fromImageRefDoc({
-        mediaId: rawMapImage.mediaId,
-        externalUrl: rawMapImage.externalUrl
-      });
+  const image = fromImageRefDoc(rawMapImage.image);
 
   const mimeType =
     image.url !== null || (image.mediaId === null && image.url === null)
@@ -663,7 +636,7 @@ export function fromDoc(docData, id = null, context = {}) {
         widthPx: rawMapImage.widthPx,
         heightPx: rawMapImage.heightPx
       },
-      fogDefaults: src.fogDefaults ?? src.fogOfWar
+      fogDefaults: src.fogDefaults
     },
     { ...ctx, id: id ?? ctx.id ?? src.id ?? null }
   );

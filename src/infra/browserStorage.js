@@ -224,4 +224,3 @@ export function createNamespacedStorage({
 }
 
 export const localStore = createNamespacedStorage({ storageKind: "localStorage" });
-export const sessionStore = createNamespacedStorage({ storageKind: "sessionStorage" });

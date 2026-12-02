@@ -6,11 +6,11 @@ import {
   query,
   runTransaction,
   serverTimestamp,
-  where,
-  writeBatch
+  where
 } from "firebase/firestore";
 import { PENDING_COST_STATUS } from "../domain/constants.js";
 import { AppError, ERROR_CODES } from "../domain/errors.js";
+import { validatePendingCost } from "../domain/models/pendingCost.js";
 import {
   characterConverter,
   pendingCostConverter
@@ -48,7 +48,7 @@ export function buildPendingAllyCost({
   createdBy,
   createdAt = null
 }) {
-  return {
+  const entity = {
     id: cleanString(opId, "opId"),
     opId: cleanString(opId, "opId"),
     campaignId: cleanString(campaignId, "campaignId"),
@@ -65,6 +65,11 @@ export function buildPendingAllyCost({
     appliedAt: null,
     createdAt: createdAt || serverTimestamp()
   };
+  const check = validatePendingCost(entity);
+  if (!check.ok) {
+    throw check.errors[0];
+  }
+  return entity;
 }
 
 export function writePendingAllyCosts(tx, {
@@ -79,22 +84,6 @@ export function writePendingAllyCosts(tx, {
       pendingCostConverter.toFirestore(entity)
     );
   }
-  return entities;
-}
-
-export async function createPendingAllyCosts({
-  firestoreDb = db,
-  campaignId,
-  costs = []
-}) {
-  assertClientUpToDate();
-  const batch = writeBatch(firestoreDb);
-  const entities = writePendingAllyCosts(batch, {
-    firestoreDb,
-    campaignId,
-    costs
-  });
-  await batch.commit();
   return entities;
 }
 
@@ -162,6 +151,14 @@ export async function applyPendingAllyCost({
         });
       }
       const character = characterConverter.fromFirestore(characterSnapshot);
+      const appliedCheck = validatePendingCost({
+        ...pending,
+        status: PENDING_COST_STATUS.APPLIED,
+        appliedBy: cleanAppliedBy
+      });
+      if (!appliedCheck.ok) {
+        throw appliedCheck.errors[0];
+      }
       const computed = computeCharacterPatch(character, pending, cleanOpId);
       if (!computed.duplicate) {
         tx.update(characterRef, computed.patch);

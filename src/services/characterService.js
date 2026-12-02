@@ -87,6 +87,33 @@ const PROTECTED_GM_ONLY_FIELDS = new Set([
   "campaignId"
 ]);
 
+const ALLOWED_UPDATE_CHARACTER_FIELDS = new Set([
+  "name",
+  "cardColor",
+  "level",
+  "xp",
+  "coins",
+  "defense",
+  "movementBudgetMeters",
+  "biography",
+  "notes",
+  "avatar",
+  "avatar.mediaId",
+  "avatar.url",
+  "token",
+  "token.image",
+  "token.sizeInCells",
+  "token.showName",
+  "resources.hp",
+  "resources.hp.current",
+  "resources.hp.max",
+  "resources.mp",
+  "resources.mp.current",
+  "resources.mp.max"
+]);
+
+const ALLOWED_GM_UPDATE_CHARACTER_FIELDS = new Set(["type"]);
+
 const DEFAULT_CHARACTER_SKILLS = Object.freeze({
   luta: { key: "luta", name: "Luta", attributeKey: "forca", bonus: 2, order: 0 },
   pontaria: {
@@ -158,9 +185,9 @@ function requireCampaignAndChar(campaignId, charId) {
   }
 }
 
-function getNextOrder(mapOrList) {
-  if (!mapOrList || typeof mapOrList !== "object") return 0;
-  const values = Array.isArray(mapOrList) ? mapOrList : Object.values(mapOrList);
+function getNextOrder(map) {
+  if (!map || typeof map !== "object" || Array.isArray(map)) return 0;
+  const values = Object.values(map);
   let maxOrder = -1;
   for (let idx = 0; idx < values.length; idx += 1) {
     const order = values[idx]?.order;
@@ -708,9 +735,7 @@ export async function updateCharacterFields({
   campaignId,
   charId,
   updates = {},
-  currentChar = null,
-  isGM = false,
-  gmId = null
+  isGM = false
 }) {
   assertClientUpToDate();
   requireCampaignAndChar(campaignId, charId);
@@ -732,10 +757,26 @@ export async function updateCharacterFields({
         `Campo legado não permitido no schema v2: "${key}".`
       );
     }
-    if (!isGM && (PROTECTED_GM_ONLY_FIELDS.has(rootKey) || rootKey === "isDeleted" || rootKey === "deletedAt" || rootKey === "deletedBy")) {
+    if (
+      !isGM &&
+      (PROTECTED_GM_ONLY_FIELDS.has(rootKey) ||
+        rootKey === "isDeleted" ||
+        rootKey === "deletedAt" ||
+        rootKey === "deletedBy")
+    ) {
       throw new AppError(
         ERROR_CODES.PERMISSION_DENIED,
         `Apenas o Mestre pode alterar "${rootKey}".`
+      );
+    }
+    const allowed =
+      ALLOWED_UPDATE_CHARACTER_FIELDS.has(key) ||
+      (isGM && ALLOWED_GM_UPDATE_CHARACTER_FIELDS.has(key));
+    if (!allowed) {
+      throw new AppError(
+        ERROR_CODES.VALIDATION_FAILED,
+        `Campo não permitido em updateCharacterFields: "${key}".`,
+        { field: key }
       );
     }
   }
@@ -762,34 +803,6 @@ export async function updateCharacterFields({
     } else {
       payload[key] = value;
     }
-  }
-
-  const touchesAudience =
-    payload.ownerId !== undefined ||
-    payload.visibleTo !== undefined ||
-    payload.editableBy !== undefined;
-
-  if (touchesAudience && currentChar) {
-    const ownerId = payload.ownerId !== undefined ? payload.ownerId : currentChar.ownerId;
-    const rawVisible =
-      payload.visibleTo !== undefined ? payload.visibleTo : currentChar.visibleTo;
-    const rawEditable =
-      payload.editableBy !== undefined ? payload.editableBy : currentChar.editableBy;
-    const audience = computeAudience({
-      ownerId,
-      gmId: trimString(gmId) || undefined,
-      visibleTo: rawVisible,
-      editableBy: rawEditable
-    });
-    payload.visibleTo = audience.visibleTo;
-    payload.editableBy = audience.editableBy;
-
-    await grantCharacterMediaAudienceIfNeeded({
-      campaignId,
-      targetChar: currentChar,
-      visibleTo: audience.visibleTo,
-      firestoreDb
-    });
   }
 
   payload.rev = increment(1);
@@ -1187,9 +1200,8 @@ export async function removeEntry({
       }
       const data = snap.data() || {};
       const currentRev = Number.isInteger(data.rev) ? data.rev : Number(data.rev) || 0;
-      const skillsList = Array.isArray(data.skills)
-        ? data.skills
-        : data.skills && typeof data.skills === "object"
+      const skillsList =
+        data.skills && typeof data.skills === "object" && !Array.isArray(data.skills)
           ? Object.values(data.skills)
           : [];
       const dependents = skillsList.filter(

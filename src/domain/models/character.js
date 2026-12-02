@@ -9,7 +9,8 @@ import {
   ROLL_SOURCE_TYPES,
   SAVE_ATTRIBUTES,
   TRIGGER_TYPES,
-  RESOURCE_KEYS
+  RESOURCE_KEYS,
+  UNSAFE_KEYS
 } from "../constants.js";
 import {
   DEFAULT_CHARACTER_DEFENSE,
@@ -43,18 +44,6 @@ const VALID_SAVE_ATTR_IDS = new Set(SAVE_ATTRIBUTES.map((a) => a.id));
 const RESERVED_KEY_SET = new Set(RESERVED_FORMULA_KEYS);
 const HOTBAR_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 const FORMULA_KEY_PATTERN = /^[a-z0-9_]+$/;
-
-const UNSAFE_KEYS = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-  "toString",
-  "valueOf",
-  "hasOwnProperty",
-  "isPrototypeOf",
-  "propertyIsEnumerable",
-  "toLocaleString"
-]);
 
 const LEGACY_CHARACTER_KEYS = [
   "avatarMediaId",
@@ -133,50 +122,14 @@ export function normalizeCharacterAttributes(raw) {
   }
 
   const map = {};
-  if (Array.isArray(raw)) {
-    raw.forEach((entry, index) => {
-      if (!isPlainRecord(entry)) {
-        return;
-      }
-      const rawKey = trimOrEmpty(entry.key || entry.label || "");
-      const normKey = normalizeFormulaKey(rawKey);
-      if (!normKey || UNSAFE_KEYS.has(normKey)) {
-        return;
-      }
-      map[normKey] = {
-        key: normKey,
-        label: trimOrEmpty(entry.label) || normKey,
-        value: resolveNumberPreservingInvalid(entry.value, 0),
-        order:
-          typeof entry.order === "number" && Number.isFinite(entry.order)
-            ? entry.order
-            : index
-      };
-    });
-    return map;
-  }
-
   if (isPlainRecord(raw)) {
     let fallbackOrder = 0;
     for (const [rawMapKey, entry] of Object.entries(raw)) {
-      if (UNSAFE_KEYS.has(rawMapKey)) {
+      if (UNSAFE_KEYS.has(rawMapKey) || !isPlainRecord(entry)) {
         continue;
       }
       const cleanMapKey = rawMapKey.trim();
       if (!cleanMapKey || UNSAFE_KEYS.has(cleanMapKey)) {
-        continue;
-      }
-      if (typeof entry === "number") {
-        map[cleanMapKey] = {
-          key: cleanMapKey,
-          label: cleanMapKey,
-          value: entry,
-          order: fallbackOrder
-        };
-        fallbackOrder += 1;
-        continue;
-      }
-      if (!isPlainRecord(entry)) {
         continue;
       }
       const entryKey =
@@ -201,47 +154,19 @@ export function normalizeCharacterAttributes(raw) {
   return map;
 }
 
-export function normalizeCharacterSkills(raw, { legacyMode = false } = {}) {
+export function normalizeCharacterSkills(raw) {
   if (raw === undefined || raw === null) {
     return {};
   }
 
   const map = {};
-  if (Array.isArray(raw)) {
-    raw.forEach((entry, index) => {
-      if (!isPlainRecord(entry)) {
-        return;
-      }
-      const key = normalizeFormulaKey(
-        entry.key || entry.name || entry.id || ""
-      );
-      if (!key || UNSAFE_KEYS.has(key)) {
-        return;
-      }
-      map[key] = {
-        key,
-        name: trimOrEmpty(entry.name) || key,
-        attributeKey:
-          trimOrEmpty(entry.attributeKey ?? entry.attribute) || "forca",
-        bonus: resolveNumberPreservingInvalid(entry.bonus, 0),
-        order:
-          typeof entry.order === "number" && Number.isFinite(entry.order)
-            ? entry.order
-            : index
-      };
-    });
-    return map;
-  }
-
   if (isPlainRecord(raw)) {
     let fallbackOrder = 0;
     for (const [rawMapKey, entry] of Object.entries(raw)) {
       if (UNSAFE_KEYS.has(rawMapKey) || !isPlainRecord(entry)) {
         continue;
       }
-      const mapKey = legacyMode
-        ? normalizeFormulaKey(entry.key || entry.name || rawMapKey)
-        : rawMapKey.trim();
+      const mapKey = rawMapKey.trim();
       if (!mapKey || UNSAFE_KEYS.has(mapKey)) {
         continue;
       }
@@ -250,10 +175,9 @@ export function normalizeCharacterSkills(raw, { legacyMode = false } = {}) {
           ? trimOrEmpty(entry.key)
           : mapKey;
       map[mapKey] = {
-        key: legacyMode ? mapKey : entryKey,
+        key: entryKey,
         name: trimOrEmpty(entry.name) || mapKey,
-        attributeKey:
-          trimOrEmpty(entry.attributeKey ?? entry.attribute) || "forca",
+        attributeKey: trimOrEmpty(entry.attributeKey) || "forca",
         bonus: resolveNumberPreservingInvalid(entry.bonus, 0),
         order:
           typeof entry.order === "number" && Number.isFinite(entry.order)
@@ -266,68 +190,49 @@ export function normalizeCharacterSkills(raw, { legacyMode = false } = {}) {
   return map;
 }
 
-function normalizeCostPreservingInvalid(rawCost, legacyResource, legacyAmount) {
+function normalizeCostPreservingInvalid(rawCost) {
   const src = isPlainRecord(rawCost) ? rawCost : {};
   const defaults = createDefaultAbilityCost();
   const resource =
     src.resource !== undefined && src.resource !== null
       ? trimOrEmpty(src.resource)
-      : legacyResource !== undefined && legacyResource !== null
-        ? trimOrEmpty(legacyResource)
-        : defaults.resource;
+      : defaults.resource;
   const amount =
     src.amount !== undefined && src.amount !== null
       ? resolveNumberPreservingInvalid(src.amount, defaults.amount)
-      : legacyAmount !== undefined && legacyAmount !== null
-        ? resolveNumberPreservingInvalid(legacyAmount, defaults.amount)
-        : defaults.amount;
+      : defaults.amount;
   return { resource, amount };
 }
 
-function normalizeRangePreservingInvalid(rawRange, legacyType, legacyMeters) {
+function normalizeRangePreservingInvalid(rawRange) {
   const src = isPlainRecord(rawRange) ? rawRange : {};
   const defaults = createDefaultRange();
   const type =
     src.type !== undefined && src.type !== null
       ? trimOrEmpty(src.type)
-      : legacyType !== undefined && legacyType !== null
-        ? trimOrEmpty(legacyType)
-        : defaults.type;
+      : defaults.type;
   const distanceMeters =
     src.distanceMeters !== undefined && src.distanceMeters !== null
       ? resolveNumberPreservingInvalid(src.distanceMeters, defaults.distanceMeters)
-      : legacyMeters !== undefined && legacyMeters !== null
-        ? resolveNumberPreservingInvalid(legacyMeters, defaults.distanceMeters)
-        : defaults.distanceMeters;
+      : defaults.distanceMeters;
   return { type, distanceMeters };
 }
 
-function normalizeAoePreservingInvalid(
-  rawAoe,
-  legacyType,
-  legacyRadius,
-  legacyConeAngle
-) {
+function normalizeAoePreservingInvalid(rawAoe) {
   const src = isPlainRecord(rawAoe) ? rawAoe : {};
   const defaults = createDefaultAoe();
   const type =
     src.type !== undefined && src.type !== null
       ? trimOrEmpty(src.type)
-      : legacyType !== undefined && legacyType !== null
-        ? trimOrEmpty(legacyType)
-        : defaults.type;
+      : defaults.type;
   const radiusMeters =
     src.radiusMeters !== undefined && src.radiusMeters !== null
       ? resolveNumberPreservingInvalid(src.radiusMeters, defaults.radiusMeters)
-      : legacyRadius !== undefined && legacyRadius !== null
-        ? resolveNumberPreservingInvalid(legacyRadius, defaults.radiusMeters)
-        : defaults.radiusMeters;
+      : defaults.radiusMeters;
   const coneAngleDeg =
     src.coneAngleDeg !== undefined && src.coneAngleDeg !== null
       ? resolveNumberPreservingInvalid(src.coneAngleDeg, defaults.coneAngleDeg)
-      : legacyConeAngle !== undefined && legacyConeAngle !== null
-        ? resolveNumberPreservingInvalid(legacyConeAngle, defaults.coneAngleDeg)
-        : defaults.coneAngleDeg;
+      : defaults.coneAngleDeg;
   return { type, radiusMeters, coneAngleDeg };
 }
 
@@ -350,15 +255,9 @@ function normalizeAbilities(rawAbilities) {
     return {};
   }
   const map = {};
-  const entries = Array.isArray(rawAbilities)
-    ? rawAbilities.map((ab, idx) => [
-        isPlainRecord(ab) ? trimOrEmpty(ab.id) || `ab_${idx}` : `ab_${idx}`,
-        ab,
-        idx
-      ])
-    : isPlainRecord(rawAbilities)
-      ? Object.entries(rawAbilities).map(([k, v], idx) => [k.trim(), v, idx])
-      : [];
+  const entries = isPlainRecord(rawAbilities)
+    ? Object.entries(rawAbilities).map(([k, v], idx) => [k.trim(), v, idx])
+    : [];
 
   for (const [mapKey, entry, idx] of entries) {
     if (!mapKey || UNSAFE_KEYS.has(mapKey) || !isPlainRecord(entry)) {
@@ -374,11 +273,7 @@ function normalizeAbilities(rawAbilities) {
       icon: trimOrEmpty(entry.icon) || "sword",
       elementColor:
         trimOrEmpty(entry.elementColor) || DEFAULT_COLORS.abilityElement,
-      cost: normalizeCostPreservingInvalid(
-        entry.cost,
-        entry.costResource,
-        entry.costAmount
-      ),
+      cost: normalizeCostPreservingInvalid(entry.cost),
       hitFormula: typeof entry.hitFormula === "string" ? entry.hitFormula : "",
       effectFormula:
         typeof entry.effectFormula === "string" ? entry.effectFormula : "",
@@ -394,17 +289,8 @@ function normalizeAbilities(rawAbilities) {
         entry.rollKind === undefined || entry.rollKind === null
           ? null
           : trimOrEmpty(entry.rollKind),
-      range: normalizeRangePreservingInvalid(
-        entry.range,
-        entry.rangeType,
-        entry.rangeMeters
-      ),
-      aoe: normalizeAoePreservingInvalid(
-        entry.aoe,
-        entry.aoeType,
-        entry.aoeRadiusMeters,
-        entry.aoeConeAngleDeg
-      ),
+      range: normalizeRangePreservingInvalid(entry.range),
+      aoe: normalizeAoePreservingInvalid(entry.aoe),
       savingThrow: normalizeSavingThrowForModel(entry.savingThrow),
       description:
         typeof entry.description === "string" ? entry.description : "",
@@ -422,15 +308,9 @@ function normalizeInventory(rawInventory) {
     return {};
   }
   const map = {};
-  const entries = Array.isArray(rawInventory)
-    ? rawInventory.map((it, idx) => [
-        isPlainRecord(it) ? trimOrEmpty(it.id) || `inv_${idx}` : `inv_${idx}`,
-        it,
-        idx
-      ])
-    : isPlainRecord(rawInventory)
-      ? Object.entries(rawInventory).map(([k, v], idx) => [k.trim(), v, idx])
-      : [];
+  const entries = isPlainRecord(rawInventory)
+    ? Object.entries(rawInventory).map(([k, v], idx) => [k.trim(), v, idx])
+    : [];
 
   for (const [mapKey, entry, idx] of entries) {
     if (!mapKey || UNSAFE_KEYS.has(mapKey) || !isPlainRecord(entry)) {
@@ -440,20 +320,14 @@ function normalizeInventory(rawInventory) {
       entry.id !== undefined && entry.id !== null
         ? trimOrEmpty(entry.id)
         : mapKey;
-    const rawQty = entry.qty !== undefined ? entry.qty : entry.quantity;
     map[mapKey] = {
       id,
       name: trimOrEmpty(entry.name) || "Item",
       icon: trimOrEmpty(entry.icon) || "sword",
-      qty: resolveNumberPreservingInvalid(rawQty, 1),
+      qty: resolveNumberPreservingInvalid(entry.qty, 1),
       elementColor:
         trimOrEmpty(entry.elementColor) || DEFAULT_COLORS.itemElement,
-      rollFormula:
-        typeof entry.rollFormula === "string"
-          ? entry.rollFormula
-          : typeof entry.formula === "string"
-            ? entry.formula
-            : "",
+      rollFormula: typeof entry.rollFormula === "string" ? entry.rollFormula : "",
       trigger:
         entry.trigger !== undefined && entry.trigger !== null
           ? trimOrEmpty(entry.trigger)
@@ -479,7 +353,7 @@ function normalizeInventory(rawInventory) {
   return map;
 }
 
-function normalizeRollEntry(mapKey, entry, idx, skillIdToKey = null) {
+function normalizeRollEntry(mapKey, entry, idx) {
   const id =
     entry.id !== undefined && entry.id !== null
       ? trimOrEmpty(entry.id)
@@ -488,29 +362,18 @@ function normalizeRollEntry(mapKey, entry, idx, skillIdToKey = null) {
   const sourceType =
     rawSource.type !== undefined && rawSource.type !== null
       ? trimOrEmpty(rawSource.type)
-      : entry.sourceType !== undefined && entry.sourceType !== null
-        ? trimOrEmpty(entry.sourceType)
-        : ROLL_SOURCE_TYPES.CUSTOM;
+      : ROLL_SOURCE_TYPES.CUSTOM;
 
   let sourceId =
-    rawSource.id !== undefined
-      ? trimOrNull(rawSource.id)
-      : trimOrNull(entry.sourceId);
+    rawSource.id !== undefined ? trimOrNull(rawSource.id) : null;
   if (sourceType === ROLL_SOURCE_TYPES.CUSTOM) {
     sourceId = null;
-  } else if (
-    sourceType === ROLL_SOURCE_TYPES.SKILL &&
-    sourceId &&
-    skillIdToKey &&
-    Object.hasOwn(skillIdToKey, sourceId)
-  ) {
-    sourceId = skillIdToKey[sourceId];
   }
 
   const rawOverrides = isPlainRecord(entry.overrides) ? entry.overrides : {};
-  const ovName = trimOrNull(rawOverrides.name ?? entry.customName ?? entry.name);
-  const ovIcon = trimOrNull(rawOverrides.icon ?? entry.customIcon ?? entry.icon);
-  const ovColor = trimOrNull(rawOverrides.color ?? entry.color);
+  const ovName = trimOrNull(rawOverrides.name);
+  const ovIcon = trimOrNull(rawOverrides.icon);
+  const ovColor = trimOrNull(rawOverrides.color);
 
   const overrides = {};
   if (sourceType === ROLL_SOURCE_TYPES.CUSTOM) {
@@ -543,7 +406,7 @@ function normalizeRollEntry(mapKey, entry, idx, skillIdToKey = null) {
   };
 
   if (sourceType === ROLL_SOURCE_TYPES.CUSTOM) {
-    const rawCustom = isPlainRecord(entry.custom) ? entry.custom : entry;
+    const rawCustom = isPlainRecord(entry.custom) ? entry.custom : {};
     normalized.custom = {
       hitFormula:
         typeof rawCustom.hitFormula === "string" ? rawCustom.hitFormula : "",
@@ -559,11 +422,7 @@ function normalizeRollEntry(mapKey, entry, idx, skillIdToKey = null) {
         rawCustom.effectType !== undefined && rawCustom.effectType !== null
           ? trimOrEmpty(rawCustom.effectType)
           : EFFECT_TYPES.UTILITY,
-      cost: normalizeCostPreservingInvalid(
-        rawCustom.cost,
-        rawCustom.costResource,
-        rawCustom.costAmount
-      ),
+      cost: normalizeCostPreservingInvalid(rawCustom.cost),
       savingThrow: normalizeSavingThrowForModel(rawCustom.savingThrow)
     };
   }
@@ -571,7 +430,7 @@ function normalizeRollEntry(mapKey, entry, idx, skillIdToKey = null) {
   return normalized;
 }
 
-function normalizeRollGroups(rawGroups, skillIdToKey = null) {
+function normalizeRollGroups(rawGroups) {
   if (rawGroups === undefined || rawGroups === null) {
     return {
       [DEFAULT_ROLL_GROUP_ID]: createDefaultRollGroup()
@@ -579,15 +438,9 @@ function normalizeRollGroups(rawGroups, skillIdToKey = null) {
   }
 
   const map = {};
-  const entries = Array.isArray(rawGroups)
-    ? rawGroups.map((grp, idx) => [
-        isPlainRecord(grp) ? trimOrEmpty(grp.id) || `grp_${idx}` : `grp_${idx}`,
-        grp,
-        idx
-      ])
-    : isPlainRecord(rawGroups)
-      ? Object.entries(rawGroups).map(([k, v], idx) => [k.trim(), v, idx])
-      : [];
+  const entries = isPlainRecord(rawGroups)
+    ? Object.entries(rawGroups).map(([k, v], idx) => [k.trim(), v, idx])
+    : [];
 
   for (const [mapKey, entry, idx] of entries) {
     if (!mapKey || UNSAFE_KEYS.has(mapKey) || !isPlainRecord(entry)) {
@@ -600,21 +453,15 @@ function normalizeRollGroups(rawGroups, skillIdToKey = null) {
 
     const rolls = {};
     const rawRolls = entry.rolls;
-    const rollEntries = Array.isArray(rawRolls)
-      ? rawRolls.map((r, rIdx) => [
-          isPlainRecord(r) ? trimOrEmpty(r.id) || `r_${rIdx}` : `r_${rIdx}`,
-          r,
-          rIdx
-        ])
-      : isPlainRecord(rawRolls)
-        ? Object.entries(rawRolls).map(([k, v], rIdx) => [k.trim(), v, rIdx])
-        : [];
+    const rollEntries = isPlainRecord(rawRolls)
+      ? Object.entries(rawRolls).map(([k, v], rIdx) => [k.trim(), v, rIdx])
+      : [];
 
     for (const [rKey, rEntry, rIdx] of rollEntries) {
       if (!rKey || UNSAFE_KEYS.has(rKey) || !isPlainRecord(rEntry)) {
         continue;
       }
-      rolls[rKey] = normalizeRollEntry(rKey, rEntry, rIdx, skillIdToKey);
+      rolls[rKey] = normalizeRollEntry(rKey, rEntry, rIdx);
     }
 
     map[mapKey] = {
@@ -630,39 +477,12 @@ function normalizeRollGroups(rawGroups, skillIdToKey = null) {
   return map;
 }
 
-function findRollGroupIdForRoll(rollGroups, rollId) {
-  for (const [groupId, group] of Object.entries(rollGroups)) {
-    if (group?.rolls && Object.hasOwn(group.rolls, rollId)) {
-      return groupId;
-    }
-  }
-  return null;
-}
-
-function normalizeHotbar(rawHotbar, rollGroups, { resolveLegacy = false } = {}) {
+function normalizeHotbar(rawHotbar) {
   if (rawHotbar === undefined || rawHotbar === null) {
     return createDefaultHotbar();
   }
 
   const hotbar = createDefaultHotbar();
-  if (Array.isArray(rawHotbar)) {
-    HOTBAR_KEYS.forEach((slotKey, index) => {
-      const slot = rawHotbar[index];
-      if (!isPlainRecord(slot)) {
-        hotbar[slotKey] = null;
-        return;
-      }
-      const rollId = trimOrNull(slot.rollId);
-      let rollGroupId = trimOrNull(slot.rollGroupId);
-      if (!rollGroupId && rollId && resolveLegacy) {
-        rollGroupId = findRollGroupIdForRoll(rollGroups, rollId);
-      }
-      hotbar[slotKey] =
-        rollGroupId && rollId ? { rollGroupId, rollId } : null;
-    });
-    return hotbar;
-  }
-
   if (isPlainRecord(rawHotbar)) {
     for (const slotKey of HOTBAR_KEYS) {
       const slot = Object.hasOwn(rawHotbar, slotKey) ? rawHotbar[slotKey] : null;
@@ -671,10 +491,7 @@ function normalizeHotbar(rawHotbar, rollGroups, { resolveLegacy = false } = {}) 
         continue;
       }
       const rollId = trimOrEmpty(slot.rollId);
-      let rollGroupId = trimOrEmpty(slot.rollGroupId);
-      if (!rollGroupId && rollId && resolveLegacy) {
-        rollGroupId = findRollGroupIdForRoll(rollGroups, rollId) || "";
-      }
+      const rollGroupId = trimOrEmpty(slot.rollGroupId);
       hotbar[slotKey] = { rollGroupId, rollId };
     }
   }
@@ -769,7 +586,7 @@ export function normalizeCharacter(raw = {}, context = {}) {
     showName: rawToken.showName !== false
   };
 
-  const rollGroups = normalizeRollGroups(src.rollGroups, ctx.skillIdToKey ?? null);
+  const rollGroups = normalizeRollGroups(src.rollGroups);
 
   const deletedBy =
     src.deletedBy !== undefined && src.deletedBy !== null
@@ -800,15 +617,11 @@ export function normalizeCharacter(raw = {}, context = {}) {
     token,
     resources: normalizeResources(src.resources),
     attributes: normalizeCharacterAttributes(src.attributes),
-    skills: normalizeCharacterSkills(src.skills, {
-      legacyMode: Boolean(ctx.legacyMode)
-    }),
+    skills: normalizeCharacterSkills(src.skills),
     abilities: normalizeAbilities(src.abilities),
     inventory: normalizeInventory(src.inventory),
     rollGroups,
-    hotbar: normalizeHotbar(src.hotbar, rollGroups, {
-      resolveLegacy: Boolean(ctx.legacyMode)
-    }),
+    hotbar: normalizeHotbar(src.hotbar),
     biography: typeof src.biography === "string" ? src.biography : "",
     notes: typeof src.notes === "string" ? src.notes : "",
     rev: resolveNumberPreservingInvalid(src.rev, 0),
@@ -1663,39 +1476,9 @@ export function fromDoc(docData, id = null, context = {}) {
   const ctx = isPlainRecord(context) ? context : {};
   const resolvedId = id ?? ctx.id ?? src.id ?? "";
 
-  const skillIdToKey = {};
-  if (Array.isArray(src.skills)) {
-    for (const entry of src.skills) {
-      if (isPlainRecord(entry) && typeof entry.id === "string" && entry.id.trim()) {
-        const normKey = normalizeFormulaKey(
-          entry.key || entry.name || entry.id
-        );
-        if (normKey) {
-          skillIdToKey[entry.id.trim()] = normKey;
-        }
-      }
-    }
-  }
-
-  const avatar = isPlainRecord(src.avatar)
-    ? fromImageRefDoc(src.avatar)
-    : fromImageRefDoc({
-        mediaId: src.avatarMediaId,
-        externalUrl: src.avatarExternalUrl
-      });
-
-  const rawToken = isPlainRecord(src.token)
-    ? src.token
-    : isPlainRecord(src.defaultToken)
-      ? src.defaultToken
-      : {};
-
-  const tokenImage = isPlainRecord(rawToken.image)
-    ? fromImageRefDoc(rawToken.image)
-    : fromImageRefDoc({
-        mediaId: rawToken.mediaId,
-        externalUrl: rawToken.externalUrl
-      });
+  const avatar = fromImageRefDoc(src.avatar);
+  const rawToken = isPlainRecord(src.token) ? src.token : {};
+  const tokenImage = fromImageRefDoc(rawToken.image);
 
   return normalizeCharacter(
     {
@@ -1709,9 +1492,7 @@ export function fromDoc(docData, id = null, context = {}) {
     },
     {
       ...ctx,
-      id: resolvedId,
-      skillIdToKey,
-      legacyMode: true
+      id: resolvedId
     }
   );
 }

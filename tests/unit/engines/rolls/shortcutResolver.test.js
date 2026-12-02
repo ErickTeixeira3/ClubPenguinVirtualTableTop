@@ -7,9 +7,12 @@ import {
   TRIGGER_TYPES
 } from "../../../../src/domain/constants.js";
 import {
+  buildAbilityRollParams,
   buildHotbarSlotFromRoll,
+  buildItemRollParams,
   buildShortcutRollParams,
   buildSkillFormula,
+  buildSkillModifierFormula,
   resolveDynamicRollEntry,
   resolveHotbarSlot
 } from "../../../../src/engines/rolls/index.js";
@@ -467,6 +470,23 @@ describe("engines/rolls/shortcutResolver", () => {
         isLinkedMissing: true
       });
       expect(missingParams.consumableItem).toBeUndefined();
+    });
+
+    it("ARQ-2: buildSkillModifierFormula, buildAbilityRollParams e buildItemRollParams unificam montagem de fórmulas", () => {
+      expect(buildSkillModifierFormula({ attributeKey: "forca", bonus: 5 })).toBe("@forca + 5");
+      expect(buildSkillModifierFormula({ attributeKey: "agilidade", bonus: 0 })).toBe("@agilidade");
+      const abParams = buildAbilityRollParams(SAMPLE_CHARACTER.abilities.ab_1, SAMPLE_CHARACTER);
+      expect(abParams).toMatchObject({
+        title: "Bola de Fogo",
+        primaryFormula: "1d20 + @intelecto",
+        rollKind: ROLL_KINDS.ATTACK
+      });
+      const itParams = buildItemRollParams(SAMPLE_CHARACTER.inventory.inv_1, SAMPLE_CHARACTER);
+      expect(itParams).toMatchObject({
+        title: "Poção de Mana",
+        primaryFormula: "2d4 + 2",
+        deferSecondaryDamage: false
+      });
     });
   });
 });

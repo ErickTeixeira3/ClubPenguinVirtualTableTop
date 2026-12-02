@@ -1,21 +1,10 @@
 import {
   EFFECT_TYPES,
   ROLL_SOURCE_TYPES,
-  TRIGGER_TYPES
+  TRIGGER_TYPES,
+  UNSAFE_KEYS
 } from "../../domain/constants.js";
 import { applyD20ModeToFormula } from "../rolls/index.js";
-
-const UNSAFE_KEYS = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-  "toString",
-  "valueOf",
-  "hasOwnProperty",
-  "isPrototypeOf",
-  "propertyIsEnumerable",
-  "toLocaleString"
-]);
 
 function toOrderedEntries(collection) {
   if (Array.isArray(collection)) {
@@ -245,15 +234,6 @@ export function summarizeCombatEntryCosts(entries = []) {
       costAmount > 0
     ) {
       mp += costAmount;
-    } else {
-      const legacyMp = Number(entry.costMp);
-      const legacyHp = Number(entry.costHp);
-      if (Number.isFinite(legacyMp) && legacyMp > 0) {
-        mp += legacyMp;
-      }
-      if (Number.isFinite(legacyHp) && legacyHp > 0) {
-        hp += legacyHp;
-      }
     }
 
     if (

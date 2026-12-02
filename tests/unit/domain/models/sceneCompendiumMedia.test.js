@@ -32,15 +32,14 @@ describe("domain/models/scene", () => {
       {
         campaignId: "camp_1",
         name: "Taverna",
-        visibleToPlayers: true,
+        visibleTo: ["ALL"],
         mapImage: {
-          externalUrl: "https://cdn.site/map.png",
+          image: { mediaId: null, url: "https://cdn.site/map.png" },
           mimeType: "image/png",
           widthPx: 2048,
-          heightPx: 1024,
-          sizeBytes: 99999
+          heightPx: 1024
         },
-        fogOfWar: { enabled: true, defaultOpaque: true },
+        fogDefaults: { enabled: true, defaultOpaque: true },
         ambientAudio: { url: "https://cdn.site/wind.mp3", volume: 0.5, loop: true, playing: false }
       },
       "scene_1"
@@ -66,8 +65,7 @@ describe("domain/models/scene", () => {
     const hiddenScene = fromSceneDoc(
       {
         campaignId: "camp_1",
-        visibleTo: ["ALL", "u_1"],
-        visibleToPlayers: false
+        visibleTo: ["u_1"]
       },
       "scene_2",
       { gmId: "gm_1" }
@@ -75,7 +73,7 @@ describe("domain/models/scene", () => {
     expect(hiddenScene.visibleTo).toEqual(["u_1"]);
 
     const gmFallback = fromSceneDoc(
-      { campaignId: "camp_1", visibleTo: ["ALL"], visibleToPlayers: false },
+      { campaignId: "camp_1", visibleTo: ["gm_1"] },
       "scene_3",
       { gmId: "gm_1" }
     );
@@ -115,7 +113,7 @@ describe("domain/models/scene", () => {
       {
         campaignId: "camp_1",
         name: "Mapa",
-        mapImage: { mediaId: "med_1", mimeType: "image/webp" },
+        mapImage: { image: { mediaId: "med_1", url: null }, mimeType: "image/webp" },
         ambientAudio: { mediaId: null, url: null, volume: "0.25", loop: false }
       },
       "scene_m",
@@ -322,17 +320,13 @@ describe("domain/models/compendiumEntry", () => {
         campaignId: "camp_1",
         type: "spell",
         name: "Raio de Gelo",
-        visibleToPlayers: true,
-        costResource: "mp",
-        costAmount: 3,
-        rollFormula: "2d8",
-        rangeType: "ranged",
-        rangeMeters: 12,
-        aoeType: "cone",
-        aoeRadiusMeters: 6,
-        coneAngleDeg: 45,
-        savingThrow: { enabled: true, dcFormula: "0", attribute: "reflexos" },
-        attribute: "intelecto"
+        visibleTo: ["ALL"],
+        cost: { resource: "mp", amount: 3 },
+        effectFormula: "2d8",
+        range: { type: "ranged", distanceMeters: 12 },
+        aoe: { type: "cone", radiusMeters: 6, coneAngleDeg: 45 },
+        savingThrow: { enabled: true, dcFormula: "0", attributeKey: "reflexos" },
+        attributeKey: "intelecto"
       },
       "comp_1"
     );
@@ -387,9 +381,8 @@ describe("domain/models/compendiumEntry", () => {
         campaignId: "camp_1",
         type: "skill",
         name: "Atletismo",
-        formula: "1d20+@forca",
-        visibleTo: ["ALL", "u_1"],
-        visibleToPlayers: false
+        hitFormula: "1d20+@forca",
+        visibleTo: ["u_1"]
       },
       "comp_skill",
       { gmId: "gm_1" }
@@ -398,7 +391,7 @@ describe("domain/models/compendiumEntry", () => {
     expect(skillEntry.visibleTo).toEqual(["u_1"]);
 
     const gmOnlyFallback = fromCompendiumEntryDoc(
-      { campaignId: "camp_1", visibleTo: ["ALL"], visibleToPlayers: false },
+      { campaignId: "camp_1", visibleTo: ["gm_1"] },
       null,
       { gmId: "gm_1" }
     );
@@ -482,7 +475,7 @@ describe("domain/models/media", () => {
         mimeType: "image/webp",
         widthPx: 256,
         heightPx: 256,
-        sizeBytes: 120,
+        byteLength: 120,
         dataUrl: "data:image/webp;base64,AAAA",
         uploadedBy: " u_1 "
       },

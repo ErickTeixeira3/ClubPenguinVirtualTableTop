@@ -14,7 +14,6 @@ import CPButton from "../../ui/CPButton.jsx";
  */
 export default function SheetInventoryItemForm({
   canEdit,
-  onUpdateCharacter,
   onAddCharacterEntry = null,
   character,
   inventoryState,
@@ -47,7 +46,6 @@ export default function SheetInventoryItemForm({
     const cleanFormula = itemFormula.trim();
     const effType = itemEffectType || "heal";
     const payload = {
-      ...(onAddCharacterEntry ? {} : { id: `inv_${Date.now()}` }),
       name: itemName.trim(),
       qty: Math.max(1, Number(itemQty) || 1),
       elementColor: DEFAULT_COLORS.itemElement,
@@ -73,18 +71,7 @@ export default function SheetInventoryItemForm({
     };
 
     try {
-      if (onAddCharacterEntry) {
-        await onAddCharacterEntry(character.id, "inventory", payload);
-      } else if (Array.isArray(character.inventory)) {
-        await onUpdateCharacter(character.id, {
-          inventory: [...character.inventory, payload]
-        });
-      } else {
-        const legacyKey = payload.id || `inv_${Date.now()}`;
-        await onUpdateCharacter(character.id, {
-          [`inventory.${legacyKey}`]: { ...payload, id: legacyKey }
-        });
-      }
+      await onAddCharacterEntry?.(character.id, "inventory", payload);
       dispatchInventory({ type: "RESET_ITEM_FORM" });
     } catch (err) {
       dispatchInventory({

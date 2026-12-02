@@ -121,15 +121,14 @@ describe("domain/models/campaign", () => {
 });
 
 describe("domain/models/member", () => {
-  it("normalizes defaults and converts v1 player profile fields", () => {
+  it("normalizes defaults for v2 player profile fields and strips extra keys", () => {
     const member = fromMemberDoc(
       {
         campaignId: " camp_1 ",
         displayName: "   ",
         role: "gm",
         email: "a@b.com",
-        avatarMediaId: "med_5",
-        photoURL: "https://old.com/a.png",
+        avatar: { mediaId: "med_5", url: null },
         activeCharacterId: " char_1 ",
         joinedAt: 50
       },

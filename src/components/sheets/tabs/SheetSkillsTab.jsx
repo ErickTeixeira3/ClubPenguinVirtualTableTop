@@ -23,7 +23,6 @@ export default function SheetSkillsTab({
   character,
   rollVisibility,
   onExecuteRoll,
-  onUpdateCharacter,
   onAddCharacterEntry = null,
   onUpdateCharacterEntry = null,
   onRemoveCharacterEntry = null,
@@ -61,17 +60,7 @@ export default function SheetSkillsTab({
 
   const handleAddSkill = async (skillPayload) => {
     if (!canEdit) return;
-    if (onAddCharacterEntry) {
-      await onAddCharacterEntry(character.id, "skills", skillPayload);
-    } else if (Array.isArray(character.skills)) {
-      await onUpdateCharacter(character.id, {
-        skills: [...skills, skillPayload]
-      });
-    } else {
-      await onUpdateCharacter(character.id, {
-        [`skills.${skillPayload.key}`]: { ...skillPayload, order: skills.length }
-      });
-    }
+    await onAddCharacterEntry?.(character.id, "skills", skillPayload);
   };
 
   const handleSaveAbility = async (e) => {
@@ -84,11 +73,7 @@ export default function SheetSkillsTab({
     const aoeType = skillsState.abAoeType || "single";
 
     const payload = {
-      ...(skillsState.editingAbilityId
-        ? { id: skillsState.editingAbilityId }
-        : onAddCharacterEntry
-          ? {}
-          : { id: `ab_${Date.now()}` }),
+      ...(skillsState.editingAbilityId ? { id: skillsState.editingAbilityId } : {}),
       name: skillsState.abName.trim(),
       icon: skillsState.abIcon || "sword",
       elementColor: skillsState.abColor,
@@ -132,35 +117,14 @@ export default function SheetSkillsTab({
 
     try {
       if (skillsState.editingAbilityId) {
-        if (onUpdateCharacterEntry) {
-          await onUpdateCharacterEntry(
-            character.id,
-            "abilities",
-            skillsState.editingAbilityId,
-            payload
-          );
-        } else if (Array.isArray(character.abilities)) {
-          await onUpdateCharacter(character.id, {
-            abilities: abilities.map((a) =>
-              a.id === skillsState.editingAbilityId ? { ...a, ...payload } : a
-            )
-          });
-        } else {
-          await onUpdateCharacter(character.id, {
-            [`abilities.${skillsState.editingAbilityId}`]: payload
-          });
-        }
-      } else if (onAddCharacterEntry) {
-        await onAddCharacterEntry(character.id, "abilities", payload);
-      } else if (Array.isArray(character.abilities)) {
-        await onUpdateCharacter(character.id, {
-          abilities: [...abilities, payload]
-        });
+        await onUpdateCharacterEntry?.(
+          character.id,
+          "abilities",
+          skillsState.editingAbilityId,
+          payload
+        );
       } else {
-        const legacyId = payload.id || `ab_${Date.now()}`;
-        await onUpdateCharacter(character.id, {
-          [`abilities.${legacyId}`]: { ...payload, id: legacyId, order: abilities.length }
-        });
+        await onAddCharacterEntry?.(character.id, "abilities", payload);
       }
       dispatchSkills({ type: "RESET_ABILITY_FORM" });
     } catch (err) {
@@ -178,23 +142,11 @@ export default function SheetSkillsTab({
 
     try {
       if (target.kind === "ability") {
-        if (onRemoveCharacterEntry) {
-          await onRemoveCharacterEntry(character.id, "abilities", target.key);
-        } else if (Array.isArray(character.abilities)) {
-          await onUpdateCharacter(character.id, {
-            abilities: abilities.filter((a) => a.id !== target.key)
-          });
-        }
+        await onRemoveCharacterEntry?.(character.id, "abilities", target.key);
         return;
       }
 
-      if (onRemoveCharacterEntry) {
-        await onRemoveCharacterEntry(character.id, "skills", target.key);
-      } else if (Array.isArray(character.skills)) {
-        await onUpdateCharacter(character.id, {
-          skills: skills.filter((s) => (s.key || s.id) !== target.key)
-        });
-      }
+      await onRemoveCharacterEntry?.(character.id, "skills", target.key);
     } catch {
       // Erro já notificado pelo hook
     }

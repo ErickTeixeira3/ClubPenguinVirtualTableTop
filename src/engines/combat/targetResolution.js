@@ -1,7 +1,8 @@
 import {
   CHARACTER_TYPES,
   HIT_EVALUATION_STATUS,
-  TOKEN_KINDS
+  TOKEN_KINDS,
+  UNSAFE_KEYS
 } from "../../domain/constants.js";
 import {
   DEFAULT_CHARACTER_DEFENSE,
@@ -9,18 +10,6 @@ import {
   DEFAULT_NAMES
 } from "../../domain/defaults.js";
 import { canSeeSecret } from "../../domain/permissions.js";
-
-const UNSAFE_KEYS = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-  "toString",
-  "valueOf",
-  "hasOwnProperty",
-  "isPrototypeOf",
-  "propertyIsEnumerable",
-  "toLocaleString"
-]);
 
 function hasFiniteNumber(value) {
   if (typeof value === "number") {
@@ -109,12 +98,7 @@ export function resolveTokenTargetData(options = {}) {
       defense = parseFinite(linkedChar.defense, DEFAULT_CHARACTER_DEFENSE);
     }
   } else if (tokenSecret) {
-    const fallbackDef = linkedChar
-      ? parseFinite(linkedChar.defense, DEFAULT_FREE_TOKEN_DEFENSE)
-      : DEFAULT_FREE_TOKEN_DEFENSE;
-    defense = parseFinite(tokenSecret.defense, fallbackDef);
-  } else if (hasFiniteNumber(targetedToken.defense)) {
-    defense = parseFinite(targetedToken.defense, null);
+    defense = parseFinite(tokenSecret.defense, DEFAULT_FREE_TOKEN_DEFENSE);
   }
 
   const label = isPc

@@ -1,19 +1,8 @@
+import { UNSAFE_KEYS } from "../constants.js";
 import { DEFAULT_FOG_DEFAULTS } from "../defaults.js";
 import { AppError, ERROR_CODES, validationFail, validationOk } from "../errors.js";
 
 const VALID_FOG_OPS = new Set(["reveal", "hide"]);
-
-const UNSAFE_KEYS = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-  "toString",
-  "valueOf",
-  "hasOwnProperty",
-  "isPrototypeOf",
-  "propertyIsEnumerable",
-  "toLocaleString"
-]);
 
 export const LEGACY_FOG_KEYS = Object.freeze([
   "drawings",
@@ -188,18 +177,7 @@ export function normalizeFog(raw = {}) {
       : DEFAULT_FOG_DEFAULTS.enabled;
 
   const areas = {};
-  if (Array.isArray(src.areas)) {
-    for (const entry of src.areas) {
-      if (!isPlainRecord(entry)) {
-        continue;
-      }
-      const key = trimOrNull(entry.id);
-      if (!key || UNSAFE_KEYS.has(key)) {
-        continue;
-      }
-      areas[key] = normalizeFogArea(entry, key);
-    }
-  } else if (isPlainRecord(src.areas)) {
+  if (isPlainRecord(src.areas)) {
     for (const [key, entry] of Object.entries(src.areas)) {
       if (UNSAFE_KEYS.has(key) || !isPlainRecord(entry)) {
         continue;

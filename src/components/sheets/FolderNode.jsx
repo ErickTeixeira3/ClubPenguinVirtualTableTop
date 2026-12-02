@@ -47,9 +47,7 @@ export default function FolderNode({
       ? Boolean(canDeleteFolder(folder))
       : canDeleteResource(folder, { uid: currentUserId, isGM });
 
-  const canManageFolder = Boolean(
-    isGM || (currentUserId && folder.ownerId === currentUserId)
-  );
+  const canManageFolder = canDelete;
 
   const handleDrop = (e) => {
     e.preventDefault();

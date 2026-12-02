@@ -1,11 +1,11 @@
-import { RESERVED_FORMULA_KEYS } from "../../domain/constants.js";
+import { RESERVED_FORMULA_KEYS, UNSAFE_KEYS } from "../../domain/constants.js";
 import {
   AppError,
   ERROR_CODES,
   validationFail,
   validationOk
 } from "../../domain/errors.js";
-import { normalizeFormulaKey, UNSAFE_KEYS } from "./normalize.js";
+import { normalizeFormulaKey } from "./normalize.js";
 
 const RESERVED_KEY_SET = new Set(
   RESERVED_FORMULA_KEYS.map((key) => normalizeFormulaKey(key))

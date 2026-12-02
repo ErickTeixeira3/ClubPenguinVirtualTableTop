@@ -22,6 +22,7 @@ import {
   ROLL_KINDS
 } from "../domain/constants.js";
 import { AppError, ERROR_CODES } from "../domain/errors.js";
+import { normalizeChatState, validateChatState } from "../domain/models/chatState.js";
 import { normalizeMessage, validateMessage } from "../domain/models/message.js";
 import { toMessageSender } from "../domain/speakerIdentity.js";
 import { resolveSpeakerIdentity } from "../domain/speakerIdentity.js";
@@ -61,7 +62,7 @@ function assertRequiredString(value, field) {
   return value.trim();
 }
 
-export function buildMessageAudience({ visibility, gmId, senderUid, visibleTo }) {
+function buildMessageAudience({ visibility, gmId, senderUid, visibleTo }) {
   if (Array.isArray(visibleTo)) {
     return Array.from(new Set(visibleTo.filter((uid) => typeof uid === "string" && uid.trim())));
   }
@@ -186,12 +187,19 @@ export async function createChatMessage({
             { errors: validation.errors }
           );
         }
+        const nextChatState = normalizeChatState({
+          lastSeq: seq,
+          lastMessageId: resolvedMessageId
+        });
+        const chatValidation = validateChatState(nextChatState);
+        if (!chatValidation.ok) {
+          throw chatValidation.errors[0];
+        }
         const payload = messageConverter.toFirestore(entity);
         tx.set(messageRef, payload);
         tx.update(chatRef, {
           campaignId: cleanCampaignId,
-          lastSeq: seq,
-          lastMessageId: resolvedMessageId
+          ...nextChatState
         });
         if (typeof writeAdditional === "function") {
           await writeAdditional(tx, {
@@ -250,7 +258,7 @@ export async function createChatMessage({
   );
 }
 
-export function sendTextMessage(options) {
+function sendTextMessage(options) {
   const content = typeof options?.content === "string" ? options.content.trim() : "";
   if (!content) {
     throw new AppError(ERROR_CODES.MISSING_REQUIRED_FIELD, "Digite uma mensagem.");
@@ -258,7 +266,7 @@ export function sendTextMessage(options) {
   return createChatMessage({ ...options, type: MESSAGE_TYPES.TEXT, content });
 }
 
-export function sendEmoteMessage(options) {
+function sendEmoteMessage(options) {
   return createChatMessage({
     ...options,
     type: MESSAGE_TYPES.EMOTE,
@@ -266,7 +274,7 @@ export function sendEmoteMessage(options) {
   });
 }
 
-export function sendSkillPingMessage(options) {
+function sendSkillPingMessage(options) {
   return createChatMessage({
     ...options,
     type: MESSAGE_TYPES.SKILL_PING,
@@ -275,7 +283,7 @@ export function sendSkillPingMessage(options) {
   });
 }
 
-export function sendRollMessage(options) {
+function sendRollMessage(options) {
   return createChatMessage({ ...options, type: MESSAGE_TYPES.ROLL });
 }
 
@@ -316,7 +324,7 @@ export async function updateMessageStatus({
   return { messageId, status };
 }
 
-export async function softDeleteMessage({
+async function softDeleteMessage({
   firestoreDb = db,
   campaignId,
   messageId,
@@ -391,8 +399,7 @@ function buildSenderFromLegacyOptions(options = {}) {
     member: options.member || null,
     membersByUid: options.membersByUid || null,
     senderName: options.senderName || null,
-    image: options.senderImage || null,
-    resolvedAvatarUrl: options.senderPhotoURL || null
+    image: options.senderImage || null
   });
 }
 

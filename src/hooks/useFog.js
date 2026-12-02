@@ -16,7 +16,13 @@ const EMPTY_FOG = Object.freeze({
   updatedAt: null
 });
 
-export function useFog(sceneId) {
+const DEFAULT_ENABLED_FOG = Object.freeze({
+  enabled: true,
+  areas: {},
+  updatedAt: null
+});
+
+export function useFog(sceneId, fogDefaultEnabled = false) {
   const { user } = useAuth();
   const { campaignId, campaign, isGM } = useCampaign();
   const [fog, setFog] = useState(EMPTY_FOG);
@@ -24,23 +30,26 @@ export function useFog(sceneId) {
 
   const active = Boolean(user?.uid && campaignId && sceneId && campaign);
   const currentSceneKey = active ? `${campaignId}:${sceneId}` : null;
+  const normalizedDefaultEnabled = Boolean(fogDefaultEnabled);
 
   useEffect(() => {
     if (!currentSceneKey) return undefined;
     return subscribeFog({
       campaignId,
       sceneId,
+      fogDefaults: { enabled: normalizedDefaultEnabled },
       onData: (data) => {
         setFog(data);
         setLoadedSceneKey(currentSceneKey);
       },
       onError: notifyError
     });
-  }, [currentSceneKey, campaignId, sceneId]);
+  }, [currentSceneKey, campaignId, sceneId, normalizedDefaultEnabled]);
 
   const loaded = Boolean(currentSceneKey && loadedSceneKey === currentSceneKey);
   const loading = Boolean(currentSceneKey && !loaded);
-  const currentFog = loaded ? fog : EMPTY_FOG;
+  const fallbackFog = normalizedDefaultEnabled ? DEFAULT_ENABLED_FOG : EMPTY_FOG;
+  const currentFog = loaded ? fog : fallbackFog;
 
   const toggleFogEnabled = useCallback(
     async (enabled) => {

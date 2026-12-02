@@ -284,7 +284,6 @@ export function CampaignProvider({
   const value = useMemo(
     () => ({
       campaignId,
-      switchCampaign,
       retryMembership,
       campaign,
       campaignLoading,
@@ -303,7 +302,6 @@ export function CampaignProvider({
     }),
     [
       campaignId,
-      switchCampaign,
       retryMembership,
       campaign,
       campaignLoading,

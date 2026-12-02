@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Z_LAYERS } from "../../ui/zLayers.js";
 import { RESERVED_FORMULA_KEYS, ROLL_KINDS } from "../../../domain/constants.js";
+import { DEFAULT_CHARACTER_DEFENSE } from "../../../domain/defaults.js";
 import { normalizeFormulaKey } from "../../../engines/formula";
 import ConfirmDialog from "../../ui/ConfirmDialog";
 import DebouncedField from "../../ui/DebouncedField";
@@ -70,16 +71,7 @@ export default function SheetAttributesTab({
   const handleUpdateAttrValue = (key, value) => {
     if (!canEdit) return Promise.resolve();
     const val = Number(value) || 0;
-    if (onUpdateCharacterEntry) {
-      return onUpdateCharacterEntry(character.id, "attributes", key, { value: val });
-    }
-    if (Array.isArray(character.attributes)) {
-      const nextAttrs = attrList.map((a) =>
-        a.key === key ? { ...a, value: val } : a
-      );
-      return onUpdateCharacter(character.id, { attributes: nextAttrs });
-    }
-    return onUpdateCharacter(character.id, { [`attributes.${key}.value`]: val });
+    return onUpdateCharacterEntry?.(character.id, "attributes", key, { value: val });
   };
 
   const handleAddAttribute = async (e) => {
@@ -96,9 +88,7 @@ export default function SheetAttributesTab({
       setAttrError(`A chave "@${cleanKey}" é reservada e não pode ser usada.`);
       return;
     }
-    const skillKeys = Array.isArray(character.skills)
-      ? character.skills.map((s) => s.key || normalizeFormulaKey(s.name))
-      : Object.keys(character.skills || {});
+    const skillKeys = Object.keys(character.skills || {});
     if (
       attrList.some((a) => a.key === cleanKey) ||
       skillKeys.includes(cleanKey)
@@ -108,26 +98,11 @@ export default function SheetAttributesTab({
     }
 
     try {
-      if (onAddCharacterEntry) {
-        await onAddCharacterEntry(character.id, "attributes", {
-          key: cleanKey,
-          label,
-          value: 2
-        });
-      } else if (Array.isArray(character.attributes)) {
-        await onUpdateCharacter(character.id, {
-          attributes: [...attrList, { key: cleanKey, label, value: 2 }]
-        });
-      } else {
-        await onUpdateCharacter(character.id, {
-          [`attributes.${cleanKey}`]: {
-            key: cleanKey,
-            label,
-            value: 2,
-            order: attrList.length
-          }
-        });
-      }
+      await onAddCharacterEntry?.(character.id, "attributes", {
+        key: cleanKey,
+        label,
+        value: 2
+      });
       setNewAttrLabel("");
     } catch (err) {
       setAttrError(err?.message || "Erro ao adicionar atributo.");
@@ -139,9 +114,8 @@ export default function SheetAttributesTab({
     const key = confirmDeleteAttr.key;
     setConfirmDeleteAttr(null);
     setAttrError(null);
-    const skillsList = Array.isArray(character?.skills)
-      ? character.skills
-      : character?.skills && typeof character.skills === "object"
+    const skillsList =
+      character?.skills && typeof character.skills === "object"
         ? Object.values(character.skills)
         : [];
     const dependents = skillsList.filter(
@@ -155,15 +129,7 @@ export default function SheetAttributesTab({
       return;
     }
     try {
-      if (onRemoveCharacterEntry) {
-        await onRemoveCharacterEntry(character.id, "attributes", key);
-        return;
-      }
-      if (Array.isArray(character.attributes)) {
-        await onUpdateCharacter(character.id, {
-          attributes: attrList.filter((a) => a.key !== key)
-        });
-      }
+      await onRemoveCharacterEntry?.(character.id, "attributes", key);
     } catch (err) {
       setAttrError(err?.message || "Erro ao remover atributo.");
     }
@@ -357,7 +323,7 @@ export default function SheetAttributesTab({
               <DebouncedField
                 type="number"
                 disabled={!canEdit}
-                value={character.defense ?? 10}
+                value={character.defense ?? DEFAULT_CHARACTER_DEFENSE}
                 onCommit={(value) =>
                   onUpdateCharacter(character.id, {
                     defense: Number(value) || 0

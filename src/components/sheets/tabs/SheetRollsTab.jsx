@@ -16,9 +16,6 @@ import CPButton from "../../ui/CPButton.jsx";
 
 function findHotbarSlotIndexForRoll(hotbar, rollId) {
   if (!hotbar || !rollId) return -1;
-  if (Array.isArray(hotbar)) {
-    return hotbar.findIndex((s) => s?.rollId === rollId);
-  }
   for (let i = 1; i <= 9; i += 1) {
     if (hotbar[String(i)]?.rollId === rollId) {
       return i - 1;
@@ -41,73 +38,29 @@ export default function SheetRollsTab({
   character,
   triggerRoll,
   handleDemarcateArea,
-  onUpdateCharacter,
   onAddCharacterEntry = null,
   onRemoveCharacterEntry = null,
   onReorderCharacterEntries = null,
   rollsState = null,
-  dispatchRolls = null,
-  // Suporte de compatibilidade para testes unitários isolados (A15)
-  rollsForm = null
+  dispatchRolls = null
 }) {
-  const form = rollsForm
-    ? {
-        newGroupName: rollsForm.newGroupName,
-        newCustomRollOpen: rollsForm.newCustomRollOpen,
-        importFromSheetOpen: rollsForm.importFromSheetOpen,
-        crName: rollsForm.crName,
-        crIcon: rollsForm.crIcon,
-        showRollIconPicker: rollsForm.showRollIconPicker,
-        crColor: rollsForm.crColor,
-        crHit: rollsForm.crHit,
-        crEffect: rollsForm.crEffect,
-        crCostRes: rollsForm.crCostRes,
-        crCostAmt: rollsForm.crCostAmt,
-        crEffectType: rollsForm.crEffectType,
-        crRollKind: rollsForm.crRollKind,
-        confirmDelete: null,
-        formError: null
-      }
-    : rollsState;
+  const form = rollsState;
 
   const setField = (field, value) => {
-    if (dispatchRolls) {
-      dispatchRolls({ type: "SET_FIELD", field, value });
-      return;
-    }
-    if (!rollsForm) return;
-    const setterName = `set${field.charAt(0).toUpperCase()}${field.slice(1)}`;
-    rollsForm[setterName]?.(value);
+    dispatchRolls?.({ type: "SET_FIELD", field, value });
   };
 
   const handleCreateRollGroup = async (e) => {
     e.preventDefault();
     const cleanName = form.newGroupName.trim();
     if (!canEdit || !cleanName) return;
-    const newId = `grp_${Date.now()}`;
     try {
-      if (onAddCharacterEntry) {
-        const res = await onAddCharacterEntry(character.id, "rollGroups", {
-          id: newId,
-          name: cleanName
-        });
-        setSelectedGroupId(res?.key || res?.entryKey || newId);
-      } else if (Array.isArray(character.rollGroups)) {
-        const newGrp = { id: newId, name: cleanName, rolls: [] };
-        await onUpdateCharacter(character.id, {
-          rollGroups: [...rollGroups, newGrp]
-        });
-        setSelectedGroupId(newId);
-      } else {
-        await onUpdateCharacter(character.id, {
-          [`rollGroups.${newId}`]: {
-            id: newId,
-            name: cleanName,
-            order: rollGroups.length,
-            rolls: {}
-          }
-        });
-        setSelectedGroupId(newId);
+      const res = await onAddCharacterEntry?.(character.id, "rollGroups", {
+        name: cleanName
+      });
+      const createdId = res?.key || res?.entryKey;
+      if (createdId) {
+        setSelectedGroupId(createdId);
       }
       setField("newGroupName", "");
     } catch (err) {
@@ -148,17 +101,7 @@ export default function SheetRollsTab({
         selectedGroupId
       );
 
-      if (dispatchRolls) {
-        dispatchRolls({ type: "RESET_CUSTOM_FORM" });
-      } else if (rollsForm) {
-        rollsForm.setCrName("");
-        rollsForm.setCrEffect("");
-        rollsForm.setCrEffectType("damage");
-        rollsForm.setCrRollKind(ROLL_KINDS.ATTACK);
-        rollsForm.setCrIcon("sword");
-        rollsForm.setShowRollIconPicker(false);
-        rollsForm.setNewCustomRollOpen(false);
-      }
+      dispatchRolls?.({ type: "RESET_CUSTOM_FORM" });
     } catch {
       // Erro já notificado pelo hook
     }
@@ -171,20 +114,7 @@ export default function SheetRollsTab({
 
     try {
       if (target.kind === "group") {
-        if (onRemoveCharacterEntry) {
-          await onRemoveCharacterEntry(character.id, "rollGroups", target.groupId);
-        } else if (Array.isArray(character.rollGroups)) {
-          const next = rollGroups.filter((g) => g.id !== target.groupId);
-          const removedRollIds = new Set(
-            toSortedEntries(
-              (rollGroups.find((g) => g.id === target.groupId) || {}).rolls
-            ).map((r) => r.id)
-          );
-          const nextHotbar = (Array.isArray(character.hotbar) ? character.hotbar : []).map(
-            (slot) => (slot?.rollId && removedRollIds.has(slot.rollId) ? null : slot)
-          );
-          await onUpdateCharacter(character.id, { rollGroups: next, hotbar: nextHotbar });
-        }
+        await onRemoveCharacterEntry?.(character.id, "rollGroups", target.groupId);
         if (selectedGroupId === target.groupId) {
           const remaining = rollGroups.filter((g) => g.id !== target.groupId);
           setSelectedGroupId(remaining[0]?.id || "");
@@ -192,24 +122,9 @@ export default function SheetRollsTab({
         return;
       }
 
-      if (onRemoveCharacterEntry) {
-        await onRemoveCharacterEntry(character.id, "rolls", target.rollId, {
-          rollGroupId: target.groupId
-        });
-      } else if (Array.isArray(character.rollGroups)) {
-        const next = rollGroups.map((g) =>
-          g.id === target.groupId
-            ? {
-                ...g,
-                rolls: toSortedEntries(g.rolls).filter((r) => r.id !== target.rollId)
-              }
-            : g
-        );
-        const nextHotbar = (Array.isArray(character.hotbar) ? character.hotbar : []).map(
-          (s) => (s?.rollId === target.rollId ? null : s)
-        );
-        await onUpdateCharacter(character.id, { rollGroups: next, hotbar: nextHotbar });
-      }
+      await onRemoveCharacterEntry?.(character.id, "rolls", target.rollId, {
+        rollGroupId: target.groupId
+      });
     } catch {
       // Erro já notificado pelo hook
     }
@@ -229,22 +144,12 @@ export default function SheetRollsTab({
     reordered[targetIndex] = temp;
 
     try {
-      if (onReorderCharacterEntries) {
-        await onReorderCharacterEntries(
-          character.id,
-          "rolls",
-          reordered.map((r) => r.id),
-          { rollGroupId: groupId }
-        );
-        return;
-      }
-
-      if (Array.isArray(character.rollGroups)) {
-        const next = rollGroups.map((g) =>
-          g.id === groupId ? { ...g, rolls: reordered } : g
-        );
-        await onUpdateCharacter(character.id, { rollGroups: next });
-      }
+      await onReorderCharacterEntries?.(
+        character.id,
+        "rolls",
+        reordered.map((r) => r.id),
+        { rollGroupId: groupId }
+      );
     } catch {
       // Erro já notificado pelo hook
     }
@@ -285,12 +190,7 @@ export default function SheetRollsTab({
             variant="green"
             style={{ padding: "3px 8px", fontSize: "11px", height: "26px" }}
             onClick={() => {
-              if (dispatchRolls) {
-                dispatchRolls({ type: "TOGGLE_CUSTOM_ROLL" });
-              } else if (rollsForm) {
-                rollsForm.setNewCustomRollOpen((p) => !p);
-                if (form.importFromSheetOpen) rollsForm.setImportFromSheetOpen(false);
-              }
+              dispatchRolls?.({ type: "TOGGLE_CUSTOM_ROLL" });
             }}
           >
             + Nova Rolagem
@@ -301,12 +201,7 @@ export default function SheetRollsTab({
             variant="gold"
             style={{ padding: "3px 8px", fontSize: "11px", height: "26px" }}
             onClick={() => {
-              if (dispatchRolls) {
-                dispatchRolls({ type: "TOGGLE_IMPORT_SHEET" });
-              } else if (rollsForm) {
-                rollsForm.setImportFromSheetOpen((p) => !p);
-                if (form.newCustomRollOpen) rollsForm.setNewCustomRollOpen(false);
-              }
+              dispatchRolls?.({ type: "TOGGLE_IMPORT_SHEET" });
             }}
             title="Criar rolagem a partir de uma perícia ou habilidade da ficha"
           >

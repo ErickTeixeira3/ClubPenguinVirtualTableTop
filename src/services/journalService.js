@@ -23,7 +23,8 @@ import {
   LEGACY_NOTE_KEYS,
   fromNoteDoc,
   normalizeNote,
-  toNoteDoc
+  toNoteDoc,
+  validateNote
 } from "../domain/models/note.js";
 import {
   canDeleteResource,
@@ -443,6 +444,15 @@ export async function createJournalNote({
     { id: noteId, campaignId, gmId: campaign?.gmId }
   );
 
+  const validation = validateNote(normalized, { campaign });
+  if (!validation.ok) {
+    return {
+      ok: false,
+      reason: "validation-failed",
+      error: validation.errors[0]?.message || "Card inválido."
+    };
+  }
+
   const newNoteDoc = toNoteDoc(normalized);
   const noteRef = doc(firestoreDb, noteDocPath(campaignId, noteId));
 
@@ -690,6 +700,25 @@ export async function updateJournalNote({
     updatedAt: serverTimestamp()
   };
 
+  const candidateNote = normalizeNote(
+    {
+      ...existingNote,
+      ...sanitizedUpdates,
+      id: noteId,
+      campaignId,
+      rev: nextRev
+    },
+    { id: noteId, campaignId, gmId: campaign?.gmId }
+  );
+  const validation = validateNote(candidateNote, { campaign });
+  if (!validation.ok) {
+    return {
+      ok: false,
+      reason: "validation-failed",
+      error: validation.errors[0]?.message || "Atualização de card inválida."
+    };
+  }
+
   const noteRef = doc(firestoreDb, noteDocPath(campaignId, noteId));
   if (Number.isInteger(expectedRev)) {
     return await runTransaction(firestoreDb, async (tx) => {
@@ -892,7 +921,13 @@ export async function cloneJournalNoteToTarget({
   targetOwnerId = null
 }) {
   assertClientUpToDate();
-  if (!user || !trimString(campaignId) || !sourceNote) return null;
+  if (!user || !trimString(campaignId) || !sourceNote) {
+    return {
+      ok: false,
+      reason: "invalid-input",
+      error: "Dados inválidos para clonar o card."
+    };
+  }
 
   const safeTargetScope = !isGM && targetScope === NOTE_SCOPES.GM
     ? NOTE_SCOPES.PLAYER
@@ -961,9 +996,18 @@ export async function cloneJournalNoteToTarget({
     { id: noteId, campaignId, gmId: campaign?.gmId }
   );
 
+  const validation = validateNote(normalized, { campaign });
+  if (!validation.ok) {
+    return {
+      ok: false,
+      reason: "validation-failed",
+      error: validation.errors[0]?.message || "Card clonado inválido."
+    };
+  }
+
   const clonedDoc = toNoteDoc(normalized);
   await setDoc(noteRef, clonedDoc);
-  return { noteId, clonedNote: { id: noteId, ...clonedDoc } };
+  return { ok: true, noteId, clonedNote: { id: noteId, ...clonedDoc } };
 }
 
 export async function shareJournalNoteWithTarget({
@@ -978,9 +1022,19 @@ export async function shareJournalNoteWithTarget({
   target
 }) {
   assertClientUpToDate();
-  if (!user || !trimString(campaignId) || !trimString(noteId) || !target || !note) return;
+  if (!user || !trimString(campaignId) || !trimString(noteId) || !target || !note) {
+    return {
+      ok: false,
+      reason: "invalid-input",
+      error: "Dados inválidos para compartilhar o card."
+    };
+  }
   if (!isGM && !isRealGM && note.ownerId !== user.uid) {
-    return;
+    return {
+      ok: false,
+      reason: "permission-denied",
+      error: "Você não tem permissão para compartilhar este card."
+    };
   }
 
   const isPartyTarget = target === "party" || target === "ALL";
@@ -1031,6 +1085,7 @@ export async function shareJournalNoteWithTarget({
   }
 
   await updateDoc(doc(firestoreDb, noteDocPath(campaignId, noteId)), updates);
+  return { ok: true, noteId };
 }
 
 export async function revokeJournalNoteAccess({
@@ -1045,8 +1100,20 @@ export async function revokeJournalNoteAccess({
   target
 }) {
   assertClientUpToDate();
-  if (!user || !trimString(campaignId) || !trimString(noteId) || !target || !note) return;
-  if (!isGM && !isRealGM && note.ownerId !== user.uid) return;
+  if (!user || !trimString(campaignId) || !trimString(noteId) || !target || !note) {
+    return {
+      ok: false,
+      reason: "invalid-input",
+      error: "Dados inválidos para revogar o acesso ao card."
+    };
+  }
+  if (!isGM && !isRealGM && note.ownerId !== user.uid) {
+    return {
+      ok: false,
+      reason: "permission-denied",
+      error: "Você não tem permissão para alterar o acesso a este card."
+    };
+  }
 
   const isPartyTarget = target === "party" || target === "ALL";
   const nextScope =
@@ -1089,6 +1156,7 @@ export async function revokeJournalNoteAccess({
   }
 
   await updateDoc(doc(firestoreDb, noteDocPath(campaignId, noteId)), updates);
+  return { ok: true, noteId };
 }
 
 export async function softDeleteJournalNote({
@@ -1100,8 +1168,20 @@ export async function softDeleteJournalNote({
   noteId
 }) {
   assertClientUpToDate();
-  if (!user || !trimString(campaignId) || !trimString(noteId) || !note) return;
-  if (!canUserDeleteJournalNote(note, { user, isGM })) return;
+  if (!user || !trimString(campaignId) || !trimString(noteId) || !note) {
+    return {
+      ok: false,
+      reason: "invalid-input",
+      error: "Card não encontrado ou sessão inválida."
+    };
+  }
+  if (!canUserDeleteJournalNote(note, { user, isGM })) {
+    return {
+      ok: false,
+      reason: "permission-denied",
+      error: "Você não tem permissão para excluir este card."
+    };
+  }
 
   const nextRev =
     (typeof note.rev === "number" && Number.isInteger(note.rev) ? note.rev : 0) + 1;
@@ -1114,4 +1194,5 @@ export async function softDeleteJournalNote({
     rev: nextRev,
     updatedAt: serverTimestamp()
   });
+  return { ok: true, noteId };
 }

@@ -7,7 +7,8 @@ import {
   ROLL_KINDS,
   SKILL_AOE_TYPES,
   SKILL_RANGE_TYPES,
-  TRIGGER_TYPES
+  TRIGGER_TYPES,
+  UNSAFE_KEYS
 } from "../../domain/constants.js";
 import {
   DEFAULT_COLORS,
@@ -18,18 +19,6 @@ import {
   createDefaultSavingThrow
 } from "../../domain/defaults.js";
 import { AppError, ERROR_CODES } from "../../domain/errors.js";
-
-const UNSAFE_KEYS = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-  "toString",
-  "valueOf",
-  "hasOwnProperty",
-  "isPrototypeOf",
-  "propertyIsEnumerable",
-  "toLocaleString"
-]);
 
 const VALID_COMPENDIUM_TYPES = new Set(Object.values(COMPENDIUM_TYPES));
 const VALID_TRIGGERS = new Set(Object.values(TRIGGER_TYPES));

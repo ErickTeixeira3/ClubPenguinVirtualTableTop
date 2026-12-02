@@ -13,7 +13,6 @@ import { resolveMessageRenderer } from "./messageRenderers.js";
 const EMPTY_MESSAGES = [];
 
 export default function ChatSidebarPanel({
-  messages = [],
   pageMessages = null,
   liveMessages = null,
   currentPage = 1,
@@ -66,8 +65,8 @@ export default function ChatSidebarPanel({
   const prevPageRef = useRef(currentPage);
   const prevLastSeqRef = useRef(0);
 
-  const displayedMessages = pageMessages ?? messages ?? EMPTY_MESSAGES;
-  const allLiveMessages = liveMessages ?? messages ?? EMPTY_MESSAGES;
+  const displayedMessages = pageMessages ?? EMPTY_MESSAGES;
+  const allLiveMessages = liveMessages ?? EMPTY_MESSAGES;
   const allMessagesForCards = useMemo(() => {
     if (!pageMessages || pageMessages === allLiveMessages) {
       return displayedMessages;
@@ -133,7 +132,6 @@ export default function ChatSidebarPanel({
         character: quickRollCharacter,
         senderName: speaker.displayName,
         senderImage: speaker.image,
-        senderPhotoURL: speaker.photoURL,
         visibility: rollVisibility
       });
     } catch (err) {

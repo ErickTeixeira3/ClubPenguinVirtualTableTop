@@ -1,14 +1,4 @@
-const UNSAFE_KEYS = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-  "toString",
-  "valueOf",
-  "hasOwnProperty",
-  "isPrototypeOf",
-  "propertyIsEnumerable",
-  "toLocaleString"
-]);
+import { UNSAFE_KEYS } from "../../domain/constants.js";
 
 export function extractNoteText(note) {
   if (!note || typeof note !== "object" || Array.isArray(note)) {

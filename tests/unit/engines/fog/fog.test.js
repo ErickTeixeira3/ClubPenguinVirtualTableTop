@@ -3,6 +3,7 @@ import { TOKEN_KINDS } from "../../../../src/domain/constants.js";
 import { DEFAULT_FOG_DEFAULTS } from "../../../../src/domain/defaults.js";
 import {
   isPointRevealed,
+  isTokenVisibleUnderFog,
   partitionTokensByFog
 } from "../../../../src/engines/fog/index.js";
 
@@ -233,7 +234,7 @@ describe("fog/partitionTokensByFog", () => {
     expect(res.hiddenTokens).toEqual([]);
   });
 
-  it("SEG-1: token NPC sem gmId no controlledBy e com ownerId legado permanece oculto fora da fog", () => {
+  it("SEG-1 & FUN-5: isTokenVisibleUnderFog e partitionTokensByFog respeitam fog e hidden", () => {
     const legacyOwnedNpc = {
       id: "npc_legacy",
       kind: TOKEN_KINDS.NPC,
@@ -242,6 +243,10 @@ describe("fog/partitionTokensByFog", () => {
       x: 500,
       y: 500
     };
+    expect(isTokenVisibleUnderFog(legacyOwnedNpc, { fogState: revealedFog, gmId: "new_gm" })).toBe(false);
+    expect(isTokenVisibleUnderFog({ id: "t_vis", kind: TOKEN_KINDS.NPC, x: 32, y: 32 }, { fogState: revealedFog })).toBe(true);
+    expect(isTokenVisibleUnderFog({ id: "pc", kind: TOKEN_KINDS.PC, x: 500, y: 500 }, { fogState: revealedFog })).toBe(true);
+    expect(isTokenVisibleUnderFog({ id: "pc_hid", kind: TOKEN_KINDS.PC, hidden: true, x: 32, y: 32 }, { fogState: revealedFog })).toBe(false);
     const res = partitionTokensByFog({
       tokens: [legacyOwnedNpc],
       fogState: revealedFog,
