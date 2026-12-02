@@ -874,4 +874,106 @@ describe("Hardening Fase 8 — Restrições de kind e image.url nas regras RTDB"
       )
     );
   });
+
+  it("SEG-6: limita tokens.label/hiddenTokens.label em 120 chars e drawings.text em 1000 chars sem travar drawings.points longos", async () => {
+    const gm = rtdbAs("gm_a");
+    const p1 = rtdbAs("player1");
+
+    // tokens.label: 120 ok, 121 negado
+    await assertSucceeds(
+      rtdbSet(
+        rtdbRef(p1, tokenPath(CAMPAIGN, SCENE, "tok_lbl_ok")),
+        buildValidPublicToken({
+          id: "tok_lbl_ok",
+          kind: TOKEN_KINDS.FREE,
+          ownerId: "player1",
+          label: "L".repeat(120)
+        })
+      )
+    );
+    await assertFails(
+      rtdbSet(
+        rtdbRef(p1, tokenPath(CAMPAIGN, SCENE, "tok_lbl_fail")),
+        buildValidPublicToken({
+          id: "tok_lbl_fail",
+          kind: TOKEN_KINDS.FREE,
+          ownerId: "player1",
+          label: "L".repeat(121)
+        })
+      )
+    );
+
+    // hiddenTokens.label: 120 ok, 121 negado
+    await assertSucceeds(
+      rtdbSet(
+        rtdbRef(gm, hiddenTokenPath(CAMPAIGN, SCENE, "tok_hid_lbl_ok")),
+        buildValidPublicToken({
+          id: "tok_hid_lbl_ok",
+          ownerId: "gm_a",
+          hidden: true,
+          label: "H".repeat(120)
+        })
+      )
+    );
+    await assertFails(
+      rtdbSet(
+        rtdbRef(gm, hiddenTokenPath(CAMPAIGN, SCENE, "tok_hid_lbl_fail")),
+        buildValidPublicToken({
+          id: "tok_hid_lbl_fail",
+          ownerId: "gm_a",
+          hidden: true,
+          label: "H".repeat(121)
+        })
+      )
+    );
+
+    // drawings.text: 1000 ok, 1001 negado
+    await assertSucceeds(
+      rtdbSet(rtdbRef(p1, drawingItemPath(CAMPAIGN, SCENE, "txt_ok")), {
+        id: "txt_ok",
+        type: "text",
+        layer: LAYER_NAMES.TOKENS,
+        authorId: "player1",
+        text: "T".repeat(1000),
+        fontSize: 24,
+        fontFamily: "sans-serif",
+        color: "#ffffff",
+        x: 10,
+        y: 20,
+        rotation: 0
+      })
+    );
+    await assertFails(
+      rtdbSet(rtdbRef(p1, drawingItemPath(CAMPAIGN, SCENE, "txt_fail")), {
+        id: "txt_fail",
+        type: "text",
+        layer: LAYER_NAMES.TOKENS,
+        authorId: "player1",
+        text: "T".repeat(1001),
+        fontSize: 24,
+        fontFamily: "sans-serif",
+        color: "#ffffff",
+        x: 10,
+        y: 20,
+        rotation: 0
+      })
+    );
+
+    // drawings.points: traços longos continuam permitidos
+    const longPoints = {};
+    for (let i = 0; i < 600; i += 1) {
+      longPoints[String(i)] = { x: i * 3, y: i };
+    }
+    await assertSucceeds(
+      rtdbSet(rtdbRef(p1, drawingItemPath(CAMPAIGN, SCENE, "drw_long_stroke")), {
+        id: "drw_long_stroke",
+        type: "stroke",
+        layer: LAYER_NAMES.TOKENS,
+        authorId: "player1",
+        color: "#ffcc00",
+        width: 4,
+        points: longPoints
+      })
+    );
+  });
 });

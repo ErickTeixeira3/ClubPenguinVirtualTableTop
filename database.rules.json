@@ -88,7 +88,7 @@
               },
               "label": {
                 ".write": "auth != null && root.child('vtt_realtime').child($campaignId).child('meta').child('members').child(auth.uid).val() === true && data.parent().exists() && newData.parent().exists() && ((data.parent().child('kind').val() !== 'npc' && data.parent().child('ownerId').val() === auth.uid) || data.parent().child('controlledBy').child('ALL').val() === true || data.parent().child('controlledBy').child(auth.uid).val() === true) && newData.parent().child('rev').isNumber() && (!data.parent().child('rev').exists() || newData.parent().child('rev').val() > data.parent().child('rev').val())",
-                ".validate": "newData.isString() && newData.val().length > 0"
+                ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 120"
               },
               "image": {
                 ".write": "auth != null && root.child('vtt_realtime').child($campaignId).child('meta').child('members').child(auth.uid).val() === true && data.parent().exists() && newData.parent().exists() && ((data.parent().child('kind').val() !== 'npc' && data.parent().child('ownerId').val() === auth.uid) || data.parent().child('controlledBy').child('ALL').val() === true || data.parent().child('controlledBy').child(auth.uid).val() === true) && newData.parent().child('rev').isNumber() && (!data.parent().child('rev').exists() || newData.parent().child('rev').val() > data.parent().child('rev').val())",
@@ -193,7 +193,7 @@
                 ".validate": "newData.isBoolean()"
               },
               "label": {
-                ".validate": "newData.isString() && newData.val().length > 0"
+                ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 120"
               },
               "image": {
                 ".validate": "!(newData.child('mediaId').exists() && newData.child('url').exists())",
@@ -415,7 +415,7 @@
                 ".validate": "newData.isString() && newData.val().length > 0"
               },
               "text": {
-                ".validate": "newData.isString() && newData.val().length > 0"
+                ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 1000"
               },
               "fontSize": {
                 ".validate": "newData.isNumber() && newData.val() > 0"

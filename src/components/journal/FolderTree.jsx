@@ -1,17 +1,22 @@
 import { useState } from "react";
 import { useMediaUrl } from "../../hooks/useMediaUrl";
 import InlineFolderForm from "./InlineFolderForm";
+import { useJournalSidebar } from "./JournalSidebarContext.js";
 import { getNoteTypeIcon, getNoteTypeMeta } from "./noteTypesUi";
 
-export function SidebarCardRow({
-  note,
-  campaignId,
-  isSelected,
-  isDragging,
-  onClick,
-  onDragStart,
-  onDragEnd
-}) {
+export function SidebarCardRow({ note }) {
+  const {
+    campaignId,
+    editingNoteId,
+    draggedNoteId,
+    onSelectNote,
+    onDragStartNote,
+    onDragEndAll
+  } = useJournalSidebar();
+
+  const isSelected = editingNoteId === note.id;
+  const isDragging = draggedNoteId === note.id;
+
   const mediaId = note?.image?.mediaId ?? null;
   const externalUrl = note?.image?.url ?? null;
   const { url: imageUrl } = useMediaUrl(mediaId, externalUrl, campaignId);
@@ -32,10 +37,10 @@ export function SidebarCardRow({
           })
         );
         e.dataTransfer.effectAllowed = "move";
-        onDragStart?.(note);
+        onDragStartNote?.(note);
       }}
-      onDragEnd={() => onDragEnd?.()}
-      onClick={() => onClick(note)}
+      onDragEnd={() => onDragEndAll?.()}
+      onClick={() => onSelectNote(note)}
       title={note.title}
       style={{
         display: "flex",
@@ -116,42 +121,36 @@ export function SidebarCardRow({
   );
 }
 
-export function FolderTreeNode({
-  folderNode,
-  typeKey,
-  campaignId,
-  collapsedFolders,
-  onToggleFolder,
-  editingNoteId,
-  onSelectNote,
-  onStartNewSubfolder,
-  newFolderTarget,
-  newFolderNameInput,
-  onChangeNewFolderName,
-  onSubmitNewFolder,
-  onCancelNewFolder,
-  renamingFolderId,
-  renameFolderInput,
-  onStartRenameFolder,
-  onChangeRenameFolder,
-  onSubmitRenameFolder,
-  onCancelRenameFolder,
-  onStartNewCardInFolder,
-  onDeleteFolder,
-  canEditFolderNode,
-  canDeleteFolderNode,
-  canMoveFolderNode,
-  draggedNoteId,
-  dragOverTargetKey,
-  onDragEnterFolder,
-  onDragOverTarget,
-  onDragLeaveTarget,
-  onDropOnFolder,
-  onDragStartNote,
-  onDragEndNote,
-  onDragStartFolder,
-  onDragEndFolder
-}) {
+export function FolderTreeNode({ folderNode, typeKey }) {
+  const {
+    collapsedFolders,
+    onToggleFolder,
+    onStartNewSubfolder,
+    newFolderTarget,
+    newFolderNameInput,
+    onChangeNewFolderName,
+    onSubmitNewFolder,
+    onCancelNewFolder,
+    renamingFolderId,
+    renameFolderInput,
+    onStartRenameFolder,
+    onChangeRenameFolder,
+    onSubmitRenameFolder,
+    onCancelRenameFolder,
+    onStartNewCardInFolder,
+    onDeleteFolder,
+    canEditFolderNode,
+    canDeleteFolderNode,
+    canMoveFolderNode,
+    dragOverTargetKey,
+    onDragEnterFolder,
+    onDragOverTarget,
+    onDragLeaveTarget,
+    onDropOnFolder,
+    onDragStartFolder,
+    onDragEndAll
+  } = useJournalSidebar();
+
   const folder = folderNode.folder;
   const folderKey = `${typeKey}::${folder.id}`;
   const isCollapsed = Boolean(collapsedFolders[folderKey]);
@@ -184,7 +183,7 @@ export function FolderTreeNode({
           e.dataTransfer.effectAllowed = "move";
           onDragStartFolder?.(folder);
         }}
-        onDragEnd={() => onDragEndFolder?.()}
+        onDragEnd={() => onDragEndAll?.()}
         style={{
           display: "flex",
           alignItems: "center",
@@ -412,52 +411,11 @@ export function FolderTreeNode({
               key={`${typeKey}::${sub.id}`}
               folderNode={sub}
               typeKey={typeKey}
-              campaignId={campaignId}
-              collapsedFolders={collapsedFolders}
-              onToggleFolder={onToggleFolder}
-              editingNoteId={editingNoteId}
-              onSelectNote={onSelectNote}
-              onStartNewSubfolder={onStartNewSubfolder}
-              newFolderTarget={newFolderTarget}
-              newFolderNameInput={newFolderNameInput}
-              onChangeNewFolderName={onChangeNewFolderName}
-              onSubmitNewFolder={onSubmitNewFolder}
-              onCancelNewFolder={onCancelNewFolder}
-              renamingFolderId={renamingFolderId}
-              renameFolderInput={renameFolderInput}
-              onStartRenameFolder={onStartRenameFolder}
-              onChangeRenameFolder={onChangeRenameFolder}
-              onSubmitRenameFolder={onSubmitRenameFolder}
-              onCancelRenameFolder={onCancelRenameFolder}
-              onStartNewCardInFolder={onStartNewCardInFolder}
-              onDeleteFolder={onDeleteFolder}
-              canEditFolderNode={canEditFolderNode}
-              canDeleteFolderNode={canDeleteFolderNode}
-              canMoveFolderNode={canMoveFolderNode}
-              draggedNoteId={draggedNoteId}
-              dragOverTargetKey={dragOverTargetKey}
-              onDragEnterFolder={onDragEnterFolder}
-              onDragOverTarget={onDragOverTarget}
-              onDragLeaveTarget={onDragLeaveTarget}
-              onDropOnFolder={onDropOnFolder}
-              onDragStartNote={onDragStartNote}
-              onDragEndNote={onDragEndNote}
-              onDragStartFolder={onDragStartFolder}
-              onDragEndFolder={onDragEndFolder}
             />
           ))}
 
           {folderNotes.map((note) => (
-            <SidebarCardRow
-              key={note.id}
-              note={note}
-              campaignId={campaignId}
-              isSelected={editingNoteId === note.id}
-              isDragging={draggedNoteId === note.id}
-              onClick={onSelectNote}
-              onDragStart={onDragStartNote}
-              onDragEnd={onDragEndNote}
-            />
+            <SidebarCardRow key={note.id} note={note} />
           ))}
         </div>
       )}

@@ -1,62 +1,46 @@
 import { FolderTreeNode, SidebarCardRow } from "./FolderTree";
 import InlineFolderForm from "./InlineFolderForm";
+import { useJournalSidebar } from "./JournalSidebarContext.js";
 import ScopeTabs from "./ScopeTabs";
 import { buildCategoryTree, matchesJournalScopeFilter } from "./journalHelpers";
 import { JOURNAL_NOTE_TYPES } from "./noteTypesUi";
 import CPButton from "../ui/CPButton.jsx";
 import { Z_LAYERS } from "../ui/zLayers.js";
 
-export default function JournalSidebar({
-  leftPanelCollapsed,
-  searchQuery,
-  onChangeSearchQuery,
-  onStartNewCard,
-  onCollapsePanel,
-  isGM,
-  activeScopeTab,
-  totalNotesCount,
-  selectedPlayerUid,
-  playersList,
-  onChangeScopeTab,
-  onChangeSelectedPlayerUid,
-  scopedNotes,
-  accessibleFolders,
-  scopeFilterContext,
-  campaignId,
-  collapsedCategories,
-  onToggleCategory,
-  collapsedFolders,
-  onToggleFolder,
-  editingNoteId,
-  onSelectNote,
-  newFolderTarget,
-  newFolderNameInput,
-  onChangeNewFolderName,
-  onSubmitNewFolder,
-  onCancelNewFolder,
-  onStartNewSubfolder,
-  renamingFolderId,
-  renameFolderInput,
-  onStartRenameFolder,
-  onChangeRenameFolder,
-  onSubmitRenameFolder,
-  onCancelRenameFolder,
-  onStartNewCardInFolder,
-  onDeleteFolder,
-  canEditFolderNode,
-  canDeleteFolderNode,
-  canMoveFolderNode,
-  draggedNoteId,
-  draggedFolderId,
-  dragOverTargetKey,
-  onDragEnterFolder,
-  onDragOverTarget,
-  onDragLeaveTarget,
-  onDropOnFolder,
-  onDragStartNote,
-  onDragStartFolder,
-  onDragEndAll
-}) {
+export default function JournalSidebar() {
+  const {
+    leftPanelCollapsed,
+    searchQuery,
+    onChangeSearchQuery,
+    onStartNewCard,
+    onCollapsePanel,
+    isGM,
+    activeScopeTab,
+    totalNotesCount,
+    selectedPlayerUid,
+    playersList,
+    onChangeScopeTab,
+    onChangeSelectedPlayerUid,
+    scopedNotes,
+    accessibleFolders,
+    scopeFilterContext,
+    collapsedCategories,
+    onToggleCategory,
+    newFolderTarget,
+    newFolderNameInput,
+    onChangeNewFolderName,
+    onSubmitNewFolder,
+    onCancelNewFolder,
+    onStartNewSubfolder,
+    onStartNewCardInFolder,
+    draggedNoteId,
+    draggedFolderId,
+    dragOverTargetKey,
+    onDragOverTarget,
+    onDragLeaveTarget,
+    onDropOnFolder
+  } = useJournalSidebar();
+
   return (
     <aside
       style={{
@@ -340,52 +324,11 @@ export default function JournalSidebar({
                       key={`${typeMeta.key}::${folderNode.id}`}
                       folderNode={folderNode}
                       typeKey={typeMeta.key}
-                      campaignId={campaignId}
-                      collapsedFolders={collapsedFolders}
-                      onToggleFolder={onToggleFolder}
-                      editingNoteId={editingNoteId}
-                      onSelectNote={onSelectNote}
-                      onStartNewSubfolder={onStartNewSubfolder}
-                      newFolderTarget={newFolderTarget}
-                      newFolderNameInput={newFolderNameInput}
-                      onChangeNewFolderName={onChangeNewFolderName}
-                      onSubmitNewFolder={onSubmitNewFolder}
-                      onCancelNewFolder={onCancelNewFolder}
-                      renamingFolderId={renamingFolderId}
-                      renameFolderInput={renameFolderInput}
-                      onStartRenameFolder={onStartRenameFolder}
-                      onChangeRenameFolder={onChangeRenameFolder}
-                      onSubmitRenameFolder={onSubmitRenameFolder}
-                      onCancelRenameFolder={onCancelRenameFolder}
-                      onStartNewCardInFolder={onStartNewCardInFolder}
-                      onDeleteFolder={onDeleteFolder}
-                      canEditFolderNode={canEditFolderNode}
-                      canDeleteFolderNode={canDeleteFolderNode}
-                      canMoveFolderNode={canMoveFolderNode}
-                      draggedNoteId={draggedNoteId}
-                      dragOverTargetKey={dragOverTargetKey}
-                      onDragEnterFolder={onDragEnterFolder}
-                      onDragOverTarget={onDragOverTarget}
-                      onDragLeaveTarget={onDragLeaveTarget}
-                      onDropOnFolder={onDropOnFolder}
-                      onDragStartNote={onDragStartNote}
-                      onDragEndNote={onDragEndAll}
-                      onDragStartFolder={onDragStartFolder}
-                      onDragEndFolder={onDragEndAll}
                     />
                   ))}
 
                   {tree.rootItems.map((note) => (
-                    <SidebarCardRow
-                      key={note.id}
-                      note={note}
-                      campaignId={campaignId}
-                      isSelected={editingNoteId === note.id}
-                      isDragging={draggedNoteId === note.id}
-                      onClick={onSelectNote}
-                      onDragStart={onDragStartNote}
-                      onDragEnd={onDragEndAll}
-                    />
+                    <SidebarCardRow key={note.id} note={note} />
                   ))}
 
                   {(draggedNoteId || draggedFolderId) && (

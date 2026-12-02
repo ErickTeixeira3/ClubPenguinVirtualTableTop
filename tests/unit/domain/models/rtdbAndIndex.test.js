@@ -1,4 +1,8 @@
 import { describe, expect, it } from "vitest";
+import {
+  MAX_DRAWING_TEXT_LENGTH,
+  MAX_TOKEN_LABEL_LENGTH
+} from "../../../../src/domain/constants.js";
 import { ERROR_CODES } from "../../../../src/domain/errors.js";
 import * as modelsBarrel from "../../../../src/domain/models/index.js";
 import {
@@ -306,6 +310,32 @@ describe("domain/models/token", () => {
       splitTokenDoc({ id: "t_split", kind: "free", ownerId: "gm1", hp: { current: 5, max: 5 }, showBarsToPlayers: true }).publicDoc.bars
     ).toEqual({ hpCurrent: 5, hpMax: 5, mpCurrent: null, mpMax: null });
   });
+
+  it("SEG-6: enforces MAX_TOKEN_LABEL_LENGTH and clamps projected PC labels safely", () => {
+    const exactLabel = normalizeToken({
+      id: "tok_ok",
+      kind: "free",
+      ownerId: "u1",
+      label: "A".repeat(MAX_TOKEN_LABEL_LENGTH)
+    });
+    expect(validateToken(exactLabel)).toEqual({ ok: true, errors: [] });
+
+    const oversizedLabel = normalizeToken({
+      id: "tok_bad",
+      kind: "free",
+      ownerId: "u1",
+      label: "A".repeat(MAX_TOKEN_LABEL_LENGTH + 1)
+    });
+    const res = validateToken(oversizedLabel);
+    expect(res.ok).toBe(false);
+    expect(res.errors.some((e) => e.code === ERROR_CODES.OUT_OF_RANGE && e.details?.field === "label")).toBe(true);
+
+    const projected = buildPcProjectionFromCharacter({
+      name: "P".repeat(MAX_TOKEN_LABEL_LENGTH + 40),
+      rev: 1
+    });
+    expect(projected.label.length).toBe(MAX_TOKEN_LABEL_LENGTH);
+  });
 });
 
 describe("domain/models/drawing", () => {
@@ -467,6 +497,34 @@ describe("domain/models/drawing", () => {
         fillColor: 1
       }).strokeColor
     ).toBe("");
+  });
+
+  it("SEG-6: enforces MAX_DRAWING_TEXT_LENGTH without capping long freehand strokes", () => {
+    const exactText = normalizeDrawing({
+      id: "txt_ok",
+      type: "text",
+      authorId: "u1",
+      text: "T".repeat(MAX_DRAWING_TEXT_LENGTH)
+    });
+    expect(validateDrawing(exactText)).toEqual({ ok: true, errors: [] });
+
+    const oversizedText = normalizeDrawing({
+      id: "txt_bad",
+      type: "text",
+      authorId: "u1",
+      text: "T".repeat(MAX_DRAWING_TEXT_LENGTH + 1)
+    });
+    const textRes = validateDrawing(oversizedText);
+    expect(textRes.ok).toBe(false);
+    expect(textRes.errors.some((e) => e.code === ERROR_CODES.OUT_OF_RANGE && e.details?.field === "text")).toBe(true);
+
+    const longStroke = normalizeDrawing({
+      id: "drw_long",
+      type: "stroke",
+      authorId: "u1",
+      points: Array.from({ length: 2000 }, (_, idx) => ({ x: idx * 3, y: idx }))
+    });
+    expect(validateDrawing(longStroke)).toEqual({ ok: true, errors: [] });
   });
 });
 

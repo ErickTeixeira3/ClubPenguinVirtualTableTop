@@ -1,4 +1,8 @@
-import { DRAWING_TYPES, LAYER_NAMES } from "../constants.js";
+import {
+  DRAWING_TYPES,
+  LAYER_NAMES,
+  MAX_DRAWING_TEXT_LENGTH
+} from "../constants.js";
 import { DEFAULT_COLORS } from "../defaults.js";
 import { AppError, ERROR_CODES, validationFail, validationOk } from "../errors.js";
 
@@ -400,6 +404,21 @@ export function validateDrawing(drawing) {
           ERROR_CODES.MISSING_REQUIRED_FIELD,
           "Text drawing text must be non-empty.",
           { field: "text" }
+        )
+      );
+    } else if (
+      typeof drawing.text === "string" &&
+      drawing.text.length > MAX_DRAWING_TEXT_LENGTH
+    ) {
+      errors.push(
+        new AppError(
+          ERROR_CODES.OUT_OF_RANGE,
+          `Text drawing text must be at most ${MAX_DRAWING_TEXT_LENGTH} characters.`,
+          {
+            field: "text",
+            maxLength: MAX_DRAWING_TEXT_LENGTH,
+            length: drawing.text.length
+          }
         )
       );
     }

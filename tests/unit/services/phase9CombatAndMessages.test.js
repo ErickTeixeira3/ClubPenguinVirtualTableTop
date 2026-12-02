@@ -854,4 +854,33 @@ describe("Fase 9 — speakerIdentity, chatMessageService, combatService e refere
       results: [{ tokenId: "tok_alive", hit: true, crit: false, fumble: false }]
     });
   });
+
+  it("SEG-6: sendTextChatMessage rejeita texto > 4000 chars em PT-BR antes da transação e sendSkillPingChatMessage trunca descrição longa", async () => {
+    fakeDb.writes.length = 0;
+    await expect(
+      sendTextChatMessage({
+        campaignId: "camp_1",
+        gmId: "gm1",
+        user: { uid: "p1", displayName: "Pingu" },
+        content: "x".repeat(4001)
+      })
+    ).rejects.toMatchObject({
+      code: ERROR_CODES.OUT_OF_RANGE,
+      message: expect.stringContaining("máximo 4000 caracteres")
+    });
+    expect(fakeDb.writes).toHaveLength(0);
+
+    const longDesc = "d".repeat(4200);
+    const ping = await sendSkillPingChatMessage({
+      campaignId: "camp_1",
+      gmId: "gm1",
+      user: { uid: "p1", displayName: "Pingu" },
+      skill: {
+        name: "Relato Épico",
+        description: longDesc,
+        trigger: "active"
+      }
+    });
+    expect(ping.content.length).toBe(4000);
+  });
 });

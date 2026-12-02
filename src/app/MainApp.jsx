@@ -43,6 +43,7 @@ import { useCharacters } from "../hooks/useCharacters";
 import { useChatRolls } from "../hooks/useChatRolls";
 import { useCompendium } from "../hooks/useCompendium";
 import { useCrossWindowSync } from "../hooks/useCrossWindowSync";
+import { useSheetModalProps } from "../hooks/useSheetModalProps.js";
 import { useFog } from "../hooks/useFog.js";
 import { useJournalNotes } from "../hooks/useJournalNotes";
 import { usePendingSagaRecovery } from "../hooks/usePendingSagaRecovery.js";
@@ -390,6 +391,30 @@ function MainAppInner({
     return charactersApi.characters.find((c) => c.id === openCharacterId) || null;
   }, [charactersApi.characters, openCharacterId]);
 
+  const handleCloseSheetModal = useCallback(
+    () => setOpenCharacterId(null),
+    [setOpenCharacterId]
+  );
+
+  const sheetModalProps = useSheetModalProps({
+    character: openedSheetCharacter,
+    campaignId,
+    members,
+    compendiumEntries: compendiumApi.entries,
+    canEdit: openedSheetCharacter
+      ? charactersApi.canEditCharacter(openedSheetCharacter)
+      : false,
+    isGM,
+    rollVisibility,
+    onChangeRollVisibility: setRollVisibility,
+    characterActions: charactersApi,
+    onExecuteRoll: handleExecuteSheetRoll,
+    onPingSkill: handlePingSkill,
+    onSpawnTokenOnMap: scenesApi.activeScene ? handleSpawnCharacterToken : null,
+    onStartAoeDemarcate: handleStartAoeDemarcate,
+    onClose: handleCloseSheetModal
+  });
+
   const handleSelectEmote = useCallback(
     async (emote) => {
       if (!emote) return;
@@ -714,38 +739,9 @@ function MainAppInner({
         </Suspense>
       )}
 
-      {openedSheetCharacter && (
+      {sheetModalProps && (
         <Suspense fallback={null}>
-          <CharacterSheetModal
-            character={openedSheetCharacter}
-            campaignId={campaignId}
-            members={members}
-            compendiumEntries={compendiumApi.entries}
-            canEdit={charactersApi.canEditCharacter(openedSheetCharacter)}
-            isGM={isGM}
-            rollVisibility={rollVisibility}
-            onChangeRollVisibility={setRollVisibility}
-            onUpdateCharacter={charactersApi.updateCharacter}
-            onRenameCharacter={charactersApi.renameCharacter}
-            onUpdateCharacterResource={charactersApi.updateCharacterResource}
-            onAddCharacterEntry={charactersApi.addCharacterEntry}
-            onUpdateCharacterEntry={charactersApi.updateCharacterEntry}
-            onRemoveCharacterEntry={charactersApi.removeCharacterEntry}
-            onReorderCharacterEntries={charactersApi.reorderCharacterEntries}
-            onSetHotbarSlot={charactersApi.setCharacterHotbarSlot}
-            onShareCharacter={charactersApi.shareCharacter}
-            onTransferCharacter={charactersApi.transferCharacter}
-            onConsumeCharacterItem={charactersApi.consumeCharacterItem}
-            onPullCompendiumEntry={charactersApi.pullCompendiumEntry}
-            onUploadCharacterImage={charactersApi.uploadCharacterImage}
-            onExecuteRoll={handleExecuteSheetRoll}
-            onPingSkill={handlePingSkill}
-            onSpawnTokenOnMap={
-              scenesApi.activeScene ? handleSpawnCharacterToken : null
-            }
-            onStartAoeDemarcate={handleStartAoeDemarcate}
-            onClose={() => setOpenCharacterId(null)}
-          />
+          <CharacterSheetModal {...sheetModalProps} />
         </Suspense>
       )}
 

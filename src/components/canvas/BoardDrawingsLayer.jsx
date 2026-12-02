@@ -1,6 +1,7 @@
 import { memo, useMemo } from "react";
 import { DRAWING_TYPES } from "../../domain/constants.js";
 import { pointsToSvgPath, rotatePoint } from "../../engines/geometry/index.js";
+import { CANVAS_TOOL_IDS, getToolStrategy } from "./toolRegistry.js";
 
 /**
  * Renderiza formas, traços livres e textos de uma camada específica (`map` | `objects` | `tokens`).
@@ -14,7 +15,7 @@ const BoardDrawingsLayer = memo(function BoardDrawingsLayer({
   widthPx,
   heightPx,
   drawings = [],
-  toolMode = "move",
+  toolMode = CANVAS_TOOL_IDS.MOVE,
   isAimingMode = false,
   selectedDrawingIds = [],
   selectedBounds = null,
@@ -31,8 +32,9 @@ const BoardDrawingsLayer = memo(function BoardDrawingsLayer({
   onEditText
 }) {
   const isActiveLayer = layerKey === effectiveLayer;
+  const toolStrategy = getToolStrategy(toolMode);
   const isInteractiveMode =
-    !isAimingMode && (toolMode === "move" || toolMode === "draw_select");
+    !isAimingMode && Boolean(toolStrategy.allowsDrawingSelection);
   const selectedSet = useMemo(() => new Set(selectedDrawingIds), [selectedDrawingIds]);
 
   const cx = selectedBounds ? selectedBounds.x + selectedBounds.w / 2 : 0;
@@ -324,7 +326,8 @@ const BoardDrawingsLayer = memo(function BoardDrawingsLayer({
 
           const canEditItem = isActiveLayer && !isAimingMode && canEditDrawing(item);
           const editablePointer =
-            canEditItem && (isInteractiveMode || toolMode === "draw_text");
+            canEditItem &&
+            (isInteractiveMode || Boolean(toolStrategy.allowsTextDoubleClick));
 
           return (
             <div

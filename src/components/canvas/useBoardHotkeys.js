@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { getToolStrategy } from "./toolRegistry.js";
 
 export function isEditableEventTarget(target) {
   if (!target) return false;
@@ -101,15 +102,8 @@ export function useBoardHotkeys({
         return;
       }
 
-      if (h.toolMode === "measure") {
-        if (e.key === "c" || e.key === "C" || e.key === "2") {
-          h.onSelectOrCycleCone?.();
-        } else if (e.key === "l" || e.key === "L" || e.key === "1") {
-          h.onSelectMeasureLine?.();
-        } else if (e.key === "o" || e.key === "O" || e.key === "3") {
-          h.onSelectMeasureCircle?.();
-        }
-      }
+      const toolStrategy = getToolStrategy(h.toolMode);
+      toolStrategy?.onHotkey?.(e.key, h);
     };
 
     const handleKeyUp = (e) => {

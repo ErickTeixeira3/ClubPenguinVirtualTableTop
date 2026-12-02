@@ -404,4 +404,20 @@ describe("Fase 10 UI — Chat paginado, ChatComposer, MESSAGE_RENDERERS e pop-up
     fireEvent.click(emoteBtn);
     expect(screen.queryByTitle("Rir")).toBeNull();
   });
+
+  it("SEG-6: ChatComposer aplica maxLength=4000 e restaura o texto se onSendText rejeitar", async () => {
+    const onSendText = vi.fn().mockRejectedValue(new Error("A mensagem pode ter no máximo 4000 caracteres."));
+    render(<ChatComposer variant="sidebar" onSendText={onSendText} />);
+
+    const input = screen.getByPlaceholderText("Mensagem ou /r 1d20+4...");
+    expect(input.getAttribute("maxLength")).toBe("4000");
+
+    fireEvent.change(input, { target: { value: "Texto que falhou ao enviar" } });
+    fireEvent.submit(input.closest("form"));
+
+    await waitFor(() => {
+      expect(notifyMocks.notifyError).toHaveBeenCalledTimes(1);
+    });
+    expect(input.value).toBe("Texto que falhou ao enviar");
+  });
 });

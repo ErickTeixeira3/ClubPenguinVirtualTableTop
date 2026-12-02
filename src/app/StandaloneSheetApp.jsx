@@ -14,6 +14,7 @@ import { useCompendium } from "../hooks/useCompendium";
 import { useCrossWindowSync } from "../hooks/useCrossWindowSync";
 import { usePendingSagaRecovery } from "../hooks/usePendingSagaRecovery.js";
 import { useSceneTokens } from "../hooks/useSceneTokens.js";
+import { useSheetModalProps } from "../hooks/useSheetModalProps.js";
 import { useStandaloneCharacter } from "../hooks/useStandaloneCharacter.js";
 import { useStandaloneChatActions } from "../hooks/useStandaloneChatActions.js";
 import { useTokenSecrets } from "../hooks/useTokenSecrets.js";
@@ -201,7 +202,24 @@ function StandaloneSheetAppInner({
     [broadcastAoeDemarcate]
   );
 
-  if (!standaloneApi.character) {
+  const sheetModalProps = useSheetModalProps({
+    character: standaloneApi.character,
+    campaignId,
+    members,
+    compendiumEntries,
+    canEdit: standaloneApi.canEdit,
+    isGM,
+    rollVisibility,
+    onChangeRollVisibility: setRollVisibility,
+    characterActions: standaloneApi,
+    onExecuteRoll: handleExecuteSheetRoll,
+    onPingSkill: handlePingSkill,
+    onSpawnTokenOnMap: activeSceneId ? handleSpawnCharacterToken : null,
+    onStartAoeDemarcate: handleStartAoeDemarcate,
+    isStandaloneWindow: true
+  });
+
+  if (!sheetModalProps) {
     return (
       <div
         style={{
@@ -225,34 +243,7 @@ function StandaloneSheetAppInner({
 
   return (
     <>
-      <CharacterSheetModal
-        character={standaloneApi.character}
-        campaignId={campaignId}
-        members={members}
-        compendiumEntries={compendiumEntries}
-        canEdit={standaloneApi.canEdit}
-        isGM={isGM}
-        rollVisibility={rollVisibility}
-        onChangeRollVisibility={setRollVisibility}
-        onUpdateCharacter={standaloneApi.updateCharacter}
-        onRenameCharacter={standaloneApi.renameCharacter}
-        onUpdateCharacterResource={standaloneApi.updateCharacterResource}
-        onAddCharacterEntry={standaloneApi.addCharacterEntry}
-        onUpdateCharacterEntry={standaloneApi.updateCharacterEntry}
-        onRemoveCharacterEntry={standaloneApi.removeCharacterEntry}
-        onReorderCharacterEntries={standaloneApi.reorderCharacterEntries}
-        onSetHotbarSlot={standaloneApi.setCharacterHotbarSlot}
-        onShareCharacter={standaloneApi.shareCharacter}
-        onTransferCharacter={standaloneApi.transferCharacter}
-        onConsumeCharacterItem={standaloneApi.consumeCharacterItem}
-        onPullCompendiumEntry={standaloneApi.pullCompendiumEntry}
-        onUploadCharacterImage={standaloneApi.uploadCharacterImage}
-        onExecuteRoll={handleExecuteSheetRoll}
-        onPingSkill={handlePingSkill}
-        onSpawnTokenOnMap={activeSceneId ? handleSpawnCharacterToken : null}
-        onStartAoeDemarcate={handleStartAoeDemarcate}
-        isStandaloneWindow={true}
-      />
+      <CharacterSheetModal {...sheetModalProps} />
 
       <SavingThrowCoordinator
         messages={savingThrowsApi.requestMessages}

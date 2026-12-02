@@ -619,7 +619,10 @@ service cloud.firestore {
             d.createdAt == request.time &&
             d.updatedAt == request.time &&
             isValidMessageSender(d.sender) &&
-            (d.type != 'text' || (d.content is string && d.content.size() > 0)) &&
+            (!('content' in d) || d.content == null ||
+              (d.content is string && d.content.size() <= 4000)) &&
+            (d.type != 'text' ||
+              (d.content is string && d.content.size() > 0 && d.content.size() <= 4000)) &&
             (d.type != 'emote' || (d.emote is map && d.emote.icon is string)) &&
             (d.type != 'skill_ping' || (d.skillPing is map && d.skillPing.name is string)) &&
             (d.type != 'roll' || isValidRollPayload(d.roll)) &&

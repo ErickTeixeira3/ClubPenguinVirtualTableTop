@@ -2,6 +2,7 @@ import { useTargetSelection } from "../../contexts/TargetSelectionContext.js";
 import CPButton from "../ui/CPButton.jsx";
 import { BOARD_Z_LAYERS } from "./boardConstants.js";
 import { useBoardToolsContext } from "./BoardToolsContext.js";
+import { getToolStrategy } from "./toolRegistry.js";
 
 /**
  * Placa flutuante da régua (dentro da superfície transformável).
@@ -85,13 +86,20 @@ export default function BoardHud({
   onDeleteSelected,
   onClearSelection
 }) {
-  const { toolMode, measureShape, coneAngle, setMeasureShape, setConeAngle } =
-    useBoardToolsContext();
+  const {
+    toolMode,
+    activeToolStrategy,
+    measureShape,
+    coneAngle,
+    setMeasureShape,
+    setConeAngle
+  } = useBoardToolsContext();
   const { targetedTokens, toggleTarget, clearTargets } = useTargetSelection();
+  const activeStrategy = activeToolStrategy || getToolStrategy(toolMode);
 
   return (
     <>
-      {toolMode === "measure" && (
+      {activeStrategy.showsMeasureHud && (
         <div
           onMouseDown={(e) => e.stopPropagation()}
           style={{

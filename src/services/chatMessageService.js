@@ -16,6 +16,7 @@ import {
   CHAT_PAGE_SIZE,
   HIT_EVALUATION_STATUS,
   ID_PREFIXES,
+  MAX_MESSAGE_CONTENT_LENGTH,
   MESSAGE_STATUS,
   MESSAGE_TYPES,
   MESSAGE_VISIBILITY,
@@ -60,6 +61,16 @@ function assertRequiredString(value, field) {
     );
   }
   return value.trim();
+}
+
+function assertValidMessageContent(rawContent) {
+  if (typeof rawContent === "string" && rawContent.length > MAX_MESSAGE_CONTENT_LENGTH) {
+    throw new AppError(
+      ERROR_CODES.OUT_OF_RANGE,
+      `A mensagem pode ter no máximo ${MAX_MESSAGE_CONTENT_LENGTH} caracteres.`,
+      { field: "content", maxLength: MAX_MESSAGE_CONTENT_LENGTH, length: rawContent.length }
+    );
+  }
 }
 
 function buildMessageAudience({ visibility, gmId, senderUid, visibleTo }) {
@@ -110,6 +121,7 @@ export async function createChatMessage({
 }) {
   assertClientUpToDate();
   const cleanCampaignId = assertRequiredString(campaignId, "campaignId");
+  assertValidMessageContent(content);
   const cleanSender = toMessageSender(sender);
   assertRequiredString(cleanSender.uid, "sender.uid");
   const resolvedMessageId = messageId || createId(ID_PREFIXES.MESSAGE);
@@ -263,6 +275,7 @@ function sendTextMessage(options) {
   if (!content) {
     throw new AppError(ERROR_CODES.MISSING_REQUIRED_FIELD, "Digite uma mensagem.");
   }
+  assertValidMessageContent(content);
   return createChatMessage({ ...options, type: MESSAGE_TYPES.TEXT, content });
 }
 
@@ -275,11 +288,21 @@ function sendEmoteMessage(options) {
 }
 
 function sendSkillPingMessage(options) {
+  const hasExplicitContent =
+    typeof options?.content === "string" && options.content.length > 0;
+  const fallbackDescription =
+    options?.skillPing?.description || options?.skill?.description || "";
+  const derivedContent = hasExplicitContent
+    ? options.content
+    : typeof fallbackDescription === "string" &&
+        fallbackDescription.length > MAX_MESSAGE_CONTENT_LENGTH
+      ? fallbackDescription.slice(0, MAX_MESSAGE_CONTENT_LENGTH)
+      : fallbackDescription;
   return createChatMessage({
     ...options,
     type: MESSAGE_TYPES.SKILL_PING,
     skillPing: options?.skillPing || options?.skill || null,
-    content: options?.content || options?.skillPing?.description || options?.skill?.description || ""
+    content: derivedContent
   });
 }
 

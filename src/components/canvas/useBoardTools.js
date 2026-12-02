@@ -1,9 +1,15 @@
 import { useCallback, useMemo, useReducer } from "react";
 import { LAYER_NAMES } from "../../domain/constants.js";
 import { DEFAULT_COLORS } from "../../domain/defaults.js";
+import {
+  CANVAS_TOOL_GROUPS,
+  CANVAS_TOOL_IDS,
+  getToolStrategy,
+  isToolInGroup
+} from "./toolRegistry.js";
 
 export const INITIAL_BOARD_TOOLS_STATE = Object.freeze({
-  toolMode: "move",
+  toolMode: CANVAS_TOOL_IDS.MOVE,
   openFlyout: null,
   leftToolbarCollapsed: false,
   gmLayer: LAYER_NAMES.TOKENS,
@@ -91,12 +97,9 @@ export function useBoardTools({ isGM = false } = {}) {
   const [state, dispatch] = useReducer(boardToolsReducer, INITIAL_BOARD_TOOLS_STATE);
 
   const effectiveLayer = isGM ? state.gmLayer : LAYER_NAMES.TOKENS;
-  const isDrawToolActive =
-    state.toolMode === "draw_pencil" ||
-    state.toolMode === "draw_select" ||
-    state.toolMode === "draw_text" ||
-    state.toolMode === "draw_circle" ||
-    state.toolMode === "draw_rect";
+  const activeToolStrategy = getToolStrategy(state.toolMode);
+  const isDrawToolActive = isToolInGroup(state.toolMode, CANVAS_TOOL_GROUPS.DRAW);
+  const isFogToolActive = isToolInGroup(state.toolMode, CANVAS_TOOL_GROUPS.FOG);
 
   const setToolMode = useCallback(
     (payload, { closeFlyout = false } = {}) =>
@@ -162,7 +165,9 @@ export function useBoardTools({ isGM = false } = {}) {
     () => ({
       ...state,
       effectiveLayer,
+      activeToolStrategy,
       isDrawToolActive,
+      isFogToolActive,
       setToolMode,
       toggleFlyout,
       setOpenFlyout,
@@ -180,7 +185,9 @@ export function useBoardTools({ isGM = false } = {}) {
     [
       state,
       effectiveLayer,
+      activeToolStrategy,
       isDrawToolActive,
+      isFogToolActive,
       setToolMode,
       toggleFlyout,
       setOpenFlyout,

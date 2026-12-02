@@ -1559,4 +1559,47 @@ describe("B7 & D-DER-3 — contenção, sagas e avaliação híbrida", () => {
     );
     await assertSucceeds(validBatch.commit());
   });
+
+  it("SEG-6: aplica teto de 4000 caracteres em messages.content para texto e outras mensagens", async () => {
+    const p1Fs = fsAs("p1");
+
+    await assertSucceeds(
+      createAtomic(
+        p1Fs,
+        "msg_text_4000_ok",
+        1,
+        message("p1", 1, {
+          type: "text",
+          content: "a".repeat(4000),
+          roll: null
+        })
+      )
+    );
+
+    await assertFails(
+      createAtomic(
+        p1Fs,
+        "msg_text_4001_fail",
+        2,
+        message("p1", 2, {
+          type: "text",
+          content: "a".repeat(4001),
+          roll: null
+        })
+      )
+    );
+
+    await assertFails(
+      createAtomic(
+        p1Fs,
+        "msg_roll_4001_fail",
+        2,
+        message("p1", 2, {
+          type: "roll",
+          content: "b".repeat(4001),
+          roll: roll()
+        })
+      )
+    );
+  });
 });

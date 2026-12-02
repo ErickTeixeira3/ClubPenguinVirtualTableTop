@@ -207,6 +207,7 @@ export {
   validateTokenSecret,
   projectPublicBars,
   resolveCharacterTokenImage,
+  clampTokenLabel,
   buildPcProjectionFromCharacter,
   splitTokenDoc,
   combineToken,

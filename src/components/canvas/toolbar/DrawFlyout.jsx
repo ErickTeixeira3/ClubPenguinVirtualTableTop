@@ -2,11 +2,19 @@ import CPButton from "../../ui/CPButton.jsx";
 import { DRAW_COLORS } from "../boardConstants.js";
 import { useBoardToolsContext } from "../BoardToolsContext.js";
 import ColorSwatchGrid from "../ColorSwatchGrid.jsx";
+import {
+  CANVAS_TOOL_GROUPS,
+  getToolStrategy,
+  getToolsByGroup
+} from "../toolRegistry.js";
 import FlyoutButton from "./FlyoutButton.jsx";
+
+const DRAW_TOOLS = getToolsByGroup(CANVAS_TOOL_GROUPS.DRAW);
 
 export default function DrawFlyout({ isGM = false, onRequestClearAllDrawings }) {
   const {
     toolMode,
+    activeToolStrategy,
     drawFontSize,
     shapeHasFill,
     shapeFillColor,
@@ -21,51 +29,26 @@ export default function DrawFlyout({ isGM = false, onRequestClearAllDrawings }) 
     setOpenFlyout
   } = useBoardToolsContext();
 
+  const activeStrategy = activeToolStrategy || getToolStrategy(toolMode);
+
   return (
     <div
       className="vtt-tool-flyout vtt-tool-flyout-draw"
       data-wheel-ignore="true"
       onMouseDown={(e) => e.stopPropagation()}
     >
-      <FlyoutButton
-        active={toolMode === "draw_pencil"}
-        onClick={() => setToolMode("draw_pencil")}
-      >
-        ✏️ Lápis
-      </FlyoutButton>
+      {DRAW_TOOLS.map((tool) => (
+        <FlyoutButton
+          key={tool.id}
+          active={toolMode === tool.id}
+          style={tool.buttonStyle}
+          onClick={() => setToolMode(tool.id)}
+        >
+          {tool.label}
+        </FlyoutButton>
+      ))}
 
-      <FlyoutButton
-        active={toolMode === "draw_circle"}
-        onClick={() => setToolMode("draw_circle")}
-      >
-        ⭕ Círculo
-      </FlyoutButton>
-
-      <FlyoutButton
-        active={toolMode === "draw_rect"}
-        onClick={() => setToolMode("draw_rect")}
-      >
-        ⬛ Quadrado
-      </FlyoutButton>
-
-      <FlyoutButton
-        active={toolMode === "draw_select"}
-        onClick={() => setToolMode("draw_select")}
-      >
-        ⬚ Selecionar Área
-      </FlyoutButton>
-
-      <FlyoutButton
-        active={toolMode === "draw_text"}
-        style={{
-          fontFamily: '"Comic Sans MS", "Comic Sans", cursive, sans-serif'
-        }}
-        onClick={() => setToolMode("draw_text")}
-      >
-        🔤 Texto
-      </FlyoutButton>
-
-      {toolMode === "draw_text" && (
+      {activeStrategy.supportsFontSize && (
         <div
           style={{
             display: "flex",
@@ -96,7 +79,7 @@ export default function DrawFlyout({ isGM = false, onRequestClearAllDrawings }) 
         </div>
       )}
 
-      {(toolMode === "draw_circle" || toolMode === "draw_rect") && (
+      {activeStrategy.supportsShapeFill && (
         <div
           style={{
             display: "flex",
@@ -138,7 +121,7 @@ export default function DrawFlyout({ isGM = false, onRequestClearAllDrawings }) 
         </div>
       )}
 
-      {toolMode !== "draw_select" && (
+      {activeStrategy.supportsColorPicker && (
         <div
           style={{
             paddingTop: "4px",
@@ -158,9 +141,7 @@ export default function DrawFlyout({ isGM = false, onRequestClearAllDrawings }) 
         </div>
       )}
 
-      {(toolMode === "draw_pencil" ||
-        toolMode === "draw_circle" ||
-        toolMode === "draw_rect") && (
+      {activeStrategy.supportsStrokeWidth && (
         <div style={{ display: "flex", gap: "4px", paddingTop: "4px" }}>
           {[2, 4, 8].map((w) => (
             <CPButton

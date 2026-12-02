@@ -1,7 +1,10 @@
 import { useMemo, useState } from "react";
 import { useAuth } from "../../contexts/AuthContext";
 import { useMembers } from "../../contexts/MembersContext";
-import { ROLL_KINDS } from "../../domain/constants.js";
+import {
+  MAX_MESSAGE_CONTENT_LENGTH,
+  ROLL_KINDS
+} from "../../domain/constants.js";
 import { resolveSpeakerIdentity } from "../../domain/speakerIdentity.js";
 import { parseChatInput } from "../../engines/chat/index.js";
 import { useMediaUrl } from "../../hooks/useMediaUrl";
@@ -90,6 +93,7 @@ export default function ChatComposer({
       return;
     }
 
+    const submittedText = text;
     setText("");
     const targetCharacter =
       variant === "dock"
@@ -122,6 +126,7 @@ export default function ChatComposer({
       });
       onAfterTextSent?.();
     } catch (err) {
+      setText((prev) => (prev === "" ? submittedText : prev));
       notifyError(err, "Não foi possível enviar a mensagem.");
     }
   };
@@ -133,6 +138,7 @@ export default function ChatComposer({
           type="text"
           className="cp-dock-chat-input"
           placeholder="Falar ou /r 1d20+4..."
+          maxLength={MAX_MESSAGE_CONTENT_LENGTH}
           value={text}
           onChange={(e) => setText(e.target.value)}
         />
@@ -234,6 +240,7 @@ export default function ChatComposer({
           className="cp-input"
           style={{ padding: "8px 10px", fontSize: "13px" }}
           placeholder="Mensagem ou /r 1d20+4..."
+          maxLength={MAX_MESSAGE_CONTENT_LENGTH}
           value={text}
           onChange={(e) => setText(e.target.value)}
         />

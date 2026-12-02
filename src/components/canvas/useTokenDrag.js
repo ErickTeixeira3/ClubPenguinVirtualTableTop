@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { METERS_PER_CELL } from "../../domain/constants.js";
 import { computeMoveDistanceMeters } from "../../engines/geometry/index.js";
 import { useTurnPolicy } from "../../contexts/TurnPolicyContext.js";
+import { CANVAS_TOOL_IDS, getToolStrategy } from "./toolRegistry.js";
 
 /**
  * Gerencia arraste de tokens (individual ou multi-seleção) consultando exclusivamente
@@ -11,7 +12,7 @@ export function useTokenDrag({
   tokens = [],
   selectedTokenIds = [],
   effectiveLayer = "tokens",
-  toolMode = "move",
+  toolMode = CANVAS_TOOL_IDS.MOVE,
   isGM = false,
   canControlToken,
   grid,
@@ -53,7 +54,7 @@ export function useTokenDrag({
 
   const startTokenDrag = useCallback(
     (boardPt, token) => {
-      if (toolMode !== "move") return;
+      if (!getToolStrategy(toolMode).allowsTokenInteraction) return;
       const tokenLayer = token.layer || "tokens";
       if (tokenLayer !== effectiveLayer) return;
 

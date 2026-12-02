@@ -15,6 +15,8 @@ vi.mock("../../../src/services/mediaService.js", () => ({
 const {
   CHARACTER_TYPES,
   LAYER_NAMES,
+  MAX_DRAWING_TEXT_LENGTH,
+  MAX_TOKEN_LABEL_LENGTH,
   MIN_FOG_AREA_PX,
   PING_KINDS,
   PING_LIFETIME_MS,
@@ -935,5 +937,110 @@ describe("Fase 8 — drawingService (INT-19 multi-caminho), pingService (onDisco
     });
     expect(stroke.authorName).toBe("Pinguim");
     expect(JSON.stringify(fakeDb.writes)).not.toContain("segredo@exemplo.com");
+  });
+
+  it("SEG-6: tokenService e drawingService aplicam limites PT-BR consistentes e spawnCharacterToken trunca nomes longos", async () => {
+    const oversizedLabel = "L".repeat(MAX_TOKEN_LABEL_LENGTH + 1);
+    const oversizedText = "T".repeat(MAX_DRAWING_TEXT_LENGTH + 1);
+    const existingToken = {
+      id: "tok_seg6",
+      kind: TOKEN_KINDS.FREE,
+      ownerId: "p1",
+      controlledBy: { p1: true },
+      layer: LAYER_NAMES.TOKENS,
+      hidden: false,
+      label: "Inicial",
+      image: { mediaId: null, url: null },
+      x: 10,
+      y: 20,
+      sizeInCells: 1,
+      rotation: 0,
+      ringColor: "#3090f0",
+      showName: true,
+      bars: null,
+      rev: 1
+    };
+
+    await expect(
+      tokenService.updateTokenEditable({
+        campaignId: "camp1",
+        sceneId: "sc1",
+        token: existingToken,
+        patch: { label: oversizedLabel },
+        user: { uid: "p1" }
+      })
+    ).rejects.toMatchObject({
+      code: ERROR_CODES.OUT_OF_RANGE,
+      message: expect.stringContaining(`máximo ${MAX_TOKEN_LABEL_LENGTH} caracteres`)
+    });
+
+    await expect(
+      tokenService.updateTokenAdmin({
+        campaignId: "camp1",
+        sceneId: "sc1",
+        token: existingToken,
+        patch: { label: oversizedLabel },
+        user: { uid: "gm1" },
+        isGM: true
+      })
+    ).rejects.toMatchObject({
+      code: ERROR_CODES.OUT_OF_RANGE,
+      message: expect.stringContaining(`máximo ${MAX_TOKEN_LABEL_LENGTH} caracteres`)
+    });
+
+    await expect(
+      tokenService.createFreeToken({
+        campaignId: "camp1",
+        sceneId: "sc1",
+        user: { uid: "p1" },
+        data: { label: oversizedLabel }
+      })
+    ).rejects.toMatchObject({
+      code: ERROR_CODES.OUT_OF_RANGE,
+      message: expect.stringContaining(`máximo ${MAX_TOKEN_LABEL_LENGTH} caracteres`)
+    });
+
+    // spawnCharacterToken trunca com segurança para PC e NPC cujo nome exceda 120 chars
+    const spawnedNpc = await tokenService.spawnCharacterToken({
+      campaignId: "camp1",
+      campaign: { gmId: "gm1" },
+      scene: { id: "sc1", grid: { cellSizePx: 64 } },
+      char: {
+        id: "npc_long",
+        type: CHARACTER_TYPES.NPC,
+        ownerId: "gm1",
+        name: "N".repeat(MAX_TOKEN_LABEL_LENGTH + 30)
+      },
+      user: { uid: "gm1" },
+      isGM: true
+    });
+    expect(spawnedNpc.label.length).toBe(MAX_TOKEN_LABEL_LENGTH);
+
+    await expect(
+      drawingService.addTextItem({
+        campaignId: "camp1",
+        sceneId: "sc1",
+        text: oversizedText,
+        x: 10,
+        y: 20,
+        user: { uid: "p1" }
+      })
+    ).rejects.toMatchObject({
+      code: ERROR_CODES.OUT_OF_RANGE,
+      message: expect.stringContaining(`máximo ${MAX_DRAWING_TEXT_LENGTH} caracteres`)
+    });
+
+    await expect(
+      drawingService.updateTextItem({
+        campaignId: "camp1",
+        sceneId: "sc1",
+        drawingId: "txt_1",
+        updates: { text: oversizedText },
+        user: { uid: "p1" }
+      })
+    ).rejects.toMatchObject({
+      code: ERROR_CODES.OUT_OF_RANGE,
+      message: expect.stringContaining(`máximo ${MAX_DRAWING_TEXT_LENGTH} caracteres`)
+    });
   });
 });

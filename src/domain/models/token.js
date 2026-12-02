@@ -1,5 +1,6 @@
 import {
   LAYER_NAMES,
+  MAX_TOKEN_LABEL_LENGTH,
   RECENT_OPS_LIMIT,
   TOKEN_KINDS,
   UNSAFE_KEYS
@@ -366,6 +367,21 @@ export function validateToken(token) {
         { field: "label" }
       )
     );
+  } else if (
+    typeof token.label === "string" &&
+    token.label.length > MAX_TOKEN_LABEL_LENGTH
+  ) {
+    errors.push(
+      new AppError(
+        ERROR_CODES.OUT_OF_RANGE,
+        `Token label must be at most ${MAX_TOKEN_LABEL_LENGTH} characters.`,
+        {
+          field: "label",
+          maxLength: MAX_TOKEN_LABEL_LENGTH,
+          length: token.label.length
+        }
+      )
+    );
   }
 
   const imgRes = validateImageRef(token.image, { fieldName: "image" });
@@ -727,6 +743,14 @@ export function resolveCharacterTokenImage(character) {
   return normalizeImageRef(character.avatar);
 }
 
+export function clampTokenLabel(rawLabel) {
+  const cleaned = trimOrNull(rawLabel) ?? DEFAULT_NAMES.token;
+  if (cleaned.length <= MAX_TOKEN_LABEL_LENGTH) {
+    return cleaned;
+  }
+  return cleaned.slice(0, MAX_TOKEN_LABEL_LENGTH).trim() || DEFAULT_NAMES.token;
+}
+
 export function buildPcProjectionFromCharacter(character) {
   if (!isPlainRecord(character)) {
     return null;
@@ -753,8 +777,10 @@ export function buildPcProjectionFromCharacter(character) {
     ? Math.max(1, Math.min(8, rawSize))
     : 1;
 
+  const label = clampTokenLabel(character.name);
+
   return {
-    label: trimOrNull(character.name) ?? DEFAULT_NAMES.token,
+    label,
     image: toImageRefDoc(resolveCharacterTokenImage(character)),
     bars,
     ringColor: trimOrNull(character.cardColor) ?? DEFAULT_COLORS.tokenRing,

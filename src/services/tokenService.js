@@ -12,6 +12,7 @@ import {
   DEFAULT_MAP_DIMENSIONS,
   ID_PREFIXES,
   LAYER_NAMES,
+  MAX_TOKEN_LABEL_LENGTH,
   RESOURCE_KEYS,
   TOKEN_KINDS,
   TOKEN_MOVE_THROTTLE_MS
@@ -25,6 +26,7 @@ import {
 } from "../domain/defaults.js";
 import { AppError, ERROR_CODES } from "../domain/errors.js";
 import {
+  clampTokenLabel,
   normalizeImageRef,
   normalizeToken,
   normalizeTokenSecret,
@@ -320,6 +322,19 @@ export async function readSceneTokensSnapshot({
   return { publicTokens, hiddenTokens };
 }
 
+function assertValidTokenLabel(rawLabel) {
+  if (typeof rawLabel !== "string") return "";
+  const clean = rawLabel.trim();
+  if (clean.length > MAX_TOKEN_LABEL_LENGTH) {
+    throw new AppError(
+      ERROR_CODES.OUT_OF_RANGE,
+      `O rótulo do token pode ter no máximo ${MAX_TOKEN_LABEL_LENGTH} caracteres.`,
+      { field: "label", maxLength: MAX_TOKEN_LABEL_LENGTH, length: clean.length }
+    );
+  }
+  return clean;
+}
+
 export async function spawnCharacterToken({
   campaignId,
   campaign,
@@ -413,7 +428,7 @@ export async function spawnCharacterToken({
       controlledBy,
       layer: LAYER_NAMES.TOKENS,
       hidden,
-      label: char.name || DEFAULT_NAMES.token,
+      label: clampTokenLabel(char.name),
       image: charImage,
       x: startX,
       y: startY,
@@ -534,6 +549,9 @@ export async function createFreeToken({
     throw secretCheck.errors[0];
   }
 
+  const rawFreeLabel = data.label ?? data.name ?? DEFAULT_NAMES.token;
+  assertValidTokenLabel(rawFreeLabel);
+
   const normalizedToken = normalizeToken(
     {
       id: tokenId,
@@ -543,7 +561,7 @@ export async function createFreeToken({
       controlledBy,
       layer,
       hidden,
-      label: data.label ?? data.name ?? DEFAULT_NAMES.token,
+      label: rawFreeLabel,
       image,
       x: data.x ?? 0,
       y: data.y ?? 0,
@@ -667,7 +685,7 @@ export async function updateTokenEditable({
 
   const updates = {};
   if ("label" in patch) {
-    const clean = typeof patch.label === "string" ? patch.label.trim() : "";
+    const clean = assertValidTokenLabel(patch.label);
     updates.label = clean || null;
   }
   if ("image" in patch) {
@@ -739,6 +757,10 @@ export async function updateTokenAdmin({
   }
   if (!campaignId || !sceneId || !token?.id || !user?.uid) {
     return null;
+  }
+
+  if ("label" in patch) {
+    assertValidTokenLabel(patch.label);
   }
 
   let nextSecret = currentSecret ? normalizeTokenSecret(currentSecret) : null;

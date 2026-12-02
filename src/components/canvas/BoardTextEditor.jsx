@@ -1,3 +1,4 @@
+import { MAX_DRAWING_TEXT_LENGTH } from "../../domain/constants.js";
 import CPButton from "../ui/CPButton.jsx";
 import { BOARD_Z_LAYERS, DRAW_COLORS } from "./boardConstants.js";
 import ColorSwatchGrid from "./ColorSwatchGrid.jsx";
@@ -112,6 +113,7 @@ export default function BoardTextEditor({
 
       <textarea
         autoFocus
+        maxLength={MAX_DRAWING_TEXT_LENGTH}
         value={editor.text}
         onChange={(e) => onChange({ ...editor, text: e.target.value })}
         onKeyDown={(e) => {

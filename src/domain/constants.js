@@ -31,6 +31,9 @@ export const DEFAULT_MAP_DIMENSIONS = deepFreeze({
 });
 export const CHAT_PAGE_SIZE = 50;
 export const RECENT_OPS_LIMIT = 200;
+export const MAX_MESSAGE_CONTENT_LENGTH = 4000;
+export const MAX_TOKEN_LABEL_LENGTH = 120;
+export const MAX_DRAWING_TEXT_LENGTH = 1000;
 
 export const ROLL_KINDS = deepFreeze({
   ATTACK: "attack",

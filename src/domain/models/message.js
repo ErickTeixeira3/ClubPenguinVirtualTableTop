@@ -2,6 +2,7 @@ import { assertAudience, computeAudience } from "../audience.js";
 import {
   EFFECT_TYPES,
   HIT_EVALUATION_STATUS,
+  MAX_MESSAGE_CONTENT_LENGTH,
   MESSAGE_STATUS,
   MESSAGE_TYPES,
   MESSAGE_VISIBILITY,
@@ -532,6 +533,23 @@ export function validateMessage(message) {
         ERROR_CODES.MISSING_REQUIRED_FIELD,
         "Message opId is required when status is pending.",
         { field: "opId" }
+      )
+    );
+  }
+
+  if (
+    typeof message.content === "string" &&
+    message.content.length > MAX_MESSAGE_CONTENT_LENGTH
+  ) {
+    errors.push(
+      new AppError(
+        ERROR_CODES.OUT_OF_RANGE,
+        `Message content must be at most ${MAX_MESSAGE_CONTENT_LENGTH} characters.`,
+        {
+          field: "content",
+          maxLength: MAX_MESSAGE_CONTENT_LENGTH,
+          length: message.content.length
+        }
       )
     );
   }

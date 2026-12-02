@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Z_LAYERS } from "../ui/zLayers.js";
 import { FOLDER_DOMAINS, NOTE_SCOPES } from "../../domain/constants.js";
 import { canDeleteResource, canEditResource } from "../../domain/permissions.js";
@@ -8,6 +8,7 @@ import { notifyError } from "../../hooks/useNotifications";
 import ConfirmDeleteModal from "../ui/ConfirmDeleteModal";
 import JournalGraphWebView from "./JournalGraphWebView";
 import JournalSidebar from "./JournalSidebar";
+import { JournalSidebarContext } from "./JournalSidebarContext.js";
 import NoteEditorModal from "./NoteEditorModal";
 import {
   matchesJournalScopeFilter,
@@ -73,19 +74,28 @@ export default function JournalWorkspace({
     [accessibleFolders]
   );
 
-  const canEditFolderNode = (folder) => {
-    if (!folder?.id) return false;
-    if (typeof canEditFolder === "function") return Boolean(canEditFolder(folder));
-    return canEditResource(folder, { uid: currentUserId, isGM });
-  };
+  const canEditFolderNode = useCallback(
+    (folder) => {
+      if (!folder?.id) return false;
+      if (typeof canEditFolder === "function") return Boolean(canEditFolder(folder));
+      return canEditResource(folder, { uid: currentUserId, isGM });
+    },
+    [canEditFolder, currentUserId, isGM]
+  );
 
-  const canDeleteFolderNode = (folder) => {
-    if (!folder?.id) return Boolean(isGM);
-    if (typeof canDeleteFolder === "function") return Boolean(canDeleteFolder(folder));
-    return canDeleteResource(folder, { uid: currentUserId, isGM });
-  };
+  const canDeleteFolderNode = useCallback(
+    (folder) => {
+      if (!folder?.id) return Boolean(isGM);
+      if (typeof canDeleteFolder === "function") return Boolean(canDeleteFolder(folder));
+      return canDeleteResource(folder, { uid: currentUserId, isGM });
+    },
+    [canDeleteFolder, currentUserId, isGM]
+  );
 
-  const canMoveFolderNode = (folder) => canDeleteFolderNode(folder);
+  const canMoveFolderNode = useCallback(
+    (folder) => canDeleteFolderNode(folder),
+    [canDeleteFolderNode]
+  );
 
   const {
     draggedNoteId,
@@ -112,49 +122,48 @@ export default function JournalWorkspace({
     notifyError
   });
 
-  const handleRequestDeleteFolder = (folder, typeKey) => {
+  const handleRequestDeleteFolder = useCallback((folder, typeKey) => {
     if (!folder) return;
     setFolderToDelete({
       id: folder.id,
       typeKey,
       name: folder.name || "Pasta"
     });
-  };
+  }, []);
 
-  const toggleCategory = (typeKey) => {
+  const toggleCategory = useCallback((typeKey) => {
     setCollapsedCategories((prev) => ({
       ...prev,
       [typeKey]: !prev[typeKey]
     }));
-  };
+  }, []);
 
-  const toggleFolder = (folderKey) => {
+  const toggleFolder = useCallback((folderKey) => {
     setCollapsedFolders((prev) => ({
       ...prev,
       [folderKey]: !prev[folderKey]
     }));
-  };
+  }, []);
 
-  const handleStartNewSubfolder = (
-    typeKey,
-    parentId = null,
-    folderKeyToExpand = null
-  ) => {
-    setNewFolderTarget({ typeKey, parentId: parentId || null });
-    setNewFolderNameInput("");
-    setCollapsedCategories((prev) => ({
-      ...prev,
-      [typeKey]: false
-    }));
-    if (folderKeyToExpand) {
-      setCollapsedFolders((prev) => ({
+  const handleStartNewSubfolder = useCallback(
+    (typeKey, parentId = null, folderKeyToExpand = null) => {
+      setNewFolderTarget({ typeKey, parentId: parentId || null });
+      setNewFolderNameInput("");
+      setCollapsedCategories((prev) => ({
         ...prev,
-        [folderKeyToExpand]: false
+        [typeKey]: false
       }));
-    }
-  };
+      if (folderKeyToExpand) {
+        setCollapsedFolders((prev) => ({
+          ...prev,
+          [folderKeyToExpand]: false
+        }));
+      }
+    },
+    []
+  );
 
-  const handleSubmitNewFolder = async () => {
+  const handleSubmitNewFolder = useCallback(async () => {
     if (!newFolderTarget) return;
     const rawName = newFolderNameInput.trim();
     const validation = validateFolderName(rawName);
@@ -191,14 +200,23 @@ export default function JournalWorkspace({
     }
     setNewFolderNameInput("");
     setNewFolderTarget(null);
-  };
+  }, [
+    newFolderTarget,
+    newFolderNameInput,
+    activeScopeTab,
+    isGM,
+    selectedPlayerUid,
+    currentUserId,
+    foldersById,
+    onCreateFolder
+  ]);
 
-  const handleStartRenameFolder = (folder) => {
+  const handleStartRenameFolder = useCallback((folder) => {
     setRenamingFolderId(folder.id);
     setRenameFolderInput(folder.name || "");
-  };
+  }, []);
 
-  const handleSubmitRenameFolder = async () => {
+  const handleSubmitRenameFolder = useCallback(async () => {
     if (!renamingFolderId) return;
     const folder = foldersById.get(renamingFolderId);
     const trimmed = renameFolderInput.trim();
@@ -217,7 +235,7 @@ export default function JournalWorkspace({
       setRenamingFolderId(null);
       setRenameFolderInput("");
     }
-  };
+  }, [renamingFolderId, foldersById, renameFolderInput, onRenameFolder]);
 
   const playersList = useMemo(() => {
     const entries = (Array.isArray(members) ? members : []).map((member) => ({
@@ -319,6 +337,145 @@ export default function JournalWorkspace({
     currentUserId
   });
 
+  const handleStartNewCard = useCallback(() => {
+    setDefaultTypeForNewNote(null);
+    setDefaultFolderIdForNewNote("");
+    setCreatingNote(true);
+  }, []);
+
+  const handleCollapsePanel = useCallback(() => {
+    setLeftPanelCollapsed(true);
+  }, []);
+
+  const handleSelectNote = useCallback((note) => {
+    setEditingNote(note);
+  }, []);
+
+  const handleCancelNewFolder = useCallback(() => {
+    setNewFolderTarget(null);
+  }, []);
+
+  const handleCancelRenameFolder = useCallback(() => {
+    setRenamingFolderId(null);
+    setRenameFolderInput("");
+  }, []);
+
+  const handleStartNewCardInFolder = useCallback((tKey, folderId) => {
+    setDefaultTypeForNewNote(tKey);
+    setDefaultFolderIdForNewNote(folderId || "");
+    setCreatingNote(true);
+  }, []);
+
+  const handleDragStartNote = useCallback(
+    (note) => setDraggedNoteId(note.id),
+    [setDraggedNoteId]
+  );
+
+  const handleDragStartFolder = useCallback(
+    (folder) => setDraggedFolderId(folder.id),
+    [setDraggedFolderId]
+  );
+
+  const sidebarContextValue = useMemo(
+    () => ({
+      leftPanelCollapsed,
+      searchQuery,
+      onChangeSearchQuery: setSearchQuery,
+      onStartNewCard: handleStartNewCard,
+      onCollapsePanel: handleCollapsePanel,
+      isGM,
+      activeScopeTab,
+      totalNotesCount: accessibleNotes.length,
+      selectedPlayerUid,
+      playersList,
+      onChangeScopeTab: setActiveScopeTab,
+      onChangeSelectedPlayerUid: setSelectedPlayerUid,
+      scopedNotes,
+      accessibleFolders,
+      scopeFilterContext,
+      campaignId,
+      collapsedCategories,
+      onToggleCategory: toggleCategory,
+      collapsedFolders,
+      onToggleFolder: toggleFolder,
+      editingNoteId: editingNote?.id,
+      onSelectNote: handleSelectNote,
+      newFolderTarget,
+      newFolderNameInput,
+      onChangeNewFolderName: setNewFolderNameInput,
+      onSubmitNewFolder: handleSubmitNewFolder,
+      onCancelNewFolder: handleCancelNewFolder,
+      onStartNewSubfolder: handleStartNewSubfolder,
+      renamingFolderId,
+      renameFolderInput,
+      onStartRenameFolder: handleStartRenameFolder,
+      onChangeRenameFolder: setRenameFolderInput,
+      onSubmitRenameFolder: handleSubmitRenameFolder,
+      onCancelRenameFolder: handleCancelRenameFolder,
+      onStartNewCardInFolder: handleStartNewCardInFolder,
+      onDeleteFolder: handleRequestDeleteFolder,
+      canEditFolderNode,
+      canDeleteFolderNode,
+      canMoveFolderNode,
+      draggedNoteId,
+      draggedFolderId,
+      dragOverTargetKey,
+      onDragEnterFolder: handleDragEnterFolder,
+      onDragOverTarget: handleDragOverTarget,
+      onDragLeaveTarget: handleDragLeaveTarget,
+      onDropOnFolder: handleDropOnFolder,
+      onDragStartNote: handleDragStartNote,
+      onDragStartFolder: handleDragStartFolder,
+      onDragEndAll: handleDragEndAll
+    }),
+    [
+      leftPanelCollapsed,
+      searchQuery,
+      handleStartNewCard,
+      handleCollapsePanel,
+      isGM,
+      activeScopeTab,
+      accessibleNotes.length,
+      selectedPlayerUid,
+      playersList,
+      scopedNotes,
+      accessibleFolders,
+      scopeFilterContext,
+      campaignId,
+      collapsedCategories,
+      toggleCategory,
+      collapsedFolders,
+      toggleFolder,
+      editingNote?.id,
+      handleSelectNote,
+      newFolderTarget,
+      newFolderNameInput,
+      handleSubmitNewFolder,
+      handleCancelNewFolder,
+      handleStartNewSubfolder,
+      renamingFolderId,
+      renameFolderInput,
+      handleStartRenameFolder,
+      handleSubmitRenameFolder,
+      handleCancelRenameFolder,
+      handleStartNewCardInFolder,
+      handleRequestDeleteFolder,
+      canEditFolderNode,
+      canDeleteFolderNode,
+      canMoveFolderNode,
+      draggedNoteId,
+      draggedFolderId,
+      dragOverTargetKey,
+      handleDragEnterFolder,
+      handleDragOverTarget,
+      handleDragLeaveTarget,
+      handleDropOnFolder,
+      handleDragStartNote,
+      handleDragStartFolder,
+      handleDragEndAll
+    ]
+  );
+
   return (
     <div
       style={{
@@ -330,68 +487,9 @@ export default function JournalWorkspace({
         zIndex: Z_LAYERS.workspaceJournal
       }}
     >
-      <JournalSidebar
-        leftPanelCollapsed={leftPanelCollapsed}
-        searchQuery={searchQuery}
-        onChangeSearchQuery={setSearchQuery}
-        onStartNewCard={() => {
-          setDefaultTypeForNewNote(null);
-          setDefaultFolderIdForNewNote("");
-          setCreatingNote(true);
-        }}
-        onCollapsePanel={() => setLeftPanelCollapsed(true)}
-        isGM={isGM}
-        activeScopeTab={activeScopeTab}
-        totalNotesCount={accessibleNotes.length}
-        selectedPlayerUid={selectedPlayerUid}
-        playersList={playersList}
-        onChangeScopeTab={setActiveScopeTab}
-        onChangeSelectedPlayerUid={setSelectedPlayerUid}
-        scopedNotes={scopedNotes}
-        accessibleFolders={accessibleFolders}
-        scopeFilterContext={scopeFilterContext}
-        campaignId={campaignId}
-        collapsedCategories={collapsedCategories}
-        onToggleCategory={toggleCategory}
-        collapsedFolders={collapsedFolders}
-        onToggleFolder={toggleFolder}
-        editingNoteId={editingNote?.id}
-        onSelectNote={(n) => setEditingNote(n)}
-        newFolderTarget={newFolderTarget}
-        newFolderNameInput={newFolderNameInput}
-        onChangeNewFolderName={setNewFolderNameInput}
-        onSubmitNewFolder={handleSubmitNewFolder}
-        onCancelNewFolder={() => setNewFolderTarget(null)}
-        onStartNewSubfolder={handleStartNewSubfolder}
-        renamingFolderId={renamingFolderId}
-        renameFolderInput={renameFolderInput}
-        onStartRenameFolder={handleStartRenameFolder}
-        onChangeRenameFolder={setRenameFolderInput}
-        onSubmitRenameFolder={handleSubmitRenameFolder}
-        onCancelRenameFolder={() => {
-          setRenamingFolderId(null);
-          setRenameFolderInput("");
-        }}
-        onStartNewCardInFolder={(tKey, folderId) => {
-          setDefaultTypeForNewNote(tKey);
-          setDefaultFolderIdForNewNote(folderId || "");
-          setCreatingNote(true);
-        }}
-        onDeleteFolder={handleRequestDeleteFolder}
-        canEditFolderNode={canEditFolderNode}
-        canDeleteFolderNode={canDeleteFolderNode}
-        canMoveFolderNode={canMoveFolderNode}
-        draggedNoteId={draggedNoteId}
-        draggedFolderId={draggedFolderId}
-        dragOverTargetKey={dragOverTargetKey}
-        onDragEnterFolder={handleDragEnterFolder}
-        onDragOverTarget={handleDragOverTarget}
-        onDragLeaveTarget={handleDragLeaveTarget}
-        onDropOnFolder={handleDropOnFolder}
-        onDragStartNote={(n) => setDraggedNoteId(n.id)}
-        onDragStartFolder={(f) => setDraggedFolderId(f.id)}
-        onDragEndAll={handleDragEndAll}
-      />
+      <JournalSidebarContext.Provider value={sidebarContextValue}>
+        <JournalSidebar />
+      </JournalSidebarContext.Provider>
 
       {leftPanelCollapsed && (
         <CPButton

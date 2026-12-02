@@ -1,5 +1,8 @@
 import { useReducer } from "react";
-import { TOKEN_KINDS } from "../../domain/constants.js";
+import {
+  MAX_TOKEN_LABEL_LENGTH,
+  TOKEN_KINDS
+} from "../../domain/constants.js";
 import { DEFAULT_FREE_TOKEN_DEFENSE } from "../../domain/defaults.js";
 import { toControlledByMap } from "../../domain/permissions.js";
 import { useTokenImageCompression } from "../../hooks/useTokenImageCompression.js";
@@ -162,6 +165,7 @@ export default function TokenModal({
           type="text"
           className="cp-input"
           placeholder="Nome do Token"
+          maxLength={MAX_TOKEN_LABEL_LENGTH}
           value={state.label}
           onChange={(e) =>
             dispatch({ type: "SET_FIELD", field: "label", value: e.target.value })

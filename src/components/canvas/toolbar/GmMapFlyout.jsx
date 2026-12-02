@@ -1,6 +1,13 @@
 import CPButton from "../../ui/CPButton.jsx";
 import { useBoardToolsContext } from "../BoardToolsContext.js";
+import {
+  CANVAS_TOOL_GROUPS,
+  CANVAS_TOOL_IDS,
+  getToolsByGroup
+} from "../toolRegistry.js";
 import FlyoutButton from "./FlyoutButton.jsx";
+
+const FOG_TOOLS = getToolsByGroup(CANVAS_TOOL_GROUPS.FOG);
 
 export default function GmMapFlyout({
   fogEnabled,
@@ -31,27 +38,19 @@ export default function GmMapFlyout({
         Névoa: {fogEnabled ? "ON" : "OFF"}
       </FlyoutButton>
 
-      <FlyoutButton
-        variant="epf"
-        active={toolMode === "fog_reveal"}
-        style={{ justifyContent: "center" }}
-        onClick={() =>
-          setToolMode((m) => (m === "fog_reveal" ? "move" : "fog_reveal"))
-        }
-      >
-        Revelar Área
-      </FlyoutButton>
-
-      <FlyoutButton
-        variant="epf"
-        active={toolMode === "fog_hide"}
-        style={{ justifyContent: "center" }}
-        onClick={() =>
-          setToolMode((m) => (m === "fog_hide" ? "move" : "fog_hide"))
-        }
-      >
-        Ocultar Área
-      </FlyoutButton>
+      {FOG_TOOLS.map((tool) => (
+        <FlyoutButton
+          key={tool.id}
+          variant="epf"
+          active={toolMode === tool.id}
+          style={{ justifyContent: "center" }}
+          onClick={() =>
+            setToolMode((m) => (m === tool.id ? CANVAS_TOOL_IDS.MOVE : tool.id))
+          }
+        >
+          {tool.label}
+        </FlyoutButton>
+      ))}
 
       {fogEnabled && (
         <FlyoutButton

@@ -9,7 +9,8 @@ import {
 import {
   DRAWING_TYPES,
   ID_PREFIXES,
-  LAYER_NAMES
+  LAYER_NAMES,
+  MAX_DRAWING_TEXT_LENGTH
 } from "../domain/constants.js";
 import { DEFAULT_COLORS } from "../domain/defaults.js";
 import { AppError, ERROR_CODES } from "../domain/errors.js";
@@ -184,6 +185,16 @@ export async function addShape({
   return normalized;
 }
 
+function assertValidDrawingText(cleanText) {
+  if (cleanText.length > MAX_DRAWING_TEXT_LENGTH) {
+    throw new AppError(
+      ERROR_CODES.OUT_OF_RANGE,
+      `O texto do desenho pode ter no máximo ${MAX_DRAWING_TEXT_LENGTH} caracteres.`,
+      { field: "text", maxLength: MAX_DRAWING_TEXT_LENGTH, length: cleanText.length }
+    );
+  }
+}
+
 export async function addTextItem({
   campaignId,
   sceneId,
@@ -203,6 +214,7 @@ export async function addTextItem({
   if (!campaignId || !sceneId || !user?.uid) return null;
   const cleanText = typeof text === "string" ? text.trim() : "";
   if (!cleanText) return null;
+  assertValidDrawingText(cleanText);
 
   const id = createId(ID_PREFIXES.DRAWING_TEXT);
   const effectiveLayer = isGM ? layer || LAYER_NAMES.TOKENS : LAYER_NAMES.TOKENS;
@@ -260,6 +272,7 @@ export async function updateTextItem({
         "O texto do desenho não pode ficar vazio."
       );
     }
+    assertValidDrawingText(cleanText);
     patch.text = cleanText;
   }
   if ("fontSize" in updates) {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MAX_MESSAGE_CONTENT_LENGTH } from "../../../../src/domain/constants.js";
 import { ERROR_CODES } from "../../../../src/domain/errors.js";
 import {
   fromMessageDoc,
@@ -293,5 +294,39 @@ describe("domain/models/message", () => {
         }
       }).roll.appliedEffects.op1.finalValue
     ).toBe(5);
+  });
+
+  it("SEG-6: enforces MAX_MESSAGE_CONTENT_LENGTH on text and optional content fields", () => {
+    const exactLimit = normalizeMessage({
+      campaignId: "camp_1",
+      type: "text",
+      seq: 1,
+      sender: { uid: "u_1", displayName: "Pingu" },
+      content: "a".repeat(MAX_MESSAGE_CONTENT_LENGTH)
+    });
+    expect(validateMessage(exactLimit)).toEqual({ ok: true, errors: [] });
+
+    const tooLongText = normalizeMessage({
+      campaignId: "camp_1",
+      type: "text",
+      seq: 1,
+      sender: { uid: "u_1", displayName: "Pingu" },
+      content: "a".repeat(MAX_MESSAGE_CONTENT_LENGTH + 1)
+    });
+    const textRes = validateMessage(tooLongText);
+    expect(textRes.ok).toBe(false);
+    expect(textRes.errors.some((e) => e.code === ERROR_CODES.OUT_OF_RANGE && e.details?.field === "content")).toBe(true);
+
+    const tooLongRollContent = normalizeMessage({
+      campaignId: "camp_1",
+      type: "roll",
+      seq: 2,
+      sender: { uid: "u_1", displayName: "Pingu" },
+      content: "b".repeat(MAX_MESSAGE_CONTENT_LENGTH + 1),
+      roll: { kind: "check", title: "Teste" }
+    });
+    const rollRes = validateMessage(tooLongRollContent);
+    expect(rollRes.ok).toBe(false);
+    expect(rollRes.errors.some((e) => e.code === ERROR_CODES.OUT_OF_RANGE && e.details?.field === "content")).toBe(true);
   });
 });

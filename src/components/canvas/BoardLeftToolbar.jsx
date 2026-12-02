@@ -1,6 +1,12 @@
 import CPButton from "../ui/CPButton.jsx";
 import { LAYER_META } from "./boardConstants.js";
 import { useBoardToolsContext } from "./BoardToolsContext.js";
+import {
+  CANVAS_TOOL_GROUPS,
+  CANVAS_TOOL_IDS,
+  getDrawToolIcon,
+  isToolInGroup
+} from "./toolRegistry.js";
 import DrawFlyout from "./toolbar/DrawFlyout.jsx";
 import GmMapFlyout from "./toolbar/GmMapFlyout.jsx";
 import LayerFlyout from "./toolbar/LayerFlyout.jsx";
@@ -65,8 +71,8 @@ export default function BoardLeftToolbar({
           <div className="vtt-tool-group">
             <button
               type="button"
-              className={`vtt-tool-btn ${toolMode === "move" ? "active" : ""}`}
-              onClick={() => setToolMode("move", { closeFlyout: true })}
+              className={`vtt-tool-btn ${toolMode === CANVAS_TOOL_IDS.MOVE ? "active" : ""}`}
+              onClick={() => setToolMode(CANVAS_TOOL_IDS.MOVE, { closeFlyout: true })}
             >
               <span>✋</span>
               <span className="vtt-tool-label">Mover</span>
@@ -76,9 +82,9 @@ export default function BoardLeftToolbar({
           <div className="vtt-tool-group">
             <button
               type="button"
-              className={`vtt-tool-btn ${toolMode === "measure" ? "active" : ""}`}
+              className={`vtt-tool-btn ${toolMode === CANVAS_TOOL_IDS.MEASURE ? "active" : ""}`}
               onClick={() => {
-                setToolMode("measure");
+                setToolMode(CANVAS_TOOL_IDS.MEASURE);
                 toggleFlyout("measure");
               }}
             >
@@ -101,22 +107,12 @@ export default function BoardLeftToolbar({
               className={`vtt-tool-btn ${isDrawToolActive ? "active" : ""}`}
               onClick={() => {
                 if (!isDrawToolActive) {
-                  setToolMode("draw_pencil");
+                  setToolMode(CANVAS_TOOL_IDS.DRAW_PENCIL);
                 }
                 toggleFlyout("draw");
               }}
             >
-              <span>
-                {toolMode === "draw_select"
-                  ? "⬚"
-                  : toolMode === "draw_text"
-                    ? "🔤"
-                    : toolMode === "draw_circle"
-                      ? "⭕"
-                      : toolMode === "draw_rect"
-                        ? "⬛"
-                        : "✏️"}
-              </span>
+              <span>{getDrawToolIcon(toolMode)}</span>
               <span className="vtt-tool-label">Desenhar</span>
             </button>
 
@@ -164,8 +160,7 @@ export default function BoardLeftToolbar({
               <button
                 type="button"
                 className={`vtt-tool-btn ${
-                  toolMode === "fog_reveal" ||
-                  toolMode === "fog_hide" ||
+                  isToolInGroup(toolMode, CANVAS_TOOL_GROUPS.FOG) ||
                   openFlyout === "gm_map"
                     ? "active"
                     : ""

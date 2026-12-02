@@ -1,21 +1,8 @@
-import { useCallback, useMemo, useRef, useState } from "react";
-import { ROLL_KINDS } from "../domain/constants.js";
-import {
-  canControlToken,
-  canRespondToSavingThrow
-} from "../domain/permissions.js";
-import { resolveSpeakerIdentity } from "../domain/speakerIdentity.js";
-import { summarizeCombatEntryCosts } from "../engines/combat/index.js";
-import { composeDamageFormula } from "../engines/rolls/index.js";
-import {
-  applyCombatEffect,
-  consumeCombatCosts
-} from "../services/combatService.js";
-import { notifyError } from "../services/notificationService.js";
-import {
-  spawnCharacterTokenToScene,
-  syncTokenUpdatesToCharacter
-} from "../services/tokenService.js";
+import { useMemo, useState } from "react";
+import { useCombatActorResolution } from "../hooks/useCombatActorResolution.js";
+import { useCombatRollActions } from "../hooks/useCombatRollActions.js";
+import { useCombatTokenActions } from "../hooks/useCombatTokenActions.js";
+import { useSavingThrowActions } from "../hooks/useSavingThrowActions.js";
 import { useAuth } from "./AuthContext.js";
 import { useCampaign } from "./CampaignContext.js";
 import { CombatActionsContext } from "./CombatActionsContext.js";
@@ -53,630 +40,89 @@ export default function CombatActionsProvider({
   const { targetedTokens } = useTargetSelection();
 
   const [damageModalMsg, setDamageModalMsg] = useState(null);
-  const [manualSavingThrowReq, setManualSavingThrowReq] = useState(null);
-  const [dismissedSaveIds, setDismissedSaveIds] = useState(() => new Set());
-  const inFlightSaveIdsRef = useRef(new Set());
 
   const resolvedSceneId = activeScene?.id || activeSceneId || null;
   const myActiveCharacterId = myMember?.activeCharacterId || null;
 
-  const activeCharacter = useMemo(() => {
-    if (standaloneSheetId) {
-      const standaloneChar = characters.find((c) => c.id === standaloneSheetId);
-      if (standaloneChar && canEditCharacter?.(standaloneChar)) {
-        return standaloneChar;
-      }
-    }
-
-    if (selectedTokenOnBoard) {
-      const isControlled = canControlToken(selectedTokenOnBoard, {
-        uid: user?.uid,
-        isGM
-      });
-
-      if (isControlled && selectedTokenOnBoard.characterId) {
-        const charFromToken = characters.find(
-          (c) => c.id === selectedTokenOnBoard.characterId
-        );
-        if (charFromToken && canEditCharacter?.(charFromToken)) {
-          return charFromToken;
-        }
-      }
-    }
-
-    if (openCharacterId) {
-      const opened = characters.find((c) => c.id === openCharacterId);
-      if (opened && canEditCharacter?.(opened)) {
-        return opened;
-      }
-    }
-
-    if (myActiveCharacterId) {
-      const memberChar = characters.find((c) => c.id === myActiveCharacterId);
-      if (memberChar && canEditCharacter?.(memberChar)) {
-        return memberChar;
-      }
-    }
-
-    return characters.find((c) => c.ownerId === user?.uid) || null;
-  }, [
-    standaloneSheetId,
-    selectedTokenOnBoard,
-    isGM,
-    user,
+  const { activeCharacter, resolveActorToken } = useCombatActorResolution({
     characters,
+    liveTokens,
+    selectedTokenOnBoard,
     openCharacterId,
+    standaloneSheetId,
     myActiveCharacterId,
-    canEditCharacter
-  ]);
+    canEditCharacter,
+    user,
+    isGM
+  });
 
-  const resolveActorToken = useCallback(
-    (character, preferredTokenId = null) => {
-      if (!character) return null;
-      const boardTokens = liveTokens || [];
-      if (preferredTokenId) {
-        const preferred = boardTokens.find((t) => t.id === preferredTokenId);
-        if (preferred) return preferred;
-      }
-      if (selectedTokenOnBoard?.characterId === character.id) {
-        return (
-          boardTokens.find((t) => t.id === selectedTokenOnBoard.id) ||
-          selectedTokenOnBoard
-        );
-      }
-      const sameCharTokens = boardTokens.filter(
-        (t) => t.characterId === character.id
-      );
-      return sameCharTokens.length === 1 ? sameCharTokens[0] : null;
-    },
-    [liveTokens, selectedTokenOnBoard]
-  );
+  const {
+    manualSavingThrowReq,
+    setManualSavingThrowReq,
+    dismissedSaveIds,
+    handleDismissSavingThrow,
+    handleOpenSavingThrowModal,
+    handleExecuteSavingThrow
+  } = useSavingThrowActions({
+    campaignId,
+    campaign,
+    user,
+    isGM,
+    myMember,
+    membersByUid,
+    resolvedSceneId,
+    allCharacters,
+    liveTokens,
+    rollVisibility,
+    resolveActorToken,
+    executeRoll,
+    updateCharacterResource,
+    consumeCharacterItem,
+    onSaveAnswered,
+    onAfterDamageOrSave
+  });
 
-  const handleDismissSavingThrow = useCallback((saveId) => {
-    if (!saveId) return;
-    setDismissedSaveIds((prev) => {
-      if (prev.has(saveId)) return prev;
-      const next = new Set(prev);
-      next.add(saveId);
-      return next;
-    });
-    setManualSavingThrowReq((prev) => (prev?.id === saveId ? null : prev));
-  }, []);
+  const {
+    handleExecuteSheetRoll,
+    handlePingSkill,
+    handleExecuteDamageRoll,
+    handleApplyCombatEffect
+  } = useCombatRollActions({
+    campaignId,
+    campaign,
+    user,
+    isGM,
+    resolvedSceneId,
+    allCharacters,
+    liveTokens,
+    targetedTokens,
+    activeCharacter,
+    resolveActorToken,
+    turnPolicy,
+    rollVisibility,
+    executeRoll,
+    sendSkillPing,
+    updateCharacterResource,
+    consumeCharacterItem,
+    onActionBlocked,
+    onAfterRollOrPing,
+    onAfterDamageOrSave
+  });
 
-  const handleOpenSavingThrowModal = useCallback(
-    (req) => {
-      if (!req?.id) return;
-      const targetCharacter = req.targetCharacterId
-        ? allCharacters.find((c) => c.id === req.targetCharacterId) || null
-        : null;
-      if (
-        !canRespondToSavingThrow({
-          uid: user?.uid,
-          isGM,
-          savingThrowRequest: req,
-          targetCharacter
-        })
-      ) {
-        return;
-      }
-      const targetToken = req.targetTokenId
-        ? liveTokens.find((t) => t.id === req.targetTokenId) || null
-        : null;
-      setManualSavingThrowReq({
-        ...req,
-        targetLabel: req.targetLabel || targetToken?.label || null
-      });
-    },
-    [allCharacters, isGM, liveTokens, user?.uid]
-  );
-
-  const handleExecuteSheetRoll = useCallback(
-    async (incomingRollParams) => {
-      const rollParams = incomingRollParams || {};
-      const activeTargets =
-        Array.isArray(rollParams.targetedTokens) &&
-        rollParams.targetedTokens.length > 0
-          ? rollParams.targetedTokens
-          : targetedTokens;
-      const primaryTarget =
-        rollParams.targetedToken ?? activeTargets[0] ?? null;
-
-      const actor = rollParams.character || activeCharacter;
-      const resolvedActionKind =
-        rollParams.trigger ||
-        (rollParams.rollKind === ROLL_KINDS.SAVING_THROW
-          ? "saving_throw"
-          : rollParams.rollKind === ROLL_KINDS.CHECK
-            ? "check"
-            : "active");
-      const isFollowUp = Boolean(
-        rollParams.isFollowUp || rollParams.parentMessageId
-      );
-      const actCheck = turnPolicy.canActorAct(actor, resolvedActionKind, {
-        isGM,
-        isFollowUp
-      });
-      if (!actCheck.allowed) {
-        if (onActionBlocked) {
-          onActionBlocked(actCheck.reason);
-        } else if (actCheck.reason) {
-          notifyError(actCheck.reason);
-        }
-        return false;
-      }
-
-      if (rollParams.consumableItem?.consumeOnUse && rollParams.consumableItem?.itemId) {
-        const liveItem = actor?.inventory?.[rollParams.consumableItem.itemId];
-        const availableQty = Math.round(Number(liveItem?.qty ?? 0));
-        if (!liveItem || availableQty <= 0) {
-          notifyError("O item não possui unidades disponíveis para consumo.");
-          return false;
-        }
-      }
-
-      try {
-        const sentMsg = await executeRoll({
-          ...rollParams,
-          character: actor,
-          actorToken: resolveActorToken(actor),
-          sceneId: resolvedSceneId,
-          targetedToken: primaryTarget,
-          targetedTokens:
-            activeTargets.length > 0
-              ? activeTargets
-              : primaryTarget
-                ? [primaryTarget]
-                : [],
-          allCharacters,
-          consumableItem: rollParams.consumableItem || null,
-          updateCharacterResource,
-          consumeCharacterItem
-        });
-        if (!sentMsg) return false;
-
-        await turnPolicy.consumeAction(actor, resolvedActionKind, {
-          actCheck,
-          isFollowUp
-        });
-
-        onAfterRollOrPing?.();
-        return true;
-      } catch (err) {
-        notifyError(err, "Erro ao executar a rolagem.");
-        return false;
-      }
-    },
-    [
-      targetedTokens,
-      activeCharacter,
-      turnPolicy,
-      isGM,
-      onActionBlocked,
-      executeRoll,
-      resolveActorToken,
-      resolvedSceneId,
-      allCharacters,
-      updateCharacterResource,
-      consumeCharacterItem,
-      onAfterRollOrPing
-    ]
-  );
-
-  const handlePingSkill = useCallback(
-    async (pingParams) => {
-      try {
-        await sendSkillPing({
-          character: pingParams?.character || activeCharacter,
-          skill: pingParams?.skill,
-          visibility: pingParams?.visibility || rollVisibility
-        });
-        onAfterRollOrPing?.();
-        return true;
-      } catch (err) {
-        notifyError(err, "Erro ao enviar habilidade para o chat.");
-        return false;
-      }
-    },
-    [
-      sendSkillPing,
-      activeCharacter,
-      rollVisibility,
-      onAfterRollOrPing
-    ]
-  );
-
-  const handleExecuteDamageRoll = useCallback(
-    async ({
-      isCrit,
-      baseFormula,
-      critFormula,
-      extraDamage,
-      selectedTriggers = [],
-      selectedAllyAssists = [],
-      attackMessage,
-      character
-    }) => {
-      const attacker =
-        character ||
-        allCharacters.find(
-          (c) =>
-            c.id ===
-            (attackMessage?.sender?.characterId || attackMessage?.characterId)
-        ) ||
-        null;
-      if (!attacker) {
-        notifyError("A ficha que originou esta rolagem não está disponível.");
-        return false;
-      }
-
-      const allSelectedModifiers = [
-        ...selectedTriggers,
-        ...selectedAllyAssists
-      ];
-      const combinedFormula = composeDamageFormula({
-        isCrit,
-        baseFormula,
-        critFormula,
-        extraDamage,
-        triggerFormulas: allSelectedModifiers
-      });
-
-      const triggerWithSave = allSelectedModifiers.find(
-        (t) => t.savingThrow?.enabled
-      );
-      const saveToAttach = triggerWithSave?.savingThrow || null;
-
-      const triggerNames = allSelectedModifiers.map((t) =>
-        t.allyCharacterName ? `${t.allyCharacterName}: ${t.name}` : t.name
-      );
-      const baseTitle = attackMessage?.roll?.title || "Ataque";
-      const rollTitle = `${baseTitle} — ${isCrit ? "Dano Crítico" : "Dano"}${
-        triggerNames.length > 0 ? ` (+ ${triggerNames.join(", ")})` : ""
-      }`;
-
-      const messageTargets = Array.isArray(attackMessage?.roll?.targets)
-        ? attackMessage.roll.targets
-        : [];
-      const targetsOverride =
-        messageTargets.length > 0 ? messageTargets : null;
-
-      const triggerCostSummary = summarizeCombatEntryCosts(selectedTriggers);
-      const hasOwnCosts =
-        triggerCostSummary.mp > 0 ||
-        triggerCostSummary.hp > 0 ||
-        triggerCostSummary.itemsToConsume.length > 0;
-
-      const allyCosts = [];
-      for (const assist of selectedAllyAssists) {
-        if (!assist?.allyCharacterId) continue;
-        const summary = summarizeCombatEntryCosts([assist]);
-        const costsObj = {};
-        if (summary.mp > 0) costsObj.mp = summary.mp;
-        if (summary.hp > 0) costsObj.hp = summary.hp;
-        const itemId = summary.itemsToConsume[0]?.itemId || null;
-        if (Object.keys(costsObj).length > 0 || itemId) {
-          allyCosts.push({
-            characterId: assist.allyCharacterId,
-            costs: costsObj,
-            itemId
-          });
-        }
-      }
-
-      try {
-        await executeRoll({
-          title: rollTitle,
-          categoryColor: isCrit
-            ? "#f59e0b"
-            : attackMessage?.roll?.color || "#e53935",
-          description:
-            triggerNames.length > 0
-              ? `Gatilhos: ${triggerNames.join(", ")}`
-              : "",
-          character: attacker,
-          primaryFormula: combinedFormula,
-          primaryLabel: isCrit ? "Dano Crítico (2x)" : "Dano",
-          secondaryFormula: "",
-          visibility: attackMessage?.visibility || rollVisibility,
-          icon: attackMessage?.roll?.icon || "sword",
-          targetedToken: null,
-          allCharacters,
-          effectType:
-            triggerWithSave?.effectType ||
-            attackMessage?.roll?.secondary?.effectType ||
-            "damage",
-          savingThrow: saveToAttach,
-          rollKind: ROLL_KINDS.DAMAGE,
-          deferSecondaryDamage: false,
-          targetsOverride,
-          parentMessageId: attackMessage?.id || null,
-          allyCosts,
-          costs: hasOwnCosts
-            ? [
-                {
-                  kind: "combat_items",
-                  characterId: attacker.id,
-                  actorTokenId: resolveActorToken(attacker)?.id || null,
-                  sceneId: resolvedSceneId,
-                  items: selectedTriggers
-                }
-              ]
-            : [],
-          executeEffects: hasOwnCosts
-            ? ({ opId }) =>
-                consumeCombatCosts({
-                  campaignId,
-                  campaign,
-                  user,
-                  character: attacker,
-                  actorToken: resolveActorToken(attacker),
-                  sceneId: resolvedSceneId,
-                  itemsToConsume: selectedTriggers,
-                  updateCharacterResource,
-                  consumeCharacterItem,
-                  opId
-                })
-            : null
-        });
-
-        onAfterDamageOrSave?.();
-        return true;
-      } catch (err) {
-        notifyError(err, "Erro ao executar rolagem de dano.");
-        return false;
-      }
-    },
-    [
-      allCharacters,
-      executeRoll,
-      rollVisibility,
-      resolveActorToken,
-      resolvedSceneId,
+  const { handleSpawnCharacterToken, handleSyncTokenToCharacter } =
+    useCombatTokenActions({
       campaignId,
       campaign,
       user,
-      updateCharacterResource,
-      consumeCharacterItem,
-      onAfterDamageOrSave
-    ]
-  );
-
-  const handleExecuteSavingThrow = useCallback(
-    async ({
-      savingThrowRequest,
-      attributeLabel,
-      formula,
-      selectedAssists = [],
-      defenderCharacter
-    }) => {
-      const saveId = savingThrowRequest?.id;
-      if (!savingThrowRequest || !saveId) return false;
-      if (inFlightSaveIdsRef.current.has(saveId)) return false;
-
-      inFlightSaveIdsRef.current.add(saveId);
-
-      try {
-        const parsedDc = Number(savingThrowRequest.dc);
-        const dc = Number.isFinite(parsedDc) ? parsedDc : 10;
-        const assistCostSummary = summarizeCombatEntryCosts(selectedAssists);
-        const hasAssistCosts =
-          assistCostSummary.mp > 0 ||
-          assistCostSummary.hp > 0 ||
-          assistCostSummary.itemsToConsume.length > 0;
-
-        const speaker = resolveSpeakerIdentity({
-          character: defenderCharacter,
-          user,
-          member: myMember,
-          membersByUid
-        });
-
-        const resolvedTargetToken = savingThrowRequest.targetTokenId
-          ? liveTokens.find((t) => t.id === savingThrowRequest.targetTokenId) ||
-            null
-          : null;
-
-        await executeRoll({
-          title: `Resistência (${attributeLabel}) — ${savingThrowRequest.sourceName || "Teste"}`,
-          categoryColor: "#7e22ce",
-          description: savingThrowRequest.effectDescription || "",
-          character: defenderCharacter,
-          senderName:
-            defenderCharacter?.name ||
-            savingThrowRequest.targetLabel ||
-            resolvedTargetToken?.label ||
-            speaker.displayName,
-          primaryFormula: formula,
-          primaryLabel: `${attributeLabel} (CD ${dc})`,
-          secondaryFormula: "",
-          visibility: rollVisibility,
-          icon: "shield",
-          rollKind: ROLL_KINDS.SAVING_THROW,
-          deferSecondaryDamage: false,
-          respondedToSaveId: saveId,
-          requestMessageId: savingThrowRequest.parentMessageId,
-          parentMessageId: savingThrowRequest.parentMessageId,
-          costs: hasAssistCosts
-            ? [
-                {
-                  kind: "combat_items",
-                  characterId: defenderCharacter?.id || null,
-                  actorTokenId: savingThrowRequest.targetTokenId || null,
-                  sceneId: savingThrowRequest.targetSceneId || resolvedSceneId,
-                  items: selectedAssists
-                }
-              ]
-            : [],
-          executeEffects: hasAssistCosts
-            ? ({ opId }) =>
-                consumeCombatCosts({
-                  campaignId,
-                  campaign,
-                  user,
-                  character: defenderCharacter,
-                  actorToken: resolveActorToken(
-                    defenderCharacter,
-                    savingThrowRequest.targetTokenId
-                  ),
-                  sceneId: savingThrowRequest.targetSceneId || resolvedSceneId,
-                  itemsToConsume: selectedAssists,
-                  updateCharacterResource,
-                  consumeCharacterItem,
-                  opId
-                })
-            : null
-        });
-
-        onSaveAnswered?.(saveId);
-        handleDismissSavingThrow(saveId);
-        onAfterDamageOrSave?.();
-        return true;
-      } catch (error) {
-        notifyError(error);
-        return false;
-      } finally {
-        inFlightSaveIdsRef.current.delete(saveId);
-      }
-    },
-    [
-      user,
-      myMember,
-      membersByUid,
-      executeRoll,
-      rollVisibility,
-      resolvedSceneId,
-      campaignId,
-      campaign,
-      liveTokens,
-      resolveActorToken,
-      updateCharacterResource,
-      consumeCharacterItem,
-      onSaveAnswered,
-      handleDismissSavingThrow,
-      onAfterDamageOrSave
-    ]
-  );
-
-  const handleApplyCombatEffect = useCallback(
-    async ({
-      msg,
-      targetTokenId = null,
-      opId = null,
-      baseValue,
-      scaleMode = "full",
-      customValue = null,
-      effectType = "damage",
-      manualModifiers = []
-    }) => {
-      const messageTargets = Array.isArray(msg?.roll?.targets)
-        ? msg.roll.targets
-        : [];
-      const targetRef = targetTokenId
-        ? messageTargets.find((entry) => entry?.tokenId === targetTokenId) ||
-          null
-        : messageTargets[0] || null;
-      const targetToken = targetRef?.tokenId
-        ? liveTokens.find((token) => token.id === targetRef.tokenId) || null
-        : null;
-      const targetCharacter = targetRef?.characterId
-        ? allCharacters.find(
-            (character) => character.id === targetRef.characterId
-          ) || null
-        : null;
-      const sourceCharacter = msg?.sender?.characterId
-        ? allCharacters.find(
-            (character) => character.id === msg.sender.characterId
-          ) || null
-        : null;
-      try {
-        return await applyCombatEffect({
-          campaignId,
-          user,
-          message: msg,
-          opId,
-          targetTokenId: targetRef?.tokenId || null,
-          baseValue,
-          scaleMode,
-          customValue,
-          effectType,
-          manualModifiers,
-          sourceCharacter,
-          targetCharacter,
-          targetToken
-        });
-      } catch (err) {
-        notifyError(err, "Erro ao aplicar efeito de combate.");
-        return null;
-      }
-    },
-    [liveTokens, allCharacters, campaignId, user]
-  );
-
-  const handleSpawnCharacterToken = useCallback(
-    async (char, spawnOptions = {}) => {
-      if (char && !isGM && !canEditCharacter?.(char)) {
-        const msg =
-          "Só quem pode editar esta ficha coloca o token dela no mapa.";
-        if (onActionBlocked) {
-          onActionBlocked(msg);
-        } else {
-          notifyError(msg);
-        }
-        return null;
-      }
-      const targetScene =
-        activeScene || (resolvedSceneId ? { id: resolvedSceneId } : null);
-      try {
-        return await spawnCharacterTokenToScene({
-          campaignId,
-          campaign,
-          user,
-          isGM,
-          canEditCharacter,
-          activeScene: targetScene,
-          char,
-          spawnOptions,
-          fog
-        });
-      } catch (err) {
-        if (onActionBlocked) {
-          onActionBlocked("Não foi possível colocar o token no mapa.");
-        }
-        notifyError(err, "Não foi possível colocar o token no mapa.");
-        return null;
-      }
-    },
-    [
       isGM,
-      canEditCharacter,
-      onActionBlocked,
       activeScene,
       resolvedSceneId,
-      campaignId,
-      campaign,
-      user,
-      fog
-    ]
-  );
-
-  const handleSyncTokenToCharacter = useCallback(
-    async (token, updatedFields = {}) => {
-      try {
-        await syncTokenUpdatesToCharacter({
-          token,
-          updatedFields,
-          allCharacters,
-          campaign,
-          canEditCharacter,
-          updateCharacter
-        });
-      } catch (err) {
-        notifyError(err, "Erro ao sincronizar token com a ficha.");
-        throw err;
-      }
-    },
-    [allCharacters, campaign, canEditCharacter, updateCharacter]
-  );
+      fog,
+      allCharacters,
+      canEditCharacter,
+      updateCharacter,
+      onActionBlocked
+    });
 
   const value = useMemo(
     () => ({
@@ -702,6 +148,7 @@ export default function CombatActionsProvider({
       resolveActorToken,
       damageModalMsg,
       manualSavingThrowReq,
+      setManualSavingThrowReq,
       dismissedSaveIds,
       handleDismissSavingThrow,
       handleOpenSavingThrowModal,

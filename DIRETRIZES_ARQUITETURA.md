@@ -142,7 +142,7 @@ infra/       →  infra/, domain/, SDKs externos (firebase/*, APIs do navegador)
 | **Command** | Métodos explícitos nos serviços (`applyResourceDelta`, `moveFolder`, `activateScene`, etc.) | Mutações nomeadas, auditáveis e cobertas por testes. |
 | **Saga com Registro + Idempotência** | `operationRunner.js`, `combatService.js`, `allyCostService.js`, `transactions.js` | Mensagem `pending` (`opId`) + transações idempotentes (`recentOps` podado em 200) + recuperação automática. |
 | **Projeção + Reconciliação (CQRS-lite)** | `tokenService.js`, `useBoardReconciliation.js`, `memberService.reconcileMirrors` | Uma autoridade por dado; cópias convergentes por `rev` monotônico ou reconciliação do Mestre. |
-| **Strategy / Registry** | `src/components/chat/messageRenderers.js`, `engines/rolls/rollClassifier.js`, `boardConstants.js` | Extensão de tipos de mensagem, rolagem e ferramentas sem `if/else` monolítico. |
+| **Strategy / Registry** | `src/components/chat/messageRenderers.js`, `engines/rolls/rollClassifier.js`, `src/components/canvas/toolRegistry.js`, `boardConstants.js` | Extensão de tipos de mensagem, rolagem e ferramentas do canvas sem `if/else` monolítico. |
 | **State Machine / Reducer** | `useBoardTools.js`, `useNoteDraft.js`, `sheetFormReducers.js`, `compendiumReducer.js`, `sceneEditorReducer.js`, `tokenModalState.js` | Estado coeso de formulários, rascunhos e ferramentas sem dezenas de `useState`. |
 | **Policy Object** | `src/domain/permissions.js`, `src/engines/turn/turnPolicy.js` + `TurnPolicyProvider` | Predicados únicos compartilhados entre UI, serviços e espelhados nas Security Rules; Modo de Turno trocável. |
 | **Observer via Hooks** | `src/hooks/use*.js` e `src/contexts/*Provider.jsx` | Assinaturas (`onSnapshot`/`onValue`) com ciclo de vida React controlado, dependências estáveis e valores memorizados. |
@@ -218,7 +218,7 @@ src/
 │   ├── turnService.js                # Persistência de state/turn (U1)
 │   ├── crossWindowService.js         # Ponte de serviço para transporte multi-janela
 │   └── notificationService.js        # Store reativo de notificações (Toast)
-├── hooks/                            # 28 hooks reativos (assinam, selecionam, despacham ações + notifyError)
+├── hooks/                            # 33 hooks reativos (assinam, selecionam, despacham ações + notifyError; inclui useSheetModalProps e decomposição de combate)
 ├── contexts/                         # 8 contextos (cada par *Context.js + *Provider.jsx com value memorizado)
 │   ├── Auth*, Campaign*, Members*, Presence*, RuntimeConfig*, TargetSelection*, TurnPolicy*, CombatActions*
 └── components/                       # UI por feature + base compartilhada
@@ -226,11 +226,11 @@ src/
     │                                 # SavingThrowFields, CpSpeechBubble, Toast, assetUrl.js, wheelZoom.js, zLayers.js
     ├── auth/                         # LoginScreen + AuthErrorBanner, LoginForm, RegisterForm, ForgotPasswordForm, GoogleSignInButton, VerifyEmailScreen
     ├── layout/                       # AppShell, TopBar, TurnTracker, Dock, DockPopupArrow, QuickActionsHotbar, EmotePickerMenu, Sidebar, SidebarJournalList, PlayerProfileModal
-    ├── canvas/                       # BoardViewport, useBoardCamera (wheel passive:false), useBoardTools, useBoardHotkeys, useTokenDrag, useAoeDemarcation, useSnowballProjectiles, useTokenSpeech, BoardLeftToolbar + toolbar/*, BoardDrawingsLayer, BoardMeasurementLayer, BoardAoeTemplateLayer, BoardPingsLayer, BoardTextEditor, BoardHud, FogOfWarCanvas, TokenSprite + TokenStatusRing/TokenHpBar/TokenQuickHpPopup/TokenQuickMenu, TokenModal + tokenModalState, ColorSwatchGrid, boardConstants
+    ├── canvas/                       # BoardViewport, toolRegistry (Strategy/Registry), useBoardInteractions, useBoardTokenActions, useBoardCamera (wheel passive:false), useBoardTools, useBoardHotkeys, useTokenDrag, useAoeDemarcation, useSnowballProjectiles, useTokenSpeech, BoardLeftToolbar + toolbar/*, BoardDrawingsLayer, BoardSelectionOverlay (+ BoardGridLayer), BoardMeasurementLayer, BoardAoeTemplateLayer, BoardPingsLayer, BoardTextEditor, BoardHud, BoardModals, FogOfWarCanvas, TokenSprite + TokenStatusRing/TokenHpBar/TokenQuickHpPopup/TokenQuickMenu, TokenModal + tokenModalState, ColorSwatchGrid, boardConstants
     ├── combat/                       # CombatModals, CombatModalShared, DamageRollModal, SavingThrowModal, SavingThrowCoordinator
     ├── chat/                         # ChatSidebarPanel, ChatPaginationBar, ChatComposer, QuickDiceRoller, messageRenderers, MessageHeader, MessageAvatar, TextMessageCard, EmoteMessageCard, SkillPingCard, RollMessageCard + useRollCardModel/TargetBadges/RollLines/SaveRequestButton/EffectApplyMenu
     ├── sheets/                       # CharacterSheetModal, PlayerCardLeftPanel, CharactersSidebarList + useCharacterTree/CharacterTreeView/FolderNode/CharacterRow/CreateEntryModal/MoveCharacterModal/SpawnTokenModal, SheetPermissionsPanel, HotbarSlotModal, RollIconModal, CpFlashIcons, CpIconPicker, CpSheetBadges, sheetConstants, reducers/sheetFormReducers, tabs/*
-    ├── journal/                      # JournalWorkspace, JournalSidebar, ScopeTabs, FolderTree, InlineFolderForm, useJournalDragDrop, journalHelpers, JournalGraphWebView, NoteEditorModal, useNoteDraft, NoteInteractiveView, NoteSectionsEditor, NoteMetaFields, NoteSharePanel, NoteCloneSelect, LinkCardDialog, LinkedCardSpan, noteTypesUi
+    ├── journal/                      # JournalWorkspace, JournalSidebarContext, JournalSidebar, ScopeTabs, FolderTree, InlineFolderForm, useJournalDragDrop, journalHelpers, JournalGraphWebView, NoteEditorModal, useNoteDraft, NoteInteractiveView, NoteSectionsEditor, NoteMetaFields, NoteSharePanel, NoteCloneSelect, LinkCardDialog, LinkedCardSpan, noteTypesUi
     ├── compendium/                   # CompendiumModal + compendiumReducer
     ├── scenes/                       # ScenesManagerModal, SceneList, SceneEditor, sceneEditorReducer, CampaignMapViewer
     └── gm/                           # GMPanelModal
@@ -409,7 +409,7 @@ Os arquivos normativos são [firestore.rules](firestore.rules) e [database.rules
 | `characters` | Mestre ou `visibleTo` | Membro (`ownerId == uid`, `type == "pc"`) ou Mestre | Dono/editor (domínio); `folderId` e soft delete só dono/Mestre; acesso/`type`/`ownerId` só Mestre | Mestre |
 | `folders`, `notes` | Mestre ou `visibleTo` (`scope == "gm"` só Mestre) | Membro (`ownerId == uid`, escopo permitido) ou Mestre | Editor (conteúdo; A4 renomeia pasta); dono/Mestre (acesso, `parentId`, soft delete); exceção `getAfter` p/ D-2; `ownerId` imutável | Mestre |
 | `scenes`, `compendium` | Mestre ou `visibleTo` | Mestre (validação v2 em `scenes`: `cellSizePx >= 8`, `ImageRef`, `fogDefaults`) | Mestre | Mestre |
-| `messages` | Mestre ou `visibleTo` | Membro (`sender.uid == uid`, formato v2, `appliedEffects` vazio, sem `defense`, vinculado a `state/chat`; `save_*` só responsável) | Remetente: `status` `pending → committed\|failed`; Mestre: `hitEvaluation` `pending → done`, `appliedEffects` monotônico, soft delete | Mestre |
+| `messages` | Mestre ou `visibleTo` | Membro (`sender.uid == uid`, formato v2, `content <= 4000` chars, `appliedEffects` vazio, sem `defense`, vinculado a `state/chat`; `save_*` só responsável) | Remetente: `status` `pending → committed\|failed`; Mestre: `hitEvaluation` `pending → done`, `appliedEffects` monotônico, soft delete | Mestre |
 | `media` | `get`: Mestre ou `visibleTo`; `list`: só Mestre | Membro (`uploadedBy == uid`, `dataUrl` `data:...` `< 800000`, `byteLength` > 0) | Ampliação monotônica de `visibleTo` (Mestre, `uploadedBy` ou membro da audiência atual) | Nunca (`chunks`: tudo `false`) |
 | `state/chat` | Membro | Mestre/`platformAdmin` no bootstrap (`lastSeq == 0`) | Membro: `+1` em `lastSeq` e `lastMessageId` ligado à mensagem criada no mesmo lote/transação | Nunca |
 | `state/turn` | Membro | Mestre ou `platformAdmin` no bootstrap | Mestre | Mestre |
@@ -420,7 +420,7 @@ Os arquivos normativos são [firestore.rules](firestore.rules) e [database.rules
 - **Sem `.read` ancestral:** nenhuma leitura é concedida em `vtt_realtime/$campaignId`; cada nó filho valida `meta/members/$uid === true` (e `meta/gmId === auth.uid` para `hiddenTokens` e leitura de cena de `tokenSecrets`).
 - **Escritas granulares por campo em `tokens/$sceneId/$tokenId`:** controladores alteram `x`, `y`, `rotation`, `updatedAt`, `updatedBy`; campos de projeção (`label`, `image`, `bars`, `ringColor`, `showName`, `sizeInCells`, `rev`) exigem `newRev > oldRev`; campos administrativos (`controlledBy`, `kind`, `characterId`, `ownerId`, `layer`, `hidden`) são exclusivos do Mestre.
 - **Exceção de transação em `tokenSecrets/$sceneId/$tokenId`:** `.write` no nó do token para suportar `runTransaction`, com `.validate` nos filhos bloqueando alteração de `defense`, `hp.max`, `mp.max`, `showBarsToPlayers` e presença de `hp`/`mp` por não-GM.
-- **Validação total:** todo nó possui `.validate` de tipos, obrigatórios e `"$other": { ".validate": false }`.
+- **Validação total:** todo nó possui `.validate` de tipos, obrigatórios, limites simples de texto livre (`tokens.label` e `hiddenTokens.label` `<= 120` chars; `drawings.text` `<= 1000` chars, mantendo `drawings.points` sem teto rígido para traços longos) e `"$other": { ".validate": false }`.
 
 ---
 
