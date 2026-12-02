@@ -1,6 +1,7 @@
 import { doc, getDoc, runTransaction, serverTimestamp } from "firebase/firestore";
 import { ID_PREFIXES } from "../domain/constants.js";
 import { AppError, ERROR_CODES } from "../domain/errors.js";
+import { isGmTemplateCharacter } from "../domain/permissions.js";
 import { computeModifiedEffectValue } from "../engines/combat/index.js";
 import { systemClock } from "../infra/clock.js";
 import { db } from "../infra/firebase.js";
@@ -20,25 +21,10 @@ import {
 } from "./chatMessageService.js";
 import { recoverPendingOperations, runSagaOperation } from "./operationRunner.js";
 import { assertClientUpToDate } from "./runtimeConfigService.js";
-import {
-  adjustTokenResource,
-  spawnCharacterToken
-} from "./tokenService.js";
+import { adjustTokenResource } from "./tokenService.js";
 
 /**
- * Regra única "matriz GM/NPC vs. PC" (Princípio 6). Uma ficha é matriz quando é NPC
- * ou pertence ao Mestre; um token é instância de matriz/livre quando `kind === "npc" | "free"`.
- */
-function isGmTemplateCharacter(character, campaign, token = null) {
-  return Boolean(
-    token?.kind === "npc" ||
-      token?.kind === "free" ||
-      character?.type === "npc"
-  );
-}
-
-/**
- * Fase 3.1 (V-05) / Fase 8 (T4): desconta custos (MP/HP) do ATOR respeitando o Princípio 6 e U3.
+ * Desconta custos (MP/HP) do ATOR respeitando o Princípio 6 e U3:
  * - PC: desconta na ficha (Firestore); a projeção atualiza os tokens da cena ativa.
  * - Matriz GM/NPC ou token livre: desconta transacionalmente em `tokenSecrets` + projeta `bars`.
  */
@@ -301,9 +287,8 @@ export async function executeChatRollMessage(options = {}) {
 /**
  * Consome custos de recursos (MP/HP) de habilidades e dá baixa no inventário de itens consumíveis.
  * Reutilizado por rolagens de dano/efeito e testes de resistência.
- * Fase 3.1 (V-05): MP/HP são descontados via deductActorResources (token da matriz GM/NPC,
- * nunca a ficha-matriz). A baixa de itens consumíveis continua no inventário da ficha,
- * pois tokens não possuem inventário próprio.
+ * MP/HP são descontados via `deductActorResources` (token da matriz GM/NPC, nunca a ficha-matriz).
+ * A baixa de itens consumíveis continua no inventário da ficha, pois tokens não possuem inventário próprio.
  */
 export async function consumeCombatCosts({
   firestoreDb = db,
@@ -812,128 +797,4 @@ export async function applyCombatEffect({
     authorityResult,
     appliedEffect
   };
-}
-
-/**
- * Instancia o token de uma ficha no centro da cena ativa no RTDB (v2).
- */
-export async function spawnCharacterTokenToScene({
-  campaignId,
-  campaign,
-  user,
-  isGM,
-  canEditCharacter,
-  activeScene,
-  char,
-  spawnOptions = {},
-  fog = null,
-}) {
-  if (!isGM && !canEditCharacter?.(char)) return null;
-  return spawnCharacterToken({
-    campaignId,
-    campaign,
-    scene: activeScene,
-    char,
-    user,
-    isGM,
-    canEditCharacter,
-    spawnOptions,
-    fog,
-  });
-}
-
-/**
- * Sincroniza alterações feitas no Token (Tabuleiro) de volta para a Ficha (Firestore)
- * exclusivamente para personagens de jogadores (PCs). Tokens/fichas matrizes do Mestre permanecem isolados.
- * INT-06: sem `skipTokenSync` — a atualização da ficha (autoridade U3) projeta em todos os tokens do PC.
- */
-export async function syncTokenUpdatesToCharacter({
-  token,
-  updatedFields = {},
-  allCharacters = [],
-  campaign,
-  canEditCharacter,
-  updateCharacter,
-}) {
-  if (!token?.characterId || !updatedFields || !updateCharacter) return;
-  const char = allCharacters.find((c) => c.id === token.characterId);
-  if (!char || !canEditCharacter?.(char)) return;
-
-  if (isGmTemplateCharacter(char, campaign, token)) return;
-
-  const charUpdates = {};
-
-  if ("label" in updatedFields && updatedFields.label) {
-    charUpdates.name = updatedFields.label;
-  } else if ("name" in updatedFields && updatedFields.name) {
-    charUpdates.name = updatedFields.name;
-  }
-  if (
-    "defense" in updatedFields &&
-    updatedFields.defense !== undefined &&
-    updatedFields.defense !== null
-  ) {
-    charUpdates.defense = Number(updatedFields.defense);
-  }
-  if ("ringColor" in updatedFields && updatedFields.ringColor) {
-    charUpdates.cardColor = updatedFields.ringColor;
-  }
-
-  for (const [resKey, curField, maxField, defaultMax] of [
-    ["hp", "hpCurrent", "hpMax", 25],
-    ["mp", "mpCurrent", "mpMax", 15],
-  ]) {
-    const srcObj = updatedFields.bars;
-    if (!srcObj || !(curField in srcObj || maxField in srcObj)) continue;
-    const existingRes = char.resources?.[resKey];
-    if (!existingRes) {
-      const nextCurrent =
-        curField in srcObj && srcObj[curField] !== null
-          ? Number(srcObj[curField])
-          : defaultMax;
-      const nextMax =
-        maxField in srcObj && srcObj[maxField] !== null
-          ? Number(srcObj[maxField])
-          : defaultMax;
-      charUpdates[`resources.${resKey}`] = {
-        current: Math.max(0, nextCurrent),
-        max: Math.max(0, nextMax),
-      };
-      continue;
-    }
-    if (curField in srcObj && srcObj[curField] !== null) {
-      charUpdates[`resources.${resKey}.current`] = Math.max(
-        0,
-        Number(srcObj[curField])
-      );
-    }
-    if (maxField in srcObj && srcObj[maxField] !== null) {
-      charUpdates[`resources.${resKey}.max`] = Math.max(
-        0,
-        Number(srcObj[maxField])
-      );
-    }
-  }
-
-  if ("showName" in updatedFields) {
-    charUpdates["token.showName"] = updatedFields.showName !== false;
-  }
-  if ("sizeInCells" in updatedFields && updatedFields.sizeInCells) {
-    charUpdates["token.sizeInCells"] = Math.max(
-      1,
-      Math.min(8, Number(updatedFields.sizeInCells) || 1)
-    );
-  }
-  if ("image" in updatedFields && updatedFields.image && typeof updatedFields.image === "object") {
-    const nextMediaId = updatedFields.image.mediaId || null;
-    const nextUrl = nextMediaId ? null : updatedFields.image.url || null;
-    charUpdates["token.image"] = {
-      mediaId: nextMediaId,
-      url: nextUrl,
-    };
-  }
-
-  if (Object.keys(charUpdates).length > 0) {
-    await updateCharacter(char.id, charUpdates);
-  }
 }

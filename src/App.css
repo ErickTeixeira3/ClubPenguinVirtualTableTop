@@ -19,7 +19,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 0 16px;
-  z-index: var(--z-hud-bars); /* Fase 4: era 30 */
+  z-index: var(--z-hud-bars);
 }
 
 .vtt-topbar-left,
@@ -76,7 +76,7 @@
     inset 0 2.5px 0 #ffffff,
     inset 0 4.5px 0 rgba(255, 255, 255, 0.4),
     0 -3px 10px rgba(0, 0, 0, 0.35);
-  z-index: var(--z-hud-bars); /* Fase 4: era 25 */
+  z-index: var(--z-hud-bars);
   user-select: none;
 }
 
@@ -203,7 +203,7 @@
   position: absolute;
   left: 14px;
   bottom: 8px;
-  z-index: var(--z-hud-bars); /* Fase 4: era 25 */
+  z-index: var(--z-hud-bars);
   background: transparent;
   border: none;
   outline: none;
@@ -251,7 +251,7 @@
   border-left: 3px solid var(--cp-blue-border);
   display: flex;
   flex-direction: column;
-  z-index: var(--z-hud-bars); /* Fase 4: era 25 */
+  z-index: var(--z-hud-bars);
   transition: width 0.2s ease;
   overflow: hidden;
 }
@@ -343,7 +343,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: var(--z-modal-base); /* Fase 4: era 100 */
+  z-index: var(--z-modal-base);
   padding: 16px;
 }
 
@@ -352,7 +352,7 @@
   position: absolute;
   left: 12px;
   top: 14px;
-  z-index: var(--z-board-ui); /* Fase 4: era 26 */
+  z-index: var(--z-board-ui);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -430,7 +430,7 @@
   overflow-y: auto;
   overflow-x: hidden;
   box-shadow: var(--cp-bevel-highlight), var(--cp-card-shadow);
-  z-index: 30;
+  z-index: var(--z-hud-popovers);
   scrollbar-width: thin;
   scrollbar-color: #3898ff rgba(0, 27, 58, 0.4);
   box-sizing: border-box;
@@ -1002,7 +1002,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  z-index: 50;
+  z-index: var(--z-hud-popovers);
   filter: drop-shadow(0 4px 14px rgba(0, 27, 58, 0.22));
 }
 
@@ -1075,7 +1075,7 @@
   flex-direction: column;
   align-items: center;
   pointer-events: none;
-  z-index: 60;
+  z-index: var(--z-hud-popovers);
   width: max-content;
   max-width: 320px;
   animation: cpBubblePopIn 0.22s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;

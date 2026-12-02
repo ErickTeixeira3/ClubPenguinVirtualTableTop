@@ -1,5 +1,5 @@
 // Resolução do alvo dos scripts operacionais (emulador ou produção) e inicialização do Admin SDK.
-// Travas (PLANO_REFATORACAO_2.md, Seções 2.2 e 7.1):
+// Travas (DIRETRIZES_ARQUITETURA.md §1.4 e §2.9):
 // - `--target` é obrigatório; não existe alvo padrão;
 // - produção exige `--confirm-production` e recusa rodar com variáveis de emulador no ambiente;
 // - emulador exige projeto `demo-` (o Firebase recusa acesso a recursos reais nesse projeto).

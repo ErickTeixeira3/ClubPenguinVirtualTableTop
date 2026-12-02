@@ -199,7 +199,7 @@ export async function createChatMessage({
         tx.set(messageRef, payload);
         tx.update(chatRef, {
           campaignId: cleanCampaignId,
-          ...nextChatState
+          ...chatStateConverter.toFirestore(nextChatState)
         });
         if (typeof writeAdditional === "function") {
           await writeAdditional(tx, {

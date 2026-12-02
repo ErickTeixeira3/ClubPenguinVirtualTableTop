@@ -306,7 +306,7 @@ export default function QuickActionsHotbar({
                   {renderCpFlashIcon(latest.icon || "sword", 30)}
                 </div>
 
-                {/* Fase 3.1 (V-09c): origem do atalho removida da ficha */}
+                {/* Origem do atalho removida da ficha */}
                 {latest.isLinkedMissing && (
                   <span
                     style={{

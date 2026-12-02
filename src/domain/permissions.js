@@ -93,7 +93,7 @@ export function canReadResource(resource, { uid, isGM = false } = {}) {
 }
 
 /**
- * Fase 4: visibilidade canônica exclusiva por `visibleTo` (e `scope !== 'gm'`).
+ * Visibilidade canônica exclusiva por `visibleTo` (e `scope !== 'gm'`).
  * `viewerUid` deve ser `null` na Visão Player do Mestre real.
  */
 export function isReleasedToPlayers(resource, viewerUid = null) {
@@ -410,4 +410,16 @@ export function isUserResponsibleForSavingThrow({
   }
 
   return Boolean(isGM);
+}
+
+/**
+ * Regra única "matriz GM/NPC vs. PC" (Princípio 6): uma ficha é matriz quando é NPC;
+ * um token é instância de matriz/livre quando `kind === "npc" | "free"`.
+ */
+export function isGmTemplateCharacter(character, _campaign = null, token = null) {
+  return Boolean(
+    token?.kind === TOKEN_KINDS.NPC ||
+      token?.kind === TOKEN_KINDS.FREE ||
+      character?.type === CHARACTER_TYPES.NPC
+  );
 }

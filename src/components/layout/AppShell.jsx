@@ -1,4 +1,5 @@
 import { getAssetUrl } from "../ui/assetUrl.js";
+import { Z_LAYERS } from "../ui/zLayers.js";
 
 const SNOWBALL_CURSOR_STYLE = {
   "--cp-snowball-cursor": `url("${getAssetUrl("icones/iconeMiraBolaDeNeve.png")}") 32 32, crosshair`
@@ -28,7 +29,7 @@ export default function AppShell({
             className="cp-window"
             style={{
               maxWidth: "460px",
-              zIndex: 30,
+              zIndex: Z_LAYERS.hudBars,
               position: "absolute",
               top: "64px"
             }}
@@ -48,7 +49,7 @@ export default function AppShell({
               position: "absolute",
               top: "14px",
               right: "14px",
-              zIndex: 49,
+              zIndex: Z_LAYERS.hudPopovers,
               background: "rgba(185, 28, 28, 0.95)",
               border: "2px solid #fca5a5",
               borderRadius: "999px",

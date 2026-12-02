@@ -1,7 +1,7 @@
 import DebouncedField from "../../ui/DebouncedField";
 
 /**
- * Fase 5: aba "História & Notas" da Ficha, extraída de CharacterSheetModal.jsx (JSX inalterado).
+ * Aba "História & Notas" da Ficha, extraída de CharacterSheetModal.jsx.
  */
 export default function SheetNotesTab({
   canEdit,

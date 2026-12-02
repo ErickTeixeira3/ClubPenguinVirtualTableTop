@@ -1,5 +1,6 @@
 import { getActiveCombatant } from "../../engines/turn/index.js";
 import CPButton from "../ui/CPButton.jsx";
+import { Z_LAYERS } from "../ui/zLayers.js";
 
 export default function TurnTracker({
   turnState,
@@ -18,7 +19,7 @@ export default function TurnTracker({
         position: "absolute",
         top: "14px",
         left: "14px",
-        zIndex: 47,
+        zIndex: Z_LAYERS.hudBars,
         display: "flex",
         alignItems: "center",
         gap: "8px",

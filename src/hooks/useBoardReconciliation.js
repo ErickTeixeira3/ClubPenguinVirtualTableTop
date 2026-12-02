@@ -10,7 +10,7 @@ import { useCampaign } from "../contexts/CampaignContext";
 import { useOptionalRuntimeConfig } from "../contexts/RuntimeConfigContext";
 
 /**
- * Reconciliação automática do tabuleiro (Fase 8):
+ * Reconciliação automática do tabuleiro:
  * 1. Projeções PC atrasadas (`character.rev > token.rev`) — convergente para Mestre ou controlador.
  * 2. Partição público/oculto por névoa de guerra (`tokens/` ↔ `hiddenTokens/`) — exclusiva do Mestre real.
  */

@@ -4,6 +4,7 @@ import ScopeTabs from "./ScopeTabs";
 import { buildCategoryTree, matchesJournalScopeFilter } from "./journalHelpers";
 import { JOURNAL_NOTE_TYPES } from "./noteTypesUi";
 import CPButton from "../ui/CPButton.jsx";
+import { Z_LAYERS } from "../ui/zLayers.js";
 
 export default function JournalSidebar({
   leftPanelCollapsed,
@@ -70,7 +71,7 @@ export default function JournalSidebar({
         flexDirection: "column",
         overflow: "hidden",
         transition: "width 0.2s ease, min-width 0.2s ease",
-        zIndex: 15,
+        zIndex: Z_LAYERS.workspaceJournal,
         paddingBottom: "74px"
       }}
     >

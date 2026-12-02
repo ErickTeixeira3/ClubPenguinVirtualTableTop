@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
 
 /**
- * Fase 5: debounce com flush (DIRETRIZES §2 / auditoria §3.3.6).
+ * Debounce com flush (DIRETRIZES §7.4 / §8.1).
  * Retorna { run, flush, cancel }:
  * - run(...args): agenda a chamada para daqui a `delay` ms (reinicia o prazo a cada chamada);
  * - flush(): executa imediatamente a chamada pendente (usado no onBlur);
@@ -46,7 +46,7 @@ export function useDebouncedCallback(callback, delay = 400) {
 
   useEffect(() => flush, [flush]);
 
-  // Fase 6.6 (A29): garante flush ao fechar aba/janela destacada ou ocultar a página antes do timer expirar
+  // Garante flush ao fechar aba/janela destacada ou ocultar a página antes do timer expirar (A29).
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
     const handleWindowFlush = () => {

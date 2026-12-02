@@ -41,7 +41,7 @@ Para **qualquer adição de funcionalidade ou modificação de comportamento atu
      - Exige mudança em `firestore.rules` ou `database.rules.json` (e novos testes adversariais no emulador)?
      - Exige nova consulta composta em `src/infra/queries.manifest.js` e índice em `firestore.indexes.json`?
      - Qual o impacto em leituras/escritas diárias no plano Spark (50k leituras / 20k escritas)?
-     - Exige migração de dados existentes? Se sim, deve nascer em `scripts/migrations/` (idempotente, com `--dry-run` e validador em `scripts/migrations/lib/auditValidators.mjs`), **nunca** como código de migração/compatibilidade dentro de `src/`.
+     - Exige migração de dados existentes? Se sim, deve nascer em `scripts/migrations/` (idempotente sobre `scripts/migrations/lib/runner.mjs`, com `--dry-run` e auditoria em `scripts/migrations/audit-v2.mjs` reutilizando os validadores canônicos de `src/domain/models/`), **nunca** como código de migração/compatibilidade dentro de `src/`.
 2. **Apresentação de Opções e Recomendação:**
    - Quando houver mais de uma forma válida de estruturar a feature, apresentar brevemente as opções (prós, contras e impacto estrutural) e indicar a recomendada.
 3. **Perguntas e Confirmação Explícita (Template Obrigatório Pré-Código):**
@@ -128,7 +128,7 @@ infra/       →  infra/, domain/, SDKs externos (firebase/*, APIs do navegador)
 ```
 
 **Garantias automatizadas (`npm run check`):**
-- `scripts/check-layers.mjs --strict`: garante 0 violações de dependência entre camadas, 0 imports de `firebase/*` ou `infra/` fora de `services/` e `infra/`, 0 violações de pureza em `domain/` e `engines/` (proibidos React, Firebase, `window`, `document`, `localStorage`, `sessionStorage`, `indexedDB`, `Date.now`, `Math.random`) e 0 arquivos em diretórios fora da arquitetura-alvo.
+- `scripts/check-layers.mjs --strict`: garante 0 violações de dependência entre camadas (bloqueando também `export * as`, imports absolutos `/src/...` e `import(...)` dinâmico não-literal), 0 imports de `firebase/*`, `@firebase/*`, `firebase-admin` ou `infra/` fora de `services/` e `infra/`, 0 violações de pureza em `domain/` e `engines/` (proibidos React, Firebase, `window`, `document`, `localStorage`, `sessionStorage`, `indexedDB`, `Date.now`, `new Date`, `Math.random`, `crypto`, `performance.now`, `globalThis`) e 0 arquivos em diretórios fora da arquitetura-alvo.
 - `.oxlintrc.json` + `oxlint --deny-warnings`: `no-empty: "error"`, `react/rules-of-hooks: "error"`, `react/only-export-components: "error"`, 0 avisos tolerados.
 
 ### 3.2. Padrões de Projeto Adotados
@@ -162,7 +162,7 @@ src/
 │   ├── firebase.js                   # Init Firebase + trava de emuladores por padrão em dev
 │   ├── firestorePaths.js             # Caminhos canônicos Firestore v2
 │   ├── rtdbPaths.js                  # Caminhos canônicos RTDB v2 (zero caminhos legados)
-│   ├── queries.manifest.js           # Manifesto de todas as 23 consultas Firestore (validado por check:indexes)
+│   ├── queries.manifest.js           # Manifesto de todas as 23 consultas Firestore (validado por check:indexes junto a src/services/)
 │   ├── converters/                   # firestoreConverters.js, rtdbMappers.js, index.js
 │   ├── transactions.js               # Transações idempotentes Firestore/RTDB + pruneRecentOps (200)
 │   ├── mediaCache.js                 # IndexedDB (conexão única, chave `${campaignId}:${mediaId}`) + deduplicação in-flight
@@ -363,7 +363,7 @@ Nenhum nó do RTDB grava `campaignId` ou `sceneId` no payload (ambos vêm do cam
 
 ### 4.4. Consultas Compostas e Índices (`firestore.indexes.json`)
 
-O manifesto `src/infra/queries.manifest.js` declara todas as **23 consultas** do aplicativo (15 compostas + 8 simples), cobertas por **13 índices compostos** em `firestore.indexes.json` e verificados automaticamente por `npm run check:indexes`:
+O manifesto `src/infra/queries.manifest.js` declara todas as **23 consultas** do aplicativo (15 compostas + 8 simples), cobertas por **13 índices compostos** em `firestore.indexes.json` e verificados automaticamente por `npm run check:indexes` (que também escaneia `src/services/` para acusar consultas compostas ausentes do manifesto):
 - `characters`, `folders`, `notes`, `scenes`, `compendium`: `(isDeleted ASC, visibleTo CONTAINS)` (5 índices).
 - `messages`:
   - `(visibleTo CONTAINS, isDeleted ASC, seq ASC)` e `(isDeleted ASC, seq ASC)` — chat paginado jogador e Mestre;

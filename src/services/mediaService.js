@@ -135,7 +135,8 @@ export async function uploadCompressedMedia({
   category = "scene",
   campaignId = DEFAULT_CAMPAIGN_ID,
   uploadedBy = "system",
-  visibleTo = null
+  visibleTo = null,
+  firestoreDb = db
 }) {
   assertClientUpToDate();
   const targetCampaignId = resolveCampaignId(campaignId);
@@ -171,7 +172,7 @@ export async function uploadCompressedMedia({
     throw mediaCheck.errors[0];
   }
 
-  const mediaRef = doc(db, mediaDocPath(targetCampaignId, mediaId));
+  const mediaRef = doc(firestoreDb, mediaDocPath(targetCampaignId, mediaId));
   await setDoc(mediaRef, {
     id: mediaId,
     campaignId: targetCampaignId,
@@ -215,7 +216,8 @@ export async function uploadDataUrlMedia({
   widthPx = 256,
   heightPx = 256,
   mimeType: _mimeType = "image/webp",
-  visibleTo = null
+  visibleTo = null,
+  firestoreDb = db
 }) {
   assertClientUpToDate();
   if (!dataUrl || typeof dataUrl !== "string") return null;
@@ -256,7 +258,7 @@ export async function uploadDataUrlMedia({
     throw mediaCheck.errors[0];
   }
 
-  const mediaRef = doc(db, mediaDocPath(targetCampaignId, mediaId));
+  const mediaRef = doc(firestoreDb, mediaDocPath(targetCampaignId, mediaId));
   await setDoc(mediaRef, {
     id: mediaId,
     campaignId: targetCampaignId,
@@ -408,13 +410,14 @@ export async function getMediaMetadata(
 
 export async function getMediaDataUrl(
   mediaId,
-  campaignId = DEFAULT_CAMPAIGN_ID
+  campaignId = DEFAULT_CAMPAIGN_ID,
+  { firestoreDb = db } = {}
 ) {
   if (!mediaId) return null;
   const targetCampaignId = resolveCampaignId(campaignId);
 
   return resolveWithCache(targetCampaignId, mediaId, async () => {
-    const mediaRef = doc(db, mediaDocPath(targetCampaignId, mediaId));
+    const mediaRef = doc(firestoreDb, mediaDocPath(targetCampaignId, mediaId));
     const snapshot = await getDoc(mediaRef);
     if (!snapshot.exists()) {
       return null;

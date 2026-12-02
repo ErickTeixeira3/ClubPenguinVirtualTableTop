@@ -1,5 +1,9 @@
 import { doc, onSnapshot, serverTimestamp, setDoc } from "firebase/firestore";
-import { validateTurnState } from "../domain/models/turnState.js";
+import {
+  fromTurnStateDoc,
+  toTurnStateDoc,
+  validateTurnState
+} from "../domain/models/turnState.js";
 import {
   advanceTurnInState,
   consumeActionInState,
@@ -28,10 +32,10 @@ export function subscribeTurnState({
     turnRef,
     (snapshot) => {
       if (!snapshot.exists()) {
-        onData?.(normalizeCombatState(null));
+        onData?.(fromTurnStateDoc(null));
         return;
       }
-      onData?.(normalizeCombatState(snapshot.data() || null));
+      onData?.(fromTurnStateDoc(snapshot.data() || null));
     },
     (err) => {
       onError?.(err);
@@ -56,7 +60,7 @@ export async function persistTurnState(
   }
   await setDoc(doc(firestoreDb, turnStateDocPath(campaignId)), {
     campaignId,
-    ...normalized,
+    ...toTurnStateDoc(normalized),
     updatedAt: serverTimestamp()
   });
   return normalized;

@@ -1,15 +1,7 @@
-// Caracterização (Fase 0): classificação ESTRUTURAL de rolagens e resolução de atalhos vinculados por id.
-// - rollService: effectRollKind, inferAbilityRollKind, classifyRollKind e isAttackRollMessage nos ramos
-//   estruturais (os ramos por regex/rótulo em português são legado e saem nas Fases 1 e 9);
-// - as 3 cópias inline da classificação de habilidade (SheetSkillsTab ×2, SheetRollsTab) equivalem a
-//   inferAbilityRollKind sem perícia, fixadas por source pin (o engine `rollClassifier` as substitui na Fase 1);
-// - atalhos: resolveDynamicRollEntry/resolveHotbarSlot por sourceType+sourceId e rollId.
-// Inconsistência registrada (resolvida na Fase 1): effectRollKind("mp_damage") = DAMAGE e
-// classifyRollKind({ effectType: "mp_damage" }) = MP_DAMAGE; "mp_heal" vira HEAL nos dois.
+// Caracterização: classificação estrutural de rolagens e resolução de atalhos vinculados por id (`src/engines/rolls/`).
 import { describe, expect, it, vi } from "vitest";
 import { ROLL_KINDS } from "../../src/domain/constants.js";
 import { normalizeCharacter } from "../../src/domain/models/character.js";
-import { sourceContains } from "../support/sourcePin.js";
 
 vi.mock("../../src/infra/firebase.js", () => ({ db: {} }));
 vi.mock("firebase/firestore", () => ({}));
@@ -81,12 +73,6 @@ describe("classificação de rolagens", () => {
     expect(isAttackRollMessage({ roll: { kind: ROLL_KINDS.CHECK } })).toBe(false);
     expect(isAttackRollMessage({ roll: { respondsTo: { messageId: "m0", saveId: "sv_1" }, secondary: { deferred: true } } })).toBe(false);
     expect(isAttackRollMessage({ rollData: { rollKind: ROLL_KINDS.ATTACK } })).toBe(false);
-  });
-
-  it("abas da ficha usam inferAbilityRollKind do engine rollClassifier em vez de cópias inline", () => {
-    expect(sourceContains("src/components/sheets/tabs/AbilityCard.jsx", "inferAbilityRollKind")).toBe(true);
-    expect(sourceContains("src/components/sheets/tabs/SheetRollsTab.jsx", "inferAbilityRollKind")).toBe(true);
-    expect(sourceContains("src/components/sheets/tabs/SheetSkillsTab.jsx", "inferAbilityRollKind")).toBe(true);
   });
 
   it.each([

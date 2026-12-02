@@ -25,19 +25,18 @@ import {
 } from "../domain/defaults.js";
 import { AppError, ERROR_CODES } from "../domain/errors.js";
 import {
-  buildPcProjectionFromCharacter,
   normalizeImageRef,
   normalizeToken,
   normalizeTokenSecret,
   projectPublicBars,
   resolveCharacterTokenImage,
-  toTokenDoc,
-  toTokenSecretDoc,
   validateToken,
-  validateTokenSecret
+  validateTokenSecret,
+  buildPcProjectionFromCharacter
 } from "../domain/models/index.js";
 import {
   canUserWriteTokenProjection,
+  isGmTemplateCharacter,
   normalizeControlledByList,
   toControlledByMap
 } from "../domain/permissions.js";
@@ -61,42 +60,6 @@ import {
 import { applyRtdbResourceDelta } from "../infra/transactions.js";
 import { grantMediaAudience, uploadCompressedMedia } from "./mediaService.js";
 import { assertClientUpToDate } from "./runtimeConfigService.js";
-
-function isServerTimestampSentinel(value) {
-  return (
-    value !== null &&
-    typeof value === "object" &&
-    !Array.isArray(value) &&
-    value[".sv"] === "timestamp"
-  );
-}
-
-/**
- * Remove nulls/undefined e objetos vazios (ex.: controlledBy: {}, image vazio, recentOps: {})
- * para refletir exatamente o wire format aceito pelas regras v2 do RTDB.
- */
-export function cleanRtdbValue(value) {
-  if (value === null || value === undefined) {
-    return undefined;
-  }
-  if (isServerTimestampSentinel(value)) {
-    return value;
-  }
-  if (Array.isArray(value)) {
-    return value.map((item) => cleanRtdbValue(item)).filter((item) => item !== undefined);
-  }
-  if (typeof value === "object") {
-    const cleaned = {};
-    for (const [key, val] of Object.entries(value)) {
-      const next = cleanRtdbValue(val);
-      if (next !== undefined) {
-        cleaned[key] = next;
-      }
-    }
-    return Object.keys(cleaned).length > 0 ? cleaned : undefined;
-  }
-  return value;
-}
 
 function cleanImageRefForUpdate(imageRef) {
   const normalized = normalizeImageRef(imageRef);
@@ -124,20 +87,14 @@ function cleanBarsForUpdate(bars) {
 }
 
 function toWireToken(token, { useServerTimestamp = true } = {}) {
-  const doc = toTokenDoc(token);
-  const wire = cleanRtdbValue(doc) || {};
-  if (useServerTimestamp) {
-    wire.updatedAt = rtdbServerTimestamp();
-  }
-  return wire;
+  return tokenMapper.toRtdb({
+    ...(token || {}),
+    ...(useServerTimestamp ? { updatedAt: rtdbServerTimestamp() } : {})
+  });
 }
 
 function toWireSecret(secret) {
-  const doc = toTokenSecretDoc(secret);
-  const wire = cleanRtdbValue(doc) || {};
-  wire.defense = doc.defense;
-  wire.showBarsToPlayers = doc.showBarsToPlayers;
-  return wire;
+  return tokenSecretMapper.toRtdb(secret);
 }
 
 function relativeToCampaign(campaignId, fullPath) {
@@ -1473,4 +1430,132 @@ export async function uploadTokenMedia({
     visibleTo,
     ...(firestoreDb !== db ? { firestoreDb } : {})
   });
+}
+
+/**
+ * Instancia o token de uma ficha no centro da cena ativa no RTDB (v2).
+ */
+export async function spawnCharacterTokenToScene({
+  campaignId,
+  campaign,
+  user,
+  isGM,
+  canEditCharacter,
+  activeScene,
+  char,
+  spawnOptions = {},
+  fog = null,
+  firestoreDb = db,
+  realtimeDb = rtdb
+}) {
+  if (!isGM && !canEditCharacter?.(char)) return null;
+  return spawnCharacterToken({
+    campaignId,
+    campaign,
+    scene: activeScene,
+    char,
+    user,
+    isGM,
+    canEditCharacter,
+    spawnOptions,
+    fog,
+    firestoreDb,
+    realtimeDb
+  });
+}
+
+/**
+ * Sincroniza alterações feitas no Token (Tabuleiro) de volta para a Ficha (Firestore)
+ * exclusivamente para personagens de jogadores (PCs). Tokens/fichas matrizes do Mestre permanecem isolados.
+ * A atualização da ficha (autoridade U3) projeta em todos os tokens do PC sem `skipTokenSync`.
+ */
+export async function syncTokenUpdatesToCharacter({
+  token,
+  updatedFields = {},
+  allCharacters = [],
+  campaign,
+  canEditCharacter,
+  updateCharacter
+}) {
+  if (!token?.characterId || !updatedFields || !updateCharacter) return;
+  const char = allCharacters.find((c) => c.id === token.characterId);
+  if (!char || !canEditCharacter?.(char)) return;
+
+  if (isGmTemplateCharacter(char, campaign, token)) return;
+
+  const charUpdates = {};
+
+  if ("label" in updatedFields && updatedFields.label) {
+    charUpdates.name = updatedFields.label;
+  } else if ("name" in updatedFields && updatedFields.name) {
+    charUpdates.name = updatedFields.name;
+  }
+  if (
+    "defense" in updatedFields &&
+    updatedFields.defense !== undefined &&
+    updatedFields.defense !== null
+  ) {
+    charUpdates.defense = Number(updatedFields.defense);
+  }
+  if ("ringColor" in updatedFields && updatedFields.ringColor) {
+    charUpdates.cardColor = updatedFields.ringColor;
+  }
+
+  for (const [resKey, curField, maxField, defaultMax] of [
+    ["hp", "hpCurrent", "hpMax", 25],
+    ["mp", "mpCurrent", "mpMax", 15]
+  ]) {
+    const srcObj = updatedFields.bars;
+    if (!srcObj || !(curField in srcObj || maxField in srcObj)) continue;
+    const existingRes = char.resources?.[resKey];
+    if (!existingRes) {
+      const nextCurrent =
+        curField in srcObj && srcObj[curField] !== null
+          ? Number(srcObj[curField])
+          : defaultMax;
+      const nextMax =
+        maxField in srcObj && srcObj[maxField] !== null
+          ? Number(srcObj[maxField])
+          : defaultMax;
+      charUpdates[`resources.${resKey}`] = {
+        current: Math.max(0, nextCurrent),
+        max: Math.max(0, nextMax)
+      };
+      continue;
+    }
+    if (curField in srcObj && srcObj[curField] !== null) {
+      charUpdates[`resources.${resKey}.current`] = Math.max(
+        0,
+        Number(srcObj[curField])
+      );
+    }
+    if (maxField in srcObj && srcObj[maxField] !== null) {
+      charUpdates[`resources.${resKey}.max`] = Math.max(
+        0,
+        Number(srcObj[maxField])
+      );
+    }
+  }
+
+  if ("showName" in updatedFields) {
+    charUpdates["token.showName"] = updatedFields.showName !== false;
+  }
+  if ("sizeInCells" in updatedFields && updatedFields.sizeInCells) {
+    charUpdates["token.sizeInCells"] = Math.max(
+      1,
+      Math.min(8, Number(updatedFields.sizeInCells) || 1)
+    );
+  }
+  if ("image" in updatedFields && updatedFields.image && typeof updatedFields.image === "object") {
+    const nextMediaId = updatedFields.image.mediaId || null;
+    const nextUrl = nextMediaId ? null : updatedFields.image.url || null;
+    charUpdates["token.image"] = {
+      mediaId: nextMediaId,
+      url: nextUrl
+    };
+  }
+
+  if (Object.keys(charUpdates).length > 0) {
+    await updateCharacter(char.id, charUpdates);
+  }
 }

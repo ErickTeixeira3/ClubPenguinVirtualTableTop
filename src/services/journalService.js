@@ -270,7 +270,7 @@ export function canUserEditJournalNote(note, { user, isGM }) {
 }
 
 /**
- * Fase 3.1 (D-3 / V-22): excluir (Soft Delete) é exclusivo do dono ou do Mestre.
+ * Política de exclusão (D-3): excluir (Soft Delete) é exclusivo do dono ou do Mestre.
  * `editableBy` (inclusive `["ALL"]` das pastas do Grupo) concede edição, nunca exclusão.
  */
 export function canUserDeleteJournalNote(note, { user, isGM }) {
@@ -564,14 +564,14 @@ export async function updateJournalNote({
     if (sanitizedUpdates.scope === NOTE_SCOPES.GM) {
       delete sanitizedUpdates.scope;
     }
-    // Fase 3.1 (V-18): só o dono do card pode alterar scope/audiência (party <-> player).
+    // Apenas o dono do card pode alterar scope/audiência (party <-> player).
     // Editores não-donos nunca devem reescrever scope/visibleTo/editableBy, senão o save falha nas rules.
     if (existingNote.ownerId !== user.uid) {
       delete sanitizedUpdates.scope;
     }
   }
 
-  // Fase 4: ao trocar escopo ou audiência, recalcula via computeAudience mantendo invariantes 6.3.1.
+  // Ao trocar escopo ou audiência, recalcula via computeAudience mantendo as invariantes de audiência.
   const previousScope = existingNote.scope;
   const previousOwnerId = existingNote.ownerId || null;
   let resolvedNextScope = previousScope;

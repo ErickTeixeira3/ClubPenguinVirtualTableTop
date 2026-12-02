@@ -3,17 +3,17 @@ import { useOptionalRuntimeConfig } from "../../contexts/RuntimeConfigContext.js
 import { useDebouncedCallback } from "../../hooks/useDebouncedCallback";
 
 /**
- * Fase 5: campo controlado com rascunho local e gravação debounced (400ms) + flush no onBlur.
+ * Campo controlado com rascunho local e gravação debounced (400ms) + flush no onBlur.
  * Substitui inputs/textareas da Ficha que gravavam no Firestore a cada tecla.
  *
- * Fase 6.6 (A28, A30):
+ * Contratos de sincronização (A28, A30):
  * - A28: após onCommit concluir (ou normalizar/falhar mantendo externalValue), realinha o rascunho ao valor persistido.
  * - A30: se o valor externo mudar durante a digitação (ex.: dano do Mestre no token/ficha), cancela o commit pendente.
  *
  * Uso: troque `onChange={(e) => salvar(e.target.value)}` por `onCommit={(v) => salvar(v)}`.
  * - `as`: "input" (padrão) ou "textarea";
  * - `value`: valor persistido (atualizações externas aparecem imediatamente quando não há conflito);
- * - demais props são repassadas ao elemento NA MESMA ORDEM (HTML idêntico ao campo original).
+ * - demais props são repassadas ao elemento na mesma ordem.
  */
 export default function DebouncedField(props) {
   const { as = "input", onCommit, delay = 400, ...domProps } = props;

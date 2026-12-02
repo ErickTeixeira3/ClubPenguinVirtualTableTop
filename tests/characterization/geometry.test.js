@@ -1,5 +1,4 @@
-// Caracterização (Fase 0 -> Fase 8): geometria de AoE, régua, rotação e hit-test.
-// Migrado na Fase 8 para `src/engines/geometry/index.js` após extração da matemática inline de BoardViewport/boardConstants.
+// Caracterização: geometria de AoE, régua, rotação e hit-test (`src/engines/geometry/index.js`).
 import { describe, expect, it } from "vitest";
 import { METERS_PER_CELL } from "../../src/domain/constants.js";
 import {
@@ -11,7 +10,6 @@ import {
   isTokenInsideCone,
   rotatePoint
 } from "../../src/engines/geometry/index.js";
-import { sourceContains } from "../support/sourcePin.js";
 
 const CELL = 64;
 // Token de 1 célula cujo CENTRO fica em (cx, cy).
@@ -89,11 +87,7 @@ describe("computeMoveDistanceMeters (deslocamento do Modo de Turno)", () => {
   });
 });
 
-describe("Régua (engines/geometry via BoardViewport)", () => {
-  it("BoardViewport delega a régua ao motor computeRulerStats", () => {
-    expect(sourceContains("src/components/canvas/BoardViewport.jsx", "computeRulerStats({")).toBe(true);
-  });
-
+describe("Régua (engines/geometry)", () => {
   it("mede em metros e quadrados com vírgula decimal", () => {
     expect(computeRulerStats({ startX: 0, startY: 0, endX: 192, endY: 0, cellSizePx: CELL }).label).toBe("4,5 m (3,0 q)");
     expect(computeRulerStats({ startX: 0, startY: 0, endX: 64, endY: 64, cellSizePx: CELL }).label).toBe("2,1 m (1,4 q)");
@@ -101,11 +95,7 @@ describe("Régua (engines/geometry via BoardViewport)", () => {
   });
 });
 
-describe("Prévia de AoE (engines/geometry via useAoeDemarcation)", () => {
-  it("useAoeDemarcation delega a prévia ao motor computeAoePreview", () => {
-    expect(sourceContains("src/components/canvas/useAoeDemarcation.js", "computeAoePreview({")).toBe(true);
-  });
-
+describe("Prévia de AoE (engines/geometry)", () => {
   it("usa 9 m de alcance e 6 m de raio por padrão e limita o centro ao alcance", () => {
     const preview = computeAoePreview({
       aoeConfig: { aoeType: "circle" },

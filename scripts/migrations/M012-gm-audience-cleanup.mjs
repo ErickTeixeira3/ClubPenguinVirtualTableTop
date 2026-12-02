@@ -1,6 +1,6 @@
 // Migração pontual M012 (SEG-1, SEG-7, INT-4, INT-7):
 // Remove UIDs de Mestre gravados automaticamente em visibleTo/editableBy/controlledBy
-// e saneia folderId incompatíveis antes da Fase 6. Idempotente.
+// e saneia folderId incompatíveis antes da remoção do legado v1. Idempotente.
 //
 //   node scripts/migrations/M012-gm-audience-cleanup.mjs --target emulator
 //   node scripts/migrations/M012-gm-audience-cleanup.mjs --target emulator --apply

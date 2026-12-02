@@ -1,5 +1,5 @@
 /**
- * Fase 8: constantes visuais e camadas z-index locais do tabuleiro.
+ * Constantes visuais e camadas z-index locais do tabuleiro.
  * Funções geométricas puras vivem exclusivamente em `src/engines/geometry/index.js`.
  */
 export const DRAW_COLORS = Object.freeze([

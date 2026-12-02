@@ -27,7 +27,11 @@ import {
   toCampaignDoc,
   validateCampaign
 } from "../domain/models/campaign.js";
-import { normalizeChatState, validateChatState } from "../domain/models/chatState.js";
+import {
+  normalizeChatState,
+  toChatStateDoc,
+  validateChatState
+} from "../domain/models/chatState.js";
 import {
   normalizeInvite,
   normalizeInviteEmail,
@@ -36,7 +40,11 @@ import {
   validateInvite
 } from "../domain/models/invite.js";
 import { normalizeMember, toMemberDoc, validateMember } from "../domain/models/member.js";
-import { normalizeTurnState, validateTurnState } from "../domain/models/turnState.js";
+import {
+  normalizeTurnState,
+  toTurnStateDoc,
+  validateTurnState
+} from "../domain/models/turnState.js";
 import { inviteConverter, memberConverter } from "../infra/converters/index.js";
 import { db, rtdb } from "../infra/firebase.js";
 import {
@@ -435,11 +443,11 @@ export async function createCampaign({
   );
   batch.set(doc(firestoreDb, chatStateDocPath(targetCampaignId)), {
     campaignId: targetCampaignId,
-    ...initialChatState
+    ...toChatStateDoc(initialChatState)
   });
   batch.set(doc(firestoreDb, turnStateDocPath(targetCampaignId)), {
     campaignId: targetCampaignId,
-    ...initialTurnState,
+    ...toTurnStateDoc(initialTurnState),
     updatedAt: serverTimestamp()
   });
   try {

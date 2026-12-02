@@ -1,4 +1,4 @@
-// Fase 0 (PROC-04): o app em desenvolvimento usa os emuladores por padrão e recusa a produção
+// Contrato de ambiente (PROC-04): o app em desenvolvimento usa os emuladores por padrão e recusa a produção
 // sem VITE_ALLOW_PRODUCTION=true; as configurações de emulador (dev e testes) são coerentes.
 import { execFileSync } from "node:child_process";
 import { parseEnv } from "node:util";

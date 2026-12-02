@@ -2,6 +2,7 @@ import ChatSidebarPanel from "../chat/ChatSidebarPanel";
 import CharactersSidebarList from "../sheets/CharactersSidebarList";
 import SidebarJournalList from "./SidebarJournalList";
 import CPButton from "../ui/CPButton.jsx";
+import { Z_LAYERS } from "../ui/zLayers.js";
 
 export default function Sidebar({
   sidebarOpen,
@@ -25,7 +26,7 @@ export default function Sidebar({
           right: "10px",
           top: "50%",
           transform: "translateY(-50%)",
-          zIndex: 28,
+          zIndex: Z_LAYERS.boardUi,
           padding: "14px 8px",
           borderRadius: "12px 0 0 12px"
         }}

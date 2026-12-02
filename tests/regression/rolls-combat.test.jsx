@@ -7,8 +7,10 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeDb, resetFakeDb } from "../support/fakeFirebase.js";
-import { sourceContains } from "../support/sourcePin.js";
 
+const updateAuthProfileMock = vi.hoisted(() => vi.fn(async () => {}));
+
+vi.mock("firebase/auth", () => ({ updateProfile: updateAuthProfileMock }));
 vi.mock("firebase/firestore", async () => (await import("../support/fakeFirebase.js")).firestoreModule);
 vi.mock("firebase/database", async () => (await import("../support/fakeFirebase.js")).databaseModule);
 vi.mock("../../src/infra/firebase.js", async () => (await import("../support/fakeFirebase.js")).appModule);
@@ -23,6 +25,8 @@ const rollService = {
   ...(await import("../../src/domain/speakerIdentity.js"))
 };
 const combatService = await import("../../src/services/combatService.js");
+const profileService = await import("../../src/services/profileService.js");
+const tokenService = await import("../../src/services/tokenService.js");
 const { readPendingAvatarDataUrl, savePendingAvatarDataUrl } = await import("../../src/infra/pendingAvatarStore.js");
 const SheetRollsTab = (await import("../../src/components/sheets/tabs/SheetRollsTab.jsx")).default;
 
@@ -258,14 +262,29 @@ describe("A24-A27: avatares e identidade do remetente", () => {
     expect(identity.image.url).toBe("https://example.invalid/p.png");
   });
 
-  it("A25-A26: jogador sem personagem fala como jogador e foto removida não volta à do Google", () => {
+  it("A25-A26: jogador sem personagem fala como jogador e foto removida não volta à do Google", async () => {
     const identity = rollService.resolveSpeakerIdentity({
       character: null,
       user: { uid: "player1", photoURL: "https://example.invalid/google.png" },
       membersByUid: { player1: { uid: "player1", avatar: { mediaId: "med_p1", url: null } } }
     });
     expect(identity).toMatchObject({ characterId: null, image: { mediaId: "med_p1", url: null }, photoURL: null });
-    expect(sourceContains("src/services/profileService.js", 'authProfileUpdates.photoURL = "";')).toBe(true);
+
+    updateAuthProfileMock.mockClear();
+    const currentUser = { uid: "player1", photoURL: "https://example.invalid/google.png" };
+    await profileService.updateMemberProfile({
+      campaignId: "main-table",
+      uid: "player1",
+      currentMember: { uid: "player1", campaignId: "main-table", displayName: "Pinguim 1" },
+      displayName: "Pinguim 1",
+      avatarAction: "remove",
+      authInstance: { currentUser }
+    });
+    expect(updateAuthProfileMock).toHaveBeenCalledWith(currentUser, {
+      displayName: "Pinguim 1",
+      photoURL: ""
+    });
+    expect(fakeDb.writes.some((w) => w.op === "update" && w.payload?.avatar?.mediaId === null && w.payload?.avatar?.url === null)).toBe(true);
   });
 
   it("A27: o avatar pendente do cadastro fica isolado por uid", () => {
@@ -285,7 +304,7 @@ describe("A24-A27: avatares e identidade do remetente", () => {
 
 describe("A33: token criado por quem não é Mestre", () => {
   it("controlledBy em mapa inclui apenas o dono da ficha (sem gmId, SEG-1); o dono do token é quem criou", async () => {
-    const token = await combatService.spawnCharacterTokenToScene({
+    const token = await tokenService.spawnCharacterTokenToScene({
       campaignId: "main-table",
       campaign: { gmId: "gm1" },
       user: { uid: "owner1" },

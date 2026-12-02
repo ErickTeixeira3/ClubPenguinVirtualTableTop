@@ -15,7 +15,6 @@ import { DEFAULT_COLORS } from "../domain/defaults.js";
 import {
   isPingExpired,
   normalizePing,
-  toPingDoc,
   validatePing
 } from "../domain/models/index.js";
 import { pingMapper } from "../infra/converters/rtdbMappers.js";
@@ -27,7 +26,6 @@ import {
   rtdbServerTimeOffsetPath
 } from "../infra/rtdbPaths.js";
 import { assertClientUpToDate } from "./runtimeConfigService.js";
-import { cleanRtdbValue } from "./tokenService.js";
 
 export function subscribeServerTimeOffset({
   realtimeDb = rtdb,
@@ -126,8 +124,10 @@ export async function sendPing({
     throw check.errors[0];
   }
 
-  const wire = cleanRtdbValue(toPingDoc(normalized)) || {};
-  wire.createdAt = rtdbServerTimestamp();
+  const wire = pingMapper.toRtdb({
+    ...normalized,
+    createdAt: rtdbServerTimestamp()
+  });
 
   const itemRef = ref(realtimeDb, pingItemPath(campaignId, sceneId, id));
   if (typeof onDisconnect === "function") {

@@ -9,11 +9,13 @@ import { summarizeCombatEntryCosts } from "../engines/combat/index.js";
 import { composeDamageFormula } from "../engines/rolls/index.js";
 import {
   applyCombatEffect,
-  consumeCombatCosts,
-  spawnCharacterTokenToScene,
-  syncTokenUpdatesToCharacter
+  consumeCombatCosts
 } from "../services/combatService.js";
 import { notifyError } from "../services/notificationService.js";
+import {
+  spawnCharacterTokenToScene,
+  syncTokenUpdatesToCharacter
+} from "../services/tokenService.js";
 import { useAuth } from "./AuthContext.js";
 import { useCampaign } from "./CampaignContext.js";
 import { CombatActionsContext } from "./CombatActionsContext.js";

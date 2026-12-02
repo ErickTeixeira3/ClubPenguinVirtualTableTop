@@ -17,7 +17,7 @@ const firebaseConfig = {
 };
 
 /**
- * Refatoração 2, Fase 0 (PROC-04): em desenvolvimento o app usa os Emuladores por padrão
+ * Isolamento de ambiente (PROC-04): em desenvolvimento o app usa os Emuladores por padrão
  * (`npm run dev:emu`, configuração em `.env.emulator`). Desenvolver contra a produção exige
  * `VITE_ALLOW_PRODUCTION=true`, definido apenas pelo script explícito `npm run dev:prod`.
  * O build de produção (`import.meta.env.DEV === false`) não é afetado.

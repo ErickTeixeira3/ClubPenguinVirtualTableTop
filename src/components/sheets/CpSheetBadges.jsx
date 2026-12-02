@@ -1,7 +1,7 @@
 import { getAssetUrl } from "../ui/assetUrl.js";
 
 /**
- * Fase 5: ícones/insígnias do Player Card extraídos de CharacterSheetModal.jsx (conteúdo inalterado).
+ * Ícones/insígnias do Player Card extraídos de CharacterSheetModal.jsx.
  */
 export function CpCoinIcon({ size = 20 }) {
   return (

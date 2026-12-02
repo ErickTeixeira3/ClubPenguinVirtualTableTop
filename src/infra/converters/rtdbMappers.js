@@ -26,6 +26,33 @@ function isRtdbServerTimestamp(value) {
   );
 }
 
+/**
+ * Remove nulls/undefined e objetos vazios (ex.: controlledBy: {}, image vazio, recentOps: {})
+ * para refletir exatamente o wire format aceito pelas regras v2 do RTDB.
+ */
+export function cleanRtdbValue(value) {
+  if (value === null || value === undefined) {
+    return undefined;
+  }
+  if (isRtdbServerTimestamp(value)) {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => cleanRtdbValue(item)).filter((item) => item !== undefined);
+  }
+  if (typeof value === "object") {
+    const cleaned = {};
+    for (const [key, val] of Object.entries(value)) {
+      const next = cleanRtdbValue(val);
+      if (next !== undefined) {
+        cleaned[key] = next;
+      }
+    }
+    return Object.keys(cleaned).length > 0 ? cleaned : undefined;
+  }
+  return value;
+}
+
 const TIMESTAMP_FIELDS = ["createdAt", "updatedAt", "connectedAt"];
 
 function preserveServerTimestamps(entity, mapped) {
@@ -68,7 +95,8 @@ export function createRtdbMapper({ modelName, toDoc, fromDoc, includeIdInFromDoc
     modelName,
     toRtdb(entity) {
       const payload = toDoc(entity ?? {});
-      return preserveServerTimestamps(entity, payload);
+      const withTimestamps = preserveServerTimestamps(entity, payload);
+      return cleanRtdbValue(withTimestamps) || {};
     },
     fromRtdb(snapshotOrVal, context = {}) {
       const { raw, id } = extractRtdbSnapshot(snapshotOrVal, context);

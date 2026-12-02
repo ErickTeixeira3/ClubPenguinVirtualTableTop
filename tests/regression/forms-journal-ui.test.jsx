@@ -11,7 +11,7 @@ vi.mock("../../src/services/mediaService.js", () => ({ uploadCompressedMedia: as
 
 const DebouncedField = (await import("../../src/components/ui/DebouncedField.jsx")).default;
 const { useDebouncedCallback } = await import("../../src/hooks/useDebouncedCallback.js");
-const { syncTokenUpdatesToCharacter } = await import("../../src/services/combatService.js");
+const { syncTokenUpdatesToCharacter } = await import("../../src/services/tokenService.js");
 const SheetAttributesTab = (await import("../../src/components/sheets/tabs/SheetAttributesTab.jsx")).default;
 const NoteEditorModal = (await import("../../src/components/journal/NoteEditorModal.jsx")).default;
 

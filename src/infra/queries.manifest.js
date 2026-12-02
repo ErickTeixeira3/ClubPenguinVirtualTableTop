@@ -10,8 +10,9 @@ function deepFreeze(value) {
 }
 
 /**
- * Manifesto canônico das consultas Firestore do aplicativo (PLANO_REFATORACAO_2 §6.5 e Apêndice A).
- * `scripts/check-indexes.mjs` valida todas as consultas compostas contra `firestore.indexes.json`.
+ * Manifesto canônico das consultas Firestore do aplicativo (DIRETRIZES_ARQUITETURA.md §4.4).
+ * `scripts/check-indexes.mjs` valida todas as consultas compostas contra `firestore.indexes.json`
+ * e verifica consultas compostas declaradas em `src/services/`.
  */
 export const FIRESTORE_QUERIES_MANIFEST = deepFreeze([
   // --- Coleções com visibilidade canônica (src/services/visibilityService.js) ---
@@ -111,7 +112,7 @@ export const FIRESTORE_QUERIES_MANIFEST = deepFreeze([
     orderBy: []
   },
 
-  // --- Chat paginado por seq (U5 / Fase 10, src/services/chatMessageService.js) ---
+  // --- Chat paginado por seq (U5, src/services/chatMessageService.js) ---
   {
     id: "messages.playerLiveFromPageStart",
     source: "src/services/chatMessageService.js",

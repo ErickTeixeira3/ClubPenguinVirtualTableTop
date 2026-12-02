@@ -1,7 +1,7 @@
 import { onSnapshot, query, where } from "firebase/firestore";
 
 /**
- * Fase 4 — Regras canônicas de visibilidade (`visibleTo`, `editableBy`, `scope`).
+ * Regras canônicas de visibilidade (`visibleTo`, `editableBy`, `scope`).
  * Sem fallback para `visibleToPlayers`, sem leitura por `ownerId` ou `scope == 'party'` fora de `visibleTo`,
  * e sem `or(...)` nas consultas.
  */

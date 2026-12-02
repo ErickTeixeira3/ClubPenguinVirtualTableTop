@@ -15,7 +15,6 @@ import { DEFAULT_COLORS } from "../domain/defaults.js";
 import { AppError, ERROR_CODES } from "../domain/errors.js";
 import {
   normalizeDrawing,
-  toDrawingDoc,
   validateDrawing
 } from "../domain/models/index.js";
 import { rotatePoint } from "../engines/geometry/index.js";
@@ -24,7 +23,6 @@ import { rtdb } from "../infra/firebase.js";
 import { createId } from "../infra/ids.js";
 import { drawingItemPath, drawingsPath } from "../infra/rtdbPaths.js";
 import { assertClientUpToDate } from "./runtimeConfigService.js";
-import { cleanRtdbValue } from "./tokenService.js";
 
 function resolveDrawingAuthorName(user, authorName = null) {
   const fromArg = typeof authorName === "string" ? authorName.trim() : "";
@@ -35,13 +33,11 @@ function resolveDrawingAuthorName(user, authorName = null) {
 }
 
 function toWireDrawing(drawing, { isCreate = true } = {}) {
-  const doc = toDrawingDoc(drawing);
-  const wire = cleanRtdbValue(doc) || {};
-  if (isCreate) {
-    wire.createdAt = rtdbServerTimestamp();
-  }
-  wire.updatedAt = rtdbServerTimestamp();
-  return wire;
+  return drawingMapper.toRtdb({
+    ...(drawing || {}),
+    ...(isCreate ? { createdAt: rtdbServerTimestamp() } : {}),
+    updatedAt: rtdbServerTimestamp()
+  });
 }
 
 export function subscribeDrawings({

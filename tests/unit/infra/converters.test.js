@@ -18,6 +18,7 @@ import {
   campaignConverter,
   characterConverter,
   chatStateConverter,
+  cleanRtdbValue,
   combineToken,
   compendiumEntryConverter,
   drawingMapper,
@@ -310,5 +311,56 @@ describe("rtdbMappers", () => {
     });
     expect(presence.connectedAt).toEqual(svTimestamp);
     expect(presenceMapper.fromRtdb({ kind: PRESENCE_KINDS.MAIN, connectedAt: 55 }).sheetId).toBeNull();
+  });
+
+  it("cleanRtdbValue e .toRtdb removem null/undefined/objetos vazios preservando false, 0 e ServerValue.TIMESTAMP", () => {
+    const svTimestamp = { ".sv": "timestamp" };
+    expect(
+      cleanRtdbValue({
+        keepFalse: false,
+        keepZero: 0,
+        keepTs: svTimestamp,
+        dropNull: null,
+        dropUndef: undefined,
+        dropEmptyObj: {},
+        nested: { a: null, b: {} },
+        arr: [1, null, {}, 0, false]
+      })
+    ).toEqual({
+      keepFalse: false,
+      keepZero: 0,
+      keepTs: svTimestamp,
+      arr: [1, 0, false]
+    });
+
+    const tokWire = tokenMapper.toRtdb({
+      id: "tok_clean",
+      kind: TOKEN_KINDS.FREE,
+      ownerId: "gm1",
+      hidden: false,
+      x: 0,
+      y: 0,
+      controlledBy: {},
+      image: { mediaId: null, url: null },
+      updatedAt: svTimestamp
+    });
+    expect(tokWire.hidden).toBe(false);
+    expect(tokWire.x).toBe(0);
+    expect(tokWire.y).toBe(0);
+    expect(tokWire.updatedAt).toEqual(svTimestamp);
+    expect("controlledBy" in tokWire).toBe(false);
+    expect("image" in tokWire).toBe(false);
+
+    const secretWire = tokenSecretMapper.toRtdb({
+      defense: 0,
+      showBarsToPlayers: false,
+      hp: null,
+      mp: null,
+      recentOps: {}
+    });
+    expect(secretWire).toEqual({
+      defense: 0,
+      showBarsToPlayers: false
+    });
   });
 });

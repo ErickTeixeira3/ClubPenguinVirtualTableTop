@@ -14,12 +14,11 @@ import {
   validateFog,
   validateFogArea
 } from "../domain/models/index.js";
-import { fogMapper } from "../infra/converters/rtdbMappers.js";
+import { fogAreaMapper, fogMapper } from "../infra/converters/rtdbMappers.js";
 import { rtdb } from "../infra/firebase.js";
 import { createId } from "../infra/ids.js";
 import { sceneFogPath } from "../infra/rtdbPaths.js";
 import { assertClientUpToDate } from "./runtimeConfigService.js";
-import { cleanRtdbValue } from "./tokenService.js";
 
 function buildDefaultFog(fogDefaults = null) {
   return normalizeFog({
@@ -80,10 +79,13 @@ export async function initializeSceneFog({
     throw check.errors[0];
   }
 
-  await rtdbSet(ref(realtimeDb, sceneFogPath(campaignId, sceneId)), {
-    enabled: normalized.enabled,
-    updatedAt: rtdbServerTimestamp()
-  });
+  await rtdbSet(
+    ref(realtimeDb, sceneFogPath(campaignId, sceneId)),
+    fogMapper.toRtdb({
+      ...normalized,
+      updatedAt: rtdbServerTimestamp()
+    })
+  );
   return normalized;
 }
 
@@ -151,8 +153,10 @@ export async function addFogArea({
     throw check.errors[0];
   }
 
-  const wireArea = cleanRtdbValue(normalized) || {};
-  wireArea.createdAt = rtdbServerTimestamp();
+  const wireArea = fogAreaMapper.toRtdb({
+    ...normalized,
+    createdAt: rtdbServerTimestamp()
+  });
 
   await rtdbUpdate(ref(realtimeDb, sceneFogPath(campaignId, sceneId)), {
     enabled: true,
@@ -184,10 +188,13 @@ export async function resetFogCoverAll({
     throw check.errors[0];
   }
 
-  await rtdbSet(ref(realtimeDb, sceneFogPath(campaignId, sceneId)), {
-    enabled: true,
-    updatedAt: rtdbServerTimestamp()
-  });
+  await rtdbSet(
+    ref(realtimeDb, sceneFogPath(campaignId, sceneId)),
+    fogMapper.toRtdb({
+      ...normalized,
+      updatedAt: rtdbServerTimestamp()
+    })
+  );
 }
 
 export async function readSceneFog({

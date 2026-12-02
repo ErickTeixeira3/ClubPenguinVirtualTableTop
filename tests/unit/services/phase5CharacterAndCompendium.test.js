@@ -50,7 +50,6 @@ const {
 } = await import("../../../src/components/compendium/compendiumReducer.js");
 const characterService = await import("../../../src/services/characterService.js");
 const compendiumService = await import("../../../src/services/compendiumService.js");
-const combatService = await import("../../../src/services/combatService.js");
 const tokenService = await import("../../../src/services/tokenService.js");
 const { normalizeCharacter, validateCharacter } = await import("../../../src/domain/models/character.js");
 const { useCharacterActions } = await import("../../../src/hooks/useCharacterActions.js");
@@ -604,7 +603,7 @@ describe("characterService & compendiumService — regras v2 e T3 (PERF-08)", ()
       token: { image: { mediaId: "med_old", url: null } },
       resources: {}
     };
-    await combatService.syncTokenUpdatesToCharacter({
+    await tokenService.syncTokenUpdatesToCharacter({
       token: { id: "tok1", characterId: "pc1", isGmToken: false },
       allCharacters: [char],
       canEditCharacter: () => true,

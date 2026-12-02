@@ -1,18 +1,19 @@
-// Caracterização (Fase 0, atualizada na Fase 11): Modo de Turno com comportamento CONGELADO (Decisão U1).
-// Cobre o estado puro (src/engines/turn), a persistência em state/turn (turnService, Firestore simulado)
-// e a regra de desconto entre TurnPolicy / CombatActionsProvider / useTokenDrag (fixada por source pin):
-// - "Mestre na Visão Player rola ação ativa no turno do ator e actionsRemaining é descontado";
-// - "Mestre fora da Visão Player rola e nada é descontado";
-// - "movimento descontado só quando o Mestre real arrasta".
+// @vitest-environment jsdom
+// Caracterização: Modo de Turno com comportamento congelado (Decisão U1).
+// Cobre o estado puro (src/engines/turn), a persistência em state/turn (turnService)
+// e a integração real entre TurnPolicyProvider/createFrozenTurnPolicy, CombatActionsProvider e useTokenDrag.
 // Defeitos congelados de propósito: consumo só pelo cliente do Mestre real e `actionsMax: 0` virando 1.
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_MOVEMENT_BUDGET_METERS } from "../../src/domain/constants.js";
+import { act, cleanup, renderHook } from "@testing-library/react";
+import React from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_MOVEMENT_BUDGET_METERS, ROLL_KINDS } from "../../src/domain/constants.js";
 import { DEFAULT_COMBAT_STATE } from "../../src/domain/defaults.js";
 import {
   advanceTurnInState,
   consumeActionInState,
   consumeMovementInState,
   createCombatantEntry,
+  createFrozenTurnPolicy,
   evaluateActorAct,
   evaluateActorMove,
   findCombatantByActor,
@@ -23,9 +24,10 @@ import {
   regressTurnInState,
   sortTurnOrder
 } from "../../src/engines/turn/index.js";
-import { sourceContains } from "../support/sourcePin.js";
 
 const firestoreWrites = vi.hoisted(() => []);
+const authState = vi.hoisted(() => ({ uid: "gm1" }));
+const campaignState = vi.hoisted(() => ({ isRealGM: true, viewAsPlayer: false }));
 
 vi.mock("../../src/infra/firebase.js", () => ({ db: {}, rtdb: {} }));
 vi.mock("firebase/firestore", () => ({
@@ -40,8 +42,29 @@ vi.mock("firebase/firestore", () => ({
   }
 }));
 vi.mock("firebase/database", () => ({ ref: () => ({}), set: async () => {}, update: async () => {} }));
+vi.mock("../../src/contexts/AuthContext.js", () => ({
+  useAuth: () => ({ user: { uid: authState.uid, displayName: "Tester" } })
+}));
+vi.mock("../../src/contexts/CampaignContext.js", () => ({
+  useCampaign: () => ({
+    campaignId: "camp1",
+    campaign: { id: "camp1", gmId: "gm1" },
+    isRealGM: campaignState.isRealGM,
+    isGM: campaignState.isRealGM && !campaignState.viewAsPlayer
+  })
+}));
+vi.mock("../../src/contexts/MembersContext.js", () => ({
+  useMembers: () => ({ myMember: null, membersByUid: {} })
+}));
+vi.mock("../../src/contexts/TargetSelectionContext.js", () => ({
+  useTargetSelection: () => ({ targetedTokens: [] })
+}));
 
 const turnService = await import("../../src/services/turnService.js");
+const TurnPolicyProvider = (await import("../../src/contexts/TurnPolicyProvider.jsx")).default;
+const CombatActionsProvider = (await import("../../src/contexts/CombatActionsProvider.jsx")).default;
+const { useCombatActions } = await import("../../src/contexts/CombatActionsContext.js");
+const { useTokenDrag } = await import("../../src/components/canvas/useTokenDrag.js");
 
 const combatant = (id, extra = {}) => ({ combatantId: id, tokenId: id, characterId: `c_${id}`, name: id, ...extra });
 const activeState = (extra = {}) =>
@@ -55,6 +78,13 @@ const activeState = (extra = {}) =>
 
 beforeEach(() => {
   firestoreWrites.length = 0;
+  authState.uid = "gm1";
+  campaignState.isRealGM = true;
+  campaignState.viewAsPlayer = false;
+});
+
+afterEach(() => {
+  cleanup();
 });
 
 describe("estado: normalização e padrões", () => {
@@ -288,129 +318,250 @@ describe("travas: ações", () => {
   });
 });
 
-describe("desconto pelo cliente do Mestre real (CombatActionsProvider/TurnPolicy/useTurnState/useTokenDrag)", () => {
-  const ACTIONS = "src/contexts/CombatActionsProvider.jsx";
-  const POLICY = "src/engines/turn/turnPolicy.js";
-  const HOOK = "src/hooks/useTurnState.js";
-  const DRAG = "src/components/canvas/useTokenDrag.js";
+describe("desconto integrado pelo cliente do Mestre real (createFrozenTurnPolicy + CombatActionsProvider + useTokenDrag)", () => {
+  function mountCombatActions({
+    turnState,
+    isRealGM,
+    viewAsPlayer,
+    executeRoll = vi.fn(async () => ({ id: "msg_1" })),
+    onActionBlocked = vi.fn()
+  }) {
+    campaignState.isRealGM = isRealGM;
+    campaignState.viewAsPlayer = viewAsPlayer;
+    authState.uid = isRealGM ? "gm1" : "player1";
 
-  it("o código do desconto continua o mesmo (via TurnPolicy + state/turn na Fase 11)", () => {
-    expect(sourceContains("src/contexts/CampaignProvider.jsx", "const isGM = isRealGM && !viewAsPlayer;")).toBe(true);
-    expect(
-      sourceContains(
-        ACTIONS,
-        "const actCheck = turnPolicy.canActorAct(actor, resolvedActionKind, { isGM, isFollowUp });"
-      )
-    ).toBe(true);
-    expect(
-      sourceContains(
-        ACTIONS,
-        "await turnPolicy.consumeAction(actor, resolvedActionKind, { actCheck, isFollowUp });"
-      )
-    ).toBe(true);
-    expect(
-      sourceContains(
-        POLICY,
-        "const shouldConsumeAction = (actorRef, actCheck, options = {}) => Boolean( state.active && realGM && actorRef && actCheck?.budgetField && !options?.isFollowUp );"
-      )
-    ).toBe(true);
-    expect(
-      sourceContains(
-        POLICY,
-        'if ( state.active && realGM && typeof onConsumeMovement === "function" && distanceMeters > 0 ) { return onConsumeMovement(actorRef, distanceMeters); }'
-      )
-    ).toBe(true);
-    expect(sourceContains(HOOK, "if (!turnState?.active || !isRealGM || !campaignId) return null;")).toBe(true);
-    expect(sourceContains(DRAG, "const moveCheck = turnPolicy.canActorMove(tokenObj, distanceMeters, { isGM });")).toBe(true);
-    expect(
-      sourceContains(
-        DRAG,
-        'if (turnPolicy.isActive && tokenLayer === "tokens" && distanceMeters > 0.05) { turnPolicy.consumeMovement(tokenObj, distanceMeters); }'
-      )
-    ).toBe(true);
-  });
+    const policy = createFrozenTurnPolicy({
+      turnState,
+      isRealGM,
+      viewAsPlayer,
+      onConsumeAction: (actorRef, actionKind) =>
+        turnService.consumeCampaignTurnAction("camp1", turnState, actorRef, actionKind),
+      onConsumeMovement: (actorRef, distanceMeters) =>
+        turnService.consumeCampaignTurnMovement("camp1", turnState, actorRef, distanceMeters)
+    });
 
-  // Réplica fiel de handleExecuteSheetRoll (avaliação + desconto após a mensagem ser enviada).
-  async function rollAndMaybeDiscount({ combatState, actor, kind, isRealGM, viewAsPlayer, isFollowUp = false }) {
-    const isGM = isRealGM && !viewAsPlayer;
-    const actCheck = evaluateActorAct(combatState, actor, kind, { isGM, isFollowUp });
-    if (!actCheck.allowed) return { allowed: false };
-    if (combatState?.active && isRealGM && actor && actCheck.budgetField && !isFollowUp) {
-      await turnService.consumeCampaignTurnAction("camp1", combatState, actor, kind);
-    }
-    return { allowed: true };
+    const wrapper = ({ children }) =>
+      React.createElement(
+        TurnPolicyProvider,
+        { policy },
+        React.createElement(
+          CombatActionsProvider,
+          {
+            characters: [{ id: "c_a", name: "Ator A" }, { id: "c_b", name: "Ator B" }],
+            allCharacters: [{ id: "c_a", name: "Ator A" }, { id: "c_b", name: "Ator B" }],
+            canEditCharacter: () => true,
+            executeRoll,
+            onActionBlocked
+          },
+          children
+        )
+      );
+
+    return {
+      executeRoll,
+      onActionBlocked,
+      ...renderHook(() => useCombatActions(), { wrapper })
+    };
   }
 
-  // Réplica fiel do fim do arraste (useTokenDrag) + consumeMovement (useTurnState).
-  async function dragAndMaybeDiscount({ combatState, token, meters, isRealGM, viewAsPlayer }) {
+  function mountTokenDrag({
+    turnState,
+    tokens,
+    isRealGM,
+    viewAsPlayer,
+    moveToken = vi.fn(async () => {})
+  }) {
     const isGM = isRealGM && !viewAsPlayer;
-    const onConsumeTurnMovement = isRealGM
-      ? async (tok, dist) => {
-          if (!combatState?.active || !isRealGM) return;
-          await turnService.consumeCampaignTurnMovement("camp1", combatState, tok, dist);
-        }
-      : null;
-    if (combatState?.active && meters > 0.05) {
-      const moveCheck = evaluateActorMove(combatState, token, meters, { isGM });
-      if (!moveCheck.allowed) return { allowed: false };
-      await onConsumeTurnMovement?.(token, meters);
-    }
-    return { allowed: true };
+    const policy = createFrozenTurnPolicy({
+      turnState,
+      isRealGM,
+      viewAsPlayer,
+      onConsumeMovement: (actorRef, distanceMeters) =>
+        turnService.consumeCampaignTurnMovement("camp1", turnState, actorRef, distanceMeters)
+    });
+
+    const wrapper = ({ children }) =>
+      React.createElement(TurnPolicyProvider, { policy }, children);
+
+    const hook = renderHook(
+      () =>
+        useTokenDrag({
+          tokens,
+          selectedTokenIds: tokens.map((t) => t.id),
+          effectiveLayer: "tokens",
+          toolMode: "move",
+          isGM,
+          canControlToken: () => true,
+          grid: { snapToGrid: false },
+          cellSizePx: 64,
+          widthPx: 1920,
+          heightPx: 1080,
+          moveToken
+        }),
+      { wrapper }
+    );
+    return { moveToken, ...hook };
   }
 
-  it("Mestre na Visão Player rola ação ativa no turno do ator e actionsRemaining é descontado", async () => {
-    const result = await rollAndMaybeDiscount({
-      combatState: activeState(),
-      actor: "a",
-      kind: "active",
+  it("Mestre na Visão Player rola ação ativa no turno do ator e actionsRemaining é descontado via CombatActionsProvider", async () => {
+    const { result, executeRoll } = mountCombatActions({
+      turnState: activeState(),
       isRealGM: true,
       viewAsPlayer: true
     });
-    expect(result.allowed).toBe(true);
+
+    let ok;
+    await act(async () => {
+      ok = await result.current.handleExecuteSheetRoll({
+        character: { id: "c_a", name: "Ator A" },
+        title: "Ataque",
+        primaryFormula: "1d20",
+        rollKind: ROLL_KINDS.ATTACK
+      });
+    });
+
+    expect(ok).toBe(true);
+    expect(executeRoll).toHaveBeenCalledTimes(1);
     expect(firestoreWrites).toHaveLength(1);
     expect(firestoreWrites[0].payload.turnOrder[0].actionsRemaining).toBe(0);
   });
 
   it("Mestre fora da Visão Player rola e nada é descontado", async () => {
-    const result = await rollAndMaybeDiscount({
-      combatState: activeState(),
-      actor: "a",
-      kind: "active",
+    const { result, executeRoll } = mountCombatActions({
+      turnState: activeState(),
       isRealGM: true,
       viewAsPlayer: false
     });
-    expect(result.allowed).toBe(true);
+
+    let ok;
+    await act(async () => {
+      ok = await result.current.handleExecuteSheetRoll({
+        character: { id: "c_a", name: "Ator A" },
+        title: "Ataque",
+        primaryFormula: "1d20",
+        rollKind: ROLL_KINDS.ATTACK
+      });
+    });
+
+    expect(ok).toBe(true);
+    expect(executeRoll).toHaveBeenCalledTimes(1);
     expect(firestoreWrites).toHaveLength(0);
   });
 
-  it("jogador rola na própria vez: permitido, mas o cliente dele não desconta", async () => {
-    const result = await rollAndMaybeDiscount({ combatState: activeState(), actor: "a", kind: "active", isRealGM: false });
-    expect(result.allowed).toBe(true);
+  it("jogador rola na própria vez: permitido, mas o cliente dele não desconta; fora da vez bloqueia antes de rolar", async () => {
+    const onTurn = mountCombatActions({
+      turnState: activeState(),
+      isRealGM: false,
+      viewAsPlayer: false
+    });
+    let ok;
+    await act(async () => {
+      ok = await onTurn.result.current.handleExecuteSheetRoll({
+        character: { id: "c_a", name: "Ator A" },
+        title: "Ataque",
+        primaryFormula: "1d20",
+        rollKind: ROLL_KINDS.ATTACK
+      });
+    });
+    expect(ok).toBe(true);
+    expect(onTurn.executeRoll).toHaveBeenCalledTimes(1);
     expect(firestoreWrites).toHaveLength(0);
+
+    cleanup();
+    const offTurn = mountCombatActions({
+      turnState: activeState(),
+      isRealGM: false,
+      viewAsPlayer: false
+    });
+    let blocked;
+    await act(async () => {
+      blocked = await offTurn.result.current.handleExecuteSheetRoll({
+        character: { id: "c_b", name: "Ator B" },
+        title: "Ataque",
+        primaryFormula: "1d20",
+        rollKind: ROLL_KINDS.ATTACK
+      });
+    });
+    expect(blocked).toBe(false);
+    expect(offTurn.executeRoll).not.toHaveBeenCalled();
+    expect(offTurn.onActionBlocked).toHaveBeenCalledWith(
+      "Aguarde seu turno para realizar ações ativas."
+    );
   });
 
-  it("continuação de rolagem não é avaliada nem descontada", async () => {
-    await rollAndMaybeDiscount({ combatState: activeState(), actor: "b", kind: "active", isRealGM: true, viewAsPlayer: true, isFollowUp: true });
-    expect(firestoreWrites).toHaveLength(0);
-  });
-
-  it("movimento descontado só quando o Mestre real arrasta", async () => {
-    await dragAndMaybeDiscount({ combatState: activeState(), token: { id: "a", sceneId: "s1" }, meters: 3, isRealGM: false });
-    expect(firestoreWrites).toHaveLength(0);
-
-    await dragAndMaybeDiscount({ combatState: activeState(), token: { id: "a", sceneId: "s1" }, meters: 3, isRealGM: true, viewAsPlayer: false });
-    expect(firestoreWrites).toHaveLength(1);
-    expect(firestoreWrites[0].payload.turnOrder[0].movementUsedMeters).toBe(3);
-
-    firestoreWrites.length = 0;
-    const blocked = await dragAndMaybeDiscount({
-      combatState: activeState(),
-      token: { id: "b", sceneId: "s1" },
-      meters: 3,
+  it("continuação de rolagem não é bloqueada nem descontada", async () => {
+    const { result, executeRoll } = mountCombatActions({
+      turnState: activeState(),
       isRealGM: true,
       viewAsPlayer: true
     });
-    expect(blocked.allowed).toBe(false);
+
+    let ok;
+    await act(async () => {
+      ok = await result.current.handleExecuteSheetRoll({
+        character: { id: "c_b", name: "Ator B" },
+        title: "Dano",
+        primaryFormula: "1d6",
+        rollKind: ROLL_KINDS.DAMAGE,
+        isFollowUp: true
+      });
+    });
+
+    expect(ok).toBe(true);
+    expect(executeRoll).toHaveBeenCalledTimes(1);
+    expect(firestoreWrites).toHaveLength(0);
+  });
+
+  it("movimento via useTokenDrag é descontado só quando o Mestre real arrasta e bloqueia fora do turno na Visão Player", async () => {
+    const tokenA = { id: "a", sceneId: "s1", x: 0, y: 0, sizeInCells: 1, layer: "tokens" };
+    const tokenB = { id: "b", sceneId: "s1", x: 0, y: 0, sizeInCells: 1, layer: "tokens" };
+
+    // Jogador na própria vez: move sem gravar consumo de movimento
+    const playerDrag = mountTokenDrag({
+      turnState: activeState(),
+      tokens: [tokenA],
+      isRealGM: false,
+      viewAsPlayer: false
+    });
+    act(() => playerDrag.result.current.startTokenDrag({ x: 0, y: 0 }, tokenA));
+    act(() => playerDrag.result.current.updateTokenDrag({ x: 128, y: 0 }));
+    act(() => playerDrag.result.current.finishTokenDrag(true));
+    expect(playerDrag.moveToken).toHaveBeenCalledWith("a", 128, 0);
+    expect(firestoreWrites).toHaveLength(0);
+
+    cleanup();
+
+    // Mestre real fora da Visão Player: move e desconta 3m (128px / 64px * 1.5m)
+    const gmDrag = mountTokenDrag({
+      turnState: activeState(),
+      tokens: [tokenA],
+      isRealGM: true,
+      viewAsPlayer: false
+    });
+    act(() => gmDrag.result.current.startTokenDrag({ x: 0, y: 0 }, tokenA));
+    act(() => gmDrag.result.current.updateTokenDrag({ x: 128, y: 0 }));
+    act(() => gmDrag.result.current.finishTokenDrag(true));
+    expect(gmDrag.moveToken).toHaveBeenCalledWith("a", 128, 0);
+    expect(firestoreWrites).toHaveLength(1);
+    expect(firestoreWrites[0].payload.turnOrder[0].movementUsedMeters).toBe(3);
+
+    cleanup();
+    firestoreWrites.length = 0;
+
+    // Mestre em Visão Player tentando arrastar token fora do turno: bloqueia no início do arraste
+    const blockedDrag = mountTokenDrag({
+      turnState: activeState(),
+      tokens: [tokenB],
+      isRealGM: true,
+      viewAsPlayer: true
+    });
+    act(() => blockedDrag.result.current.startTokenDrag({ x: 0, y: 0 }, tokenB));
+    act(() => blockedDrag.result.current.updateTokenDrag({ x: 128, y: 0 }));
+    act(() => blockedDrag.result.current.finishTokenDrag(true));
+    expect(blockedDrag.moveToken).not.toHaveBeenCalled();
+    expect(blockedDrag.result.current.turnBlockNotice).toBe(
+      "Aguarde seu turno para mover este token."
+    );
     expect(firestoreWrites).toHaveLength(0);
   });
 });
