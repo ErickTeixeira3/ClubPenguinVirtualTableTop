@@ -44,12 +44,17 @@ export default function StandaloneSheetApp({ sheetId }) {
   const savingThrowsApi = useCharacterSavingThrows(sheetId);
   const chatActions = useStandaloneChatActions();
 
-  const secretsByTokenId = useTokenSecrets(
+  const { secretsByTokenId } = useTokenSecrets(
     activeSceneId,
     tokensApi.publicTokens
   );
 
-  const { tokens: sceneTokens, isTokenInHiddenBucket } = tokensApi;
+  const {
+    tokens: sceneTokens,
+    publicTokens,
+    hiddenTokens,
+    isTokenInHiddenBucket
+  } = tokensApi;
   const liveTokensWithSecrets = useMemo(
     () =>
       (sceneTokens || []).map((tok) => ({
@@ -60,6 +65,24 @@ export default function StandaloneSheetApp({ sheetId }) {
       })),
     [sceneTokens, isTokenInHiddenBucket, secretsByTokenId, activeSceneId]
   );
+
+  const authoritativeTokensWithSecrets = useMemo(() => {
+    if (!isRealGM) return liveTokensWithSecrets;
+    return [...(publicTokens || []), ...(hiddenTokens || [])].map((tok) => ({
+      ...tok,
+      secrets: secretsByTokenId[tok.id] || null,
+      inHiddenBucket: isTokenInHiddenBucket(tok.id),
+      sceneId: activeSceneId
+    }));
+  }, [
+    isRealGM,
+    liveTokensWithSecrets,
+    publicTokens,
+    hiddenTokens,
+    secretsByTokenId,
+    isTokenInHiddenBucket,
+    activeSceneId
+  ]);
 
   const externalTargetReceiverRef = useRef(null);
   const broadcastTargetsRef = useRef(null);
@@ -86,7 +109,7 @@ export default function StandaloneSheetApp({ sheetId }) {
     campaign,
     user,
     allCharacters: standaloneApi.allCharacters,
-    liveTokens: liveTokensWithSecrets,
+    liveTokens: authoritativeTokensWithSecrets,
     characterIdFilter: sheetId,
     activeSceneId,
     ready: Boolean(

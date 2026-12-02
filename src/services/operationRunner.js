@@ -79,7 +79,8 @@ export function isPermanentSagaError(error) {
   if (PERMANENT_SAGA_ERROR_CODES.has(rawCode)) return true;
   const normalized = rawCode
     .toLowerCase()
-    .replace(/^firestore\/|^database\//, "");
+    .replace(/^firestore\/|^database\//, "")
+    .replace(/_/g, "-");
   if (TRANSIENT_FIREBASE_CODES.has(normalized)) return false;
   return PERMANENT_FIREBASE_CODES.has(normalized);
 }

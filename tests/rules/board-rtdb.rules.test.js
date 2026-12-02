@@ -976,4 +976,138 @@ describe("Hardening Fase 8 — Restrições de kind e image.url nas regras RTDB"
       })
     );
   });
+
+  it("Fase 9: updateTokenAdmin parcial em NPC/livre preserva hp.current e bars.hpCurrent concorrentes nas RTDB Rules (inclusive ao adicionar/remover mp)", async () => {
+    const gm = rtdbAs("gm_a");
+    const staleToken = buildValidPublicToken({
+      id: "tok_partial_npc",
+      kind: TOKEN_KINDS.NPC,
+      ownerId: "gm_a",
+      controlledBy: { player1: true },
+      bars: { hpCurrent: 20, hpMax: 20 },
+      rev: 1
+    });
+    const staleSecret = buildValidSecret({
+      hp: { current: 20, max: 20 },
+      mp: null
+    });
+
+    await seed(async (ctx) => {
+      const db = ctx.database();
+      await rtdbSet(rtdbRef(db, tokenPath(CAMPAIGN, SCENE, "tok_partial_npc")), staleToken);
+      await rtdbSet(rtdbRef(db, tokenSecretPath(CAMPAIGN, SCENE, "tok_partial_npc")), {
+        defense: 14,
+        showBarsToPlayers: true,
+        hp: { current: 20, max: 20 }
+      });
+    });
+
+    // Dano concorrente no RTDB antes do GM salvar hp.max = 30
+    await seed(async (ctx) => {
+      const db = ctx.database();
+      await rtdbUpdate(rtdbRef(db, `vtt_realtime/${CAMPAIGN}`), {
+        [`tokenSecrets/${SCENE}/tok_partial_npc/hp/current`]: 12,
+        [`tokens/${SCENE}/tok_partial_npc/bars/hpCurrent`]: 12,
+        [`tokens/${SCENE}/tok_partial_npc/rev`]: 2
+      });
+    });
+
+    await assertSucceeds(
+      tokenService.updateTokenAdmin({
+        campaignId: CAMPAIGN,
+        sceneId: SCENE,
+        token: { ...staleToken, rev: 2 },
+        currentSecret: staleSecret,
+        patch: {},
+        secretPatch: { hp: { max: 30 } },
+        user: { uid: "gm_a" },
+        isGM: true,
+        realtimeDb: gm
+      })
+    );
+
+    const [tokSnap1, secSnap1] = await Promise.all([
+      rtdbGet(rtdbRef(gm, tokenPath(CAMPAIGN, SCENE, "tok_partial_npc"))),
+      rtdbGet(rtdbRef(gm, tokenSecretPath(CAMPAIGN, SCENE, "tok_partial_npc")))
+    ]);
+    expect(secSnap1.val().hp).toEqual({ current: 12, max: 30 });
+    expect(tokSnap1.val().bars).toEqual({ hpCurrent: 12, hpMax: 30 });
+
+    // Novo dano concorrente (12 -> 8) enquanto o GM edita hp.max = 40 e adiciona pool de MP ao mesmo tempo
+    await seed(async (ctx) => {
+      const db = ctx.database();
+      await rtdbUpdate(rtdbRef(db, `vtt_realtime/${CAMPAIGN}`), {
+        [`tokenSecrets/${SCENE}/tok_partial_npc/hp/current`]: 8,
+        [`tokens/${SCENE}/tok_partial_npc/bars/hpCurrent`]: 8,
+        [`tokens/${SCENE}/tok_partial_npc/rev`]: 4
+      });
+    });
+
+    await assertSucceeds(
+      tokenService.updateTokenAdmin({
+        campaignId: CAMPAIGN,
+        sceneId: SCENE,
+        token: { ...staleToken, bars: { hpCurrent: 12, hpMax: 30 }, rev: 4 },
+        currentSecret: { ...staleSecret, hp: { current: 12, max: 30 }, mp: null },
+        patch: {},
+        secretPatch: { hp: { max: 40 }, mp: { current: 15, max: 15 } },
+        user: { uid: "gm_a" },
+        isGM: true,
+        realtimeDb: gm
+      })
+    );
+
+    const [tokSnap2, secSnap2] = await Promise.all([
+      rtdbGet(rtdbRef(gm, tokenPath(CAMPAIGN, SCENE, "tok_partial_npc"))),
+      rtdbGet(rtdbRef(gm, tokenSecretPath(CAMPAIGN, SCENE, "tok_partial_npc")))
+    ]);
+    expect(secSnap2.val().hp).toEqual({ current: 8, max: 40 });
+    expect(secSnap2.val().mp).toEqual({ current: 15, max: 15 });
+    expect(tokSnap2.val().bars).toEqual({
+      hpCurrent: 8,
+      hpMax: 40,
+      mpCurrent: 15,
+      mpMax: 15
+    });
+
+    // Dano concorrente (8 -> 5) enquanto o GM altera hp.max = 45 e remove MP (null)
+    await seed(async (ctx) => {
+      const db = ctx.database();
+      await rtdbUpdate(rtdbRef(db, `vtt_realtime/${CAMPAIGN}`), {
+        [`tokenSecrets/${SCENE}/tok_partial_npc/hp/current`]: 5,
+        [`tokens/${SCENE}/tok_partial_npc/bars/hpCurrent`]: 5,
+        [`tokens/${SCENE}/tok_partial_npc/rev`]: 6
+      });
+    });
+
+    await assertSucceeds(
+      tokenService.updateTokenAdmin({
+        campaignId: CAMPAIGN,
+        sceneId: SCENE,
+        token: {
+          ...staleToken,
+          bars: { hpCurrent: 8, hpMax: 40, mpCurrent: 15, mpMax: 15 },
+          rev: 6
+        },
+        currentSecret: {
+          ...staleSecret,
+          hp: { current: 8, max: 40 },
+          mp: { current: 15, max: 15 }
+        },
+        patch: {},
+        secretPatch: { hp: { max: 45 }, mp: null },
+        user: { uid: "gm_a" },
+        isGM: true,
+        realtimeDb: gm
+      })
+    );
+
+    const [tokSnap3, secSnap3] = await Promise.all([
+      rtdbGet(rtdbRef(gm, tokenPath(CAMPAIGN, SCENE, "tok_partial_npc"))),
+      rtdbGet(rtdbRef(gm, tokenSecretPath(CAMPAIGN, SCENE, "tok_partial_npc")))
+    ]);
+    expect(secSnap3.val().hp).toEqual({ current: 5, max: 45 });
+    expect(secSnap3.val().mp).toBeUndefined();
+    expect(tokSnap3.val().bars).toEqual({ hpCurrent: 5, hpMax: 45 });
+  });
 });

@@ -1,10 +1,27 @@
-import { useCallback, useMemo, useState } from "react";
-import { TOKEN_KINDS } from "../../domain/constants.js";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { ID_PREFIXES, TOKEN_KINDS } from "../../domain/constants.js";
 import { AppError, ERROR_CODES } from "../../domain/errors.js";
 import {
   canDeleteToken as canDeleteTokenPermission,
   toControlledByMap
 } from "../../domain/permissions.js";
+
+function buildNpcResourceSecretPatch({
+  isCurrentDirty,
+  isMaxDirty,
+  formPool,
+  livePool
+}) {
+  if (!isCurrentDirty && !isMaxDirty) return undefined;
+  if (formPool === null) return null;
+  if (!formPool || typeof formPool !== "object") return undefined;
+  if (isCurrentDirty && isMaxDirty) return formPool;
+  if (livePool && typeof livePool === "object") {
+    if (isMaxDirty) return { max: formPool.max };
+    if (isCurrentDirty) return { current: formPool.current };
+  }
+  return formPool;
+}
 
 /**
  * Gerencia ações de edição de token no tabuleiro: modal de criação/edição
@@ -32,12 +49,15 @@ export function useBoardTokenActions({
   setTokenVisibility,
   uploadTokenMedia,
   onSyncTokenToCharacter,
-  onAdjustPcResource
+  onAdjustPcResource,
+  createOpId = null
 }) {
   const [tokenModalState, setTokenModalState] = useState({
     open: false,
     editingTokenId: null
   });
+  const attemptOpRef = useRef({ key: null, opId: null });
+  const opSeqRef = useRef(0);
 
   const editingToken = useMemo(
     () =>
@@ -62,14 +82,17 @@ export function useBoardTokenActions({
   );
 
   const handleOpenEditTokenModal = useCallback((tok) => {
+    attemptOpRef.current = { key: null, opId: null };
     setTokenModalState({ open: true, editingTokenId: tok?.id || null });
   }, []);
 
   const handleOpenNewTokenModal = useCallback(() => {
+    attemptOpRef.current = { key: null, opId: null };
     setTokenModalState({ open: true, editingTokenId: null });
   }, []);
 
   const handleCloseTokenModal = useCallback(() => {
+    attemptOpRef.current = { key: null, opId: null };
     setTokenModalState({ open: false, editingTokenId: null });
   }, []);
 
@@ -138,9 +161,13 @@ export function useBoardTokenActions({
             }
           }
 
-          // U3: ajustes de HP/MP atual de PC vão como delta transacional; demais campos sincronizam na ficha.
+          // U3: grava max/campos na ficha antes dos deltas transacionais de current, com opId por recurso.
           const hpDelta = formData.resourceDeltas?.hp;
           const mpDelta = formData.resourceDeltas?.mp;
+          const hasHpDelta =
+            isDirty("hpCurrent") && typeof hpDelta === "number" && Number.isFinite(hpDelta);
+          const hasMpDelta =
+            isDirty("mpCurrent") && typeof mpDelta === "number" && Number.isFinite(mpDelta);
           const pcUpdates = {};
           const pcBars = {};
           if (isDirty("label")) pcUpdates.label = formData.label;
@@ -155,32 +182,60 @@ export function useBoardTokenActions({
           if (isDirty("mpMax") && formData.mp?.max != null) {
             pcBars.mpMax = formData.mp.max;
           }
-
-          if (isDirty("hpCurrent")) {
-            if (typeof hpDelta === "number" && Number.isFinite(hpDelta)) {
-              if (hpDelta !== 0) {
-                await onAdjustPcResource?.(editingToken.characterId, "hp", hpDelta);
-              }
-            } else if (formData.hp?.current != null) {
-              pcBars.hpCurrent = formData.hp.current;
-            }
+          if (isDirty("hpCurrent") && !hasHpDelta && formData.hp?.current != null) {
+            pcBars.hpCurrent = formData.hp.current;
           }
-          if (isDirty("mpCurrent")) {
-            if (typeof mpDelta === "number" && Number.isFinite(mpDelta)) {
-              if (mpDelta !== 0) {
-                await onAdjustPcResource?.(editingToken.characterId, "mp", mpDelta);
-              }
-            } else if (formData.mp?.current != null) {
-              pcBars.mpCurrent = formData.mp.current;
-            }
+          if (isDirty("mpCurrent") && !hasMpDelta && formData.mp?.current != null) {
+            pcBars.mpCurrent = formData.mp.current;
           }
           if (Object.keys(pcBars).length > 0) {
             pcUpdates.bars = pcBars;
           }
 
+          let submitOpId =
+            typeof formData.submitOpId === "string" && formData.submitOpId.trim()
+              ? formData.submitOpId.trim()
+              : null;
+          if (!submitOpId && ((hasHpDelta && hpDelta !== 0) || (hasMpDelta && mpDelta !== 0))) {
+            const attemptKey = JSON.stringify({
+              tokenId: editingToken.id,
+              hpDelta: hasHpDelta ? hpDelta : null,
+              mpDelta: hasMpDelta ? mpDelta : null,
+              hpMax: pcBars.hpMax ?? null,
+              mpMax: pcBars.mpMax ?? null,
+              dirty: dirty || null
+            });
+            if (attemptOpRef.current.key !== attemptKey || !attemptOpRef.current.opId) {
+              opSeqRef.current += 1;
+              let nextOpId = null;
+              if (typeof createOpId === "function") {
+                nextOpId = createOpId();
+              } else {
+                const suffix =
+                  typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+                    ? crypto.randomUUID().replace(/-/g, "").slice(0, 12)
+                    : `${Date.now().toString(36)}_${opSeqRef.current}`;
+                nextOpId = `${ID_PREFIXES.OPERATION}_${suffix}`;
+              }
+              attemptOpRef.current = { key: attemptKey, opId: nextOpId };
+            }
+            submitOpId = attemptOpRef.current.opId;
+          }
+
           if (Object.keys(pcUpdates).length > 0) {
             await onSyncTokenToCharacter?.(editingToken, pcUpdates);
           }
+          if (hasHpDelta && hpDelta !== 0) {
+            await onAdjustPcResource?.(editingToken.characterId, "hp", hpDelta, {
+              opId: `${submitOpId}_hp`
+            });
+          }
+          if (hasMpDelta && mpDelta !== 0) {
+            await onAdjustPcResource?.(editingToken.characterId, "mp", mpDelta, {
+              opId: `${submitOpId}_mp`
+            });
+          }
+          attemptOpRef.current = { key: null, opId: null };
           return;
         }
 
@@ -195,10 +250,23 @@ export function useBoardTokenActions({
           if (isDirty("showName")) tokenPatch.showName = formData.showName;
           if (imageChanged) tokenPatch.image = resolvedImage;
 
+          const liveSecret = secretsByTokenId[editingToken.id] || null;
           const secretPatch = {};
           if (isDirty("defense")) secretPatch.defense = formData.defense;
-          if (isDirty("hpCurrent") || isDirty("hpMax")) secretPatch.hp = formData.hp;
-          if (isDirty("mpCurrent") || isDirty("mpMax")) secretPatch.mp = formData.mp;
+          const hpPatch = buildNpcResourceSecretPatch({
+            isCurrentDirty: isDirty("hpCurrent"),
+            isMaxDirty: isDirty("hpMax"),
+            formPool: formData.hp,
+            livePool: liveSecret?.hp || null
+          });
+          if (hpPatch !== undefined) secretPatch.hp = hpPatch;
+          const mpPatch = buildNpcResourceSecretPatch({
+            isCurrentDirty: isDirty("mpCurrent"),
+            isMaxDirty: isDirty("mpMax"),
+            formPool: formData.mp,
+            livePool: liveSecret?.mp || null
+          });
+          if (mpPatch !== undefined) secretPatch.mp = mpPatch;
           if (isDirty("showBarsToPlayers")) {
             secretPatch.showBarsToPlayers = formData.showBarsToPlayers;
           }
@@ -206,7 +274,7 @@ export function useBoardTokenActions({
           const hasSecretUpdates = Object.keys(secretPatch).length > 0;
           if (Object.keys(tokenPatch).length > 0 || hasSecretUpdates) {
             await updateTokenAdmin(editingToken, tokenPatch, {
-              currentSecret: secretsByTokenId[editingToken.id] || null,
+              currentSecret: liveSecret,
               secretPatch: hasSecretUpdates ? secretPatch : null
             });
           }
@@ -253,7 +321,8 @@ export function useBoardTokenActions({
       grid.offsetY,
       heightPx,
       createFreeToken,
-      effectiveLayer
+      effectiveLayer,
+      createOpId
     ]
   );
 

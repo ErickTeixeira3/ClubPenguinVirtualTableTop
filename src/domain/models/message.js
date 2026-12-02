@@ -32,7 +32,7 @@ const VALID_ROLL_KINDS = new Set(Object.values(ROLL_KINDS));
 const VALID_EFFECT_TYPES = new Set(Object.values(EFFECT_TYPES));
 const VALID_HIT_EVAL_STATUSES = new Set(Object.values(HIT_EVALUATION_STATUS));
 
-const LEGACY_MESSAGE_KEYS = [
+export const LEGACY_MESSAGE_KEYS = Object.freeze([
   "timestampMs",
   "rollData",
   "skillData",
@@ -43,7 +43,7 @@ const LEGACY_MESSAGE_KEYS = [
   "characterId",
   "characterMediaId",
   "icon"
-];
+]);
 
 function isPlainRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);

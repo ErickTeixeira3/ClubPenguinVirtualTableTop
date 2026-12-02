@@ -1,4 +1,9 @@
+import { useEffect } from "react";
 import { createPortal } from "react-dom";
+import {
+  decrementOpenWindowModals,
+  incrementOpenWindowModals
+} from "./windowModalState.js";
 import { Z_LAYERS } from "./zLayers.js";
 
 /**
@@ -57,6 +62,13 @@ export default function WindowModal({
   portal = false,
   children,
 }) {
+  useEffect(() => {
+    incrementOpenWindowModals();
+    return () => {
+      decrementOpenWindowModals();
+    };
+  }, []);
+
   const isCp = variant === "cp";
   const isEpf = variant === "epf";
   const isBare = variant === "bare";

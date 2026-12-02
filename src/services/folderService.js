@@ -669,7 +669,8 @@ export async function transferFolderOwnership({
   for (const ch of affectedChars) {
     const transferData = buildCharacterOwnershipTransferData({
       currentChar: ch,
-      newOwnerId: cleanOwnerId
+      newOwnerId: cleanOwnerId,
+      gmId: resolvedGmId
     });
     await grantCharacterMediaAudienceIfNeeded({
       campaignId,
@@ -692,7 +693,8 @@ export async function transferFolderOwnership({
       id: ch.id,
       type: ch.type,
       previousOwnerId: transferData.previousOwnerId,
-      newOwnerId: transferData.ownerId
+      newOwnerId: transferData.ownerId,
+      editableBy: transferData.editableBy
     });
   }
 
@@ -826,7 +828,7 @@ export async function moveItemToFolder({
   campaignId,
   user,
   isGM = false,
-  gmId: _gmId = null,
+  gmId = null,
   domain,
   itemId,
   item,
@@ -896,6 +898,7 @@ export async function moveItemToFolder({
       charId: cleanItemId,
       folderId: cleanFolderId,
       newOwnerId: nextOwnerId,
+      gmId: trimString(gmId) || (isGM ? user.uid : null),
       currentChar: item
     });
   }
@@ -918,6 +921,7 @@ export async function moveItemToFolder({
 
   const noteUpdate = {
     folderId: cleanFolderId,
+    rev: increment(1),
     updatedAt: serverTimestamp()
   };
   if (nextNoteType && nextNoteType !== item.noteType) {
@@ -1024,6 +1028,7 @@ export async function deleteFolder({
           path: noteDocPath(campaignId, item.id),
           data: {
             folderId: parentDestination,
+            rev: increment(1),
             updatedAt: serverTimestamp()
           }
         });
@@ -1130,11 +1135,9 @@ export async function deleteFolder({
     ) {
       const payload = {
         folderId: resolveSurvivingDestination(item.folderId),
+        rev: increment(1),
         updatedAt: serverTimestamp()
       };
-      if (domain === FOLDER_DOMAINS.CHARACTER) {
-        payload.rev = increment(1);
-      }
       ops.push({ kind: "update", path: itemPath, data: payload });
     }
   }

@@ -2,12 +2,12 @@ import { AppError, ERROR_CODES, validationFail, validationOk } from "../errors.j
 
 export const DEFAULT_CAMPAIGN_SCHEMA_VERSION = 2;
 
-const LEGACY_CAMPAIGN_KEYS = [
+export const LEGACY_CAMPAIGN_KEYS = Object.freeze([
   "players",
   "authorizedUsers",
   "authorizedEmails",
   "combatState"
-];
+]);
 
 function isPlainRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);

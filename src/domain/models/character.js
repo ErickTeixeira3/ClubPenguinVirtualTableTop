@@ -45,13 +45,13 @@ const RESERVED_KEY_SET = new Set(RESERVED_FORMULA_KEYS);
 const HOTBAR_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 const FORMULA_KEY_PATTERN = /^[a-z0-9_]+$/;
 
-const LEGACY_CHARACTER_KEYS = [
+export const LEGACY_CHARACTER_KEYS = Object.freeze([
   "avatarMediaId",
   "avatarExternalUrl",
   "defaultToken",
   "isFolder",
   "migratedToFoldersCollection"
-];
+]);
 
 function isPlainRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);

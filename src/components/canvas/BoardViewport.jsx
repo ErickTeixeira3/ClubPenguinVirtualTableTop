@@ -151,11 +151,13 @@ export default function BoardViewport({
   );
 
   const tools = useBoardTools({ isGM });
-  const { bindViewport, ...camera } = useBoardCamera({
+  const cameraResult = useBoardCamera({
     boardSurfaceRef,
     widthPx,
     heightPx
   });
+  const { bindViewport, ...camera } = cameraResult;
+  const clientToBoardCoords = cameraResult.clientToBoardCoords;
 
   const [selectedTokenIds, setSelectedTokenIds] = useState([]);
   const [confirmAction, setConfirmAction] = useState(null); // "clearDrawings" | "resetFog" | null
@@ -179,6 +181,7 @@ export default function BoardViewport({
     heightPx,
     moveToken
   });
+  const startTokenDrag = drag.startTokenDrag;
 
   const tokenActions = useBoardTokenActions({
     tokens,
@@ -359,10 +362,10 @@ export default function BoardViewport({
 
   const handleStartTokenDrag = useCallback(
     (e, token) => {
-      const pt = camera.clientToBoardCoords(e.clientX, e.clientY);
-      drag.startTokenDrag(pt, token);
+      const pt = clientToBoardCoords(e.clientX, e.clientY);
+      startTokenDrag(pt, token);
     },
-    [camera, drag]
+    [clientToBoardCoords, startTokenDrag]
   );
 
   const handleHoverToken = useCallback((tok) => {

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { hasOpenWindowModal } from "../ui/windowModalState.js";
 import { getToolStrategy } from "./toolRegistry.js";
 
 export function isEditableEventTarget(target) {
@@ -65,7 +66,7 @@ export function useBoardHotkeys({
       }
 
       const h = handlersRef.current;
-      if (h.hasOpenModal) {
+      if (h.hasOpenModal || hasOpenWindowModal()) {
         return;
       }
 

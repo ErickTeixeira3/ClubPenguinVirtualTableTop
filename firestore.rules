@@ -649,6 +649,16 @@ service cloud.firestore {
           return /databases/$(database)/documents/campaigns/$(campaignId)/characters/$(characterId);
         }
 
+        function canCreatePendingCostForCharacter(characterId) {
+          let path = characterPath(characterId);
+          let charData = get(path).data;
+          return characterId is string && characterId.size() > 0 &&
+            exists(path) &&
+            charData.isDeleted == false &&
+            charData.type == 'pc' &&
+            canSeeResource(campaignId, charData);
+        }
+
         function canEditPendingCostCharacter(characterId) {
           let path = characterPath(characterId);
           let charData = get(path).data;
@@ -684,7 +694,7 @@ service cloud.firestore {
               data.itemId != null
             ) &&
             data.createdBy is string && data.createdBy.size() > 0 &&
-            data.status in ['pending', 'applied'] &&
+            data.status in ['pending', 'applied', 'failed'] &&
             (data.appliedBy == null || data.appliedBy is string) &&
             (data.appliedAt == null || data.appliedAt is timestamp) &&
             data.createdAt is timestamp;
@@ -725,17 +735,23 @@ service cloud.firestore {
           request.resource.data.appliedBy == null &&
           request.resource.data.appliedAt == null &&
           request.resource.data.createdAt == request.time &&
+          canCreatePendingCostForCharacter(request.resource.data.characterId) &&
           hasValidPendingCostSourceMessage(request.resource.data);
         allow update: if isMember(campaignId) &&
           resource.data.status == 'pending' &&
-          request.resource.data.status == 'applied' &&
           request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['status', 'appliedBy', 'appliedAt']) &&
           request.resource.data.appliedBy == request.auth.uid &&
           request.resource.data.appliedAt == request.time &&
           isValidPendingCost(request.resource.data) &&
-          (isGM(campaignId) || canEditPendingCostCharacter(resource.data.characterId)) &&
-          wasAppliedAtomically(request.resource.data);
+          (isGM(campaignId) || canEditPendingCostCharacter(resource.data.characterId)) && (
+            (
+              request.resource.data.status == 'applied' &&
+              wasAppliedAtomically(request.resource.data)
+            ) || (
+              request.resource.data.status == 'failed'
+            )
+          );
         allow delete: if isGM(campaignId);
       }
 

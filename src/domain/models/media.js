@@ -1,14 +1,14 @@
 import { assertAudience } from "../audience.js";
 import { AppError, ERROR_CODES, validationFail, validationOk } from "../errors.js";
 
-const LEGACY_MEDIA_KEYS = [
+export const LEGACY_MEDIA_KEYS = Object.freeze([
   "isDeleted",
   "deletedAt",
   "deletedBy",
   "updatedAt",
   "chunks",
   "sizeBytes"
-];
+]);
 
 function isPlainRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);

@@ -1602,4 +1602,133 @@ describe("B7 & D-DER-3 — contenção, sagas e avaliação híbrida", () => {
       )
     );
   });
+
+  it("Fase 9: pendingCosts exige PC ativo e visível na criação e permite transição pending -> failed", async () => {
+    const p1Fs = fsAs("p1");
+    const p2Fs = fsAs("p2");
+    const p3Fs = fsAs("p3");
+    const gmFs = fsAs("gm1");
+
+    await seed(async (db) => {
+      await setDoc(doc(db, `campaigns/${CAMPAIGN}/characters/char_p2_hidden`), {
+        campaignId: CAMPAIGN,
+        name: "PC Oculto",
+        type: "pc",
+        ownerId: "p2",
+        visibleTo: ["p2"],
+        editableBy: ["p2"],
+        defense: 12,
+        resources: { hp: { current: 20, max: 20 }, mp: { current: 10, max: 10 } },
+        inventory: {},
+        recentOps: {},
+        rev: 0,
+        isDeleted: false
+      });
+      await setDoc(doc(db, `campaigns/${CAMPAIGN}/characters/char_p2_deleted`), {
+        campaignId: CAMPAIGN,
+        name: "PC Excluído",
+        type: "pc",
+        ownerId: "p2",
+        visibleTo: ["ALL", "p2"],
+        editableBy: ["p2"],
+        defense: 12,
+        resources: { hp: { current: 20, max: 20 }, mp: { current: 10, max: 10 } },
+        inventory: {},
+        recentOps: {},
+        rev: 0,
+        isDeleted: true
+      });
+    });
+
+    const tryCreatePendingCost = (fsDb, seq, msgId, opId, characterId) => {
+      const batch = writeBatch(fsDb);
+      batch.set(
+        doc(fsDb, `campaigns/${CAMPAIGN}/messages/${msgId}`),
+        message("p1", seq, { roll: roll({ allyCostOps: [opId] }) })
+      );
+      batch.update(doc(fsDb, `campaigns/${CAMPAIGN}/state/chat`), {
+        lastSeq: seq,
+        lastMessageId: msgId
+      });
+      batch.set(doc(fsDb, `campaigns/${CAMPAIGN}/pendingCosts/${opId}`), {
+        opId,
+        campaignId: CAMPAIGN,
+        characterId,
+        sourceMessageId: msgId,
+        costs: { mp: 2 },
+        itemId: null,
+        createdBy: "p1",
+        status: "pending",
+        appliedBy: null,
+        appliedAt: null,
+        createdAt: serverTimestamp()
+      });
+      return batch.commit();
+    };
+
+    // Rejeita NPC, PC invisível, PC soft-deleted e ficha inexistente
+    await assertFails(tryCreatePendingCost(p1Fs, 1, "msg_npc_cost", "op_npc_cost", "char_npc"));
+    await assertFails(tryCreatePendingCost(p1Fs, 1, "msg_hid_cost", "op_hid_cost", "char_p2_hidden"));
+    await assertFails(tryCreatePendingCost(p1Fs, 1, "msg_del_cost", "op_del_cost", "char_p2_deleted"));
+    await assertFails(tryCreatePendingCost(p1Fs, 1, "msg_miss_cost", "op_miss_cost", "char_nonexistent"));
+
+    // Aceita PC ativo e visível (char_p2)
+    await assertSucceeds(tryCreatePendingCost(p1Fs, 1, "msg_ok_cost", "op_ok_cost", "char_p2"));
+
+    // Transição pending -> failed negada a terceiro não autorizado (p3)
+    await assertFails(
+      updateDoc(doc(p3Fs, `campaigns/${CAMPAIGN}/pendingCosts/op_ok_cost`), {
+        status: "failed",
+        appliedBy: "p3",
+        appliedAt: serverTimestamp()
+      })
+    );
+
+    // Dono/editor (p2) consegue marcar pending -> failed (ex.: item ausente ou ficha excluída depois)
+    await assertSucceeds(
+      updateDoc(doc(p2Fs, `campaigns/${CAMPAIGN}/pendingCosts/op_ok_cost`), {
+        status: "failed",
+        appliedBy: "p2",
+        appliedAt: serverTimestamp()
+      })
+    );
+
+    // Estado failed é terminal (não pode voltar para pending)
+    await assertFails(
+      updateDoc(doc(gmFs, `campaigns/${CAMPAIGN}/pendingCosts/op_ok_cost`), {
+        status: "pending",
+        appliedBy: null,
+        appliedAt: null
+      })
+    );
+
+    // applyPendingAllyCost em emulador transiciona automaticamente para failed quando ficha foi soft-deleted
+    await seed(async (db) => {
+      await setDoc(doc(db, `campaigns/${CAMPAIGN}/pendingCosts/op_soft_del_exec`), {
+        opId: "op_soft_del_exec",
+        campaignId: CAMPAIGN,
+        characterId: "char_p2_deleted",
+        sourceMessageId: "msg_ok_cost",
+        costs: { mp: 2 },
+        itemId: null,
+        createdBy: "p1",
+        status: "pending",
+        appliedBy: null,
+        appliedAt: null,
+        createdAt: serverTimestamp()
+      });
+    });
+
+    const execRes = await applyPendingAllyCost({
+      firestoreDb: gmFs,
+      campaignId: CAMPAIGN,
+      opId: "op_soft_del_exec",
+      appliedBy: "gm1"
+    });
+    expect(execRes).toMatchObject({ applied: false, failed: true, reason: "deleted_character" });
+    const failedSnap = await getDoc(
+      doc(gmFs, `campaigns/${CAMPAIGN}/pendingCosts/op_soft_del_exec`)
+    );
+    expect(failedSnap.data()?.status).toBe("failed");
+  });
 });

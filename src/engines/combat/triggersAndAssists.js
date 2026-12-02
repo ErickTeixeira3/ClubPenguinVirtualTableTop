@@ -139,6 +139,9 @@ export function collectCombatTriggers(character, options = {}) {
     if (!normalized) {
       continue;
     }
+    if (normalized.consumeOnUse && normalized.qty <= 0) {
+      continue;
+    }
     const isHitTrigger =
       normalized.trigger === TRIGGER_TYPES.ON_HIT ||
       normalized.trigger === TRIGGER_TYPES.ON_CRIT;
@@ -175,9 +178,10 @@ export function collectSavingThrowAssists(character) {
       mode: "assist",
       fallbackId
     });
-    if (normalized) {
-      entries.push(normalized);
+    if (!normalized || (normalized.consumeOnUse && normalized.qty <= 0)) {
+      continue;
     }
+    entries.push(normalized);
   }
 
   return entries;

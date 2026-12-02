@@ -1,5 +1,6 @@
-import { useReducer } from "react";
+import { useReducer, useRef } from "react";
 import {
+  ID_PREFIXES,
   MAX_TOKEN_LABEL_LENGTH,
   TOKEN_KINDS
 } from "../../domain/constants.js";
@@ -27,11 +28,24 @@ export default function TokenModal({
   onDelete,
   onClose
 }) {
-  const [state, dispatch] = useReducer(
+  const [state, rawDispatch] = useReducer(
     tokenModalReducer,
     { initialToken, initialSecret, linkedCharacter, defaultLayer, isGM },
     createInitialTokenModalState
   );
+  const submitOpRef = useRef(null);
+  const opSeqRef = useRef(0);
+  const dispatch = (action) => {
+    if (
+      action?.type === "SET_FIELD" ||
+      action?.type === "SET_IMAGE" ||
+      action?.type === "CLEAR_IMAGE" ||
+      action?.type === "TOGGLE_CONTROLLER"
+    ) {
+      submitOpRef.current = null;
+    }
+    rawDispatch(action);
+  };
   const { compressing, compressFile } = useTokenImageCompression();
 
   const playersList = Array.isArray(members) ? members : Object.values(members || {});
@@ -96,6 +110,15 @@ export default function TokenModal({
             : null
       };
 
+      if (!submitOpRef.current) {
+        opSeqRef.current += 1;
+        const suffix =
+          typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+            ? crypto.randomUUID().replace(/-/g, "").slice(0, 12)
+            : `${Date.now().toString(36)}_${opSeqRef.current}`;
+        submitOpRef.current = `${ID_PREFIXES.OPERATION}_${suffix}`;
+      }
+
       const saveResult = await onSave(
         {
           label: state.label.trim(),
@@ -113,12 +136,14 @@ export default function TokenModal({
             state.defense !== "" ? Math.max(0, Number(state.defense) || 0) : DEFAULT_FREE_TOKEN_DEFENSE,
           showBarsToPlayers: Boolean(state.showBarsToPlayers),
           dirtyFields: { ...(state.dirtyFields || {}) },
-          resourceDeltas
+          resourceDeltas,
+          submitOpId: submitOpRef.current
         },
         state.compressedImage
       );
       dispatch({ type: "SUBMIT_DONE" });
       if (saveResult !== false) {
+        submitOpRef.current = null;
         onClose();
       }
     } catch (err) {

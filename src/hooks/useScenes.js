@@ -12,6 +12,8 @@ import {
   updateScene as updateSceneInService
 } from "../services/sceneService.js";
 
+const EMPTY_SCENES = Object.freeze([]);
+
 export function useScenes({ characters = [] } = {}) {
   const { user } = useAuth();
   const {
@@ -23,13 +25,18 @@ export function useScenes({ characters = [] } = {}) {
   } = useCampaign();
 
   const [rawScenes, setRawScenes] = useState([]);
+  const [loadedKey, setLoadedKey] = useState(null);
   const [scenesError, setScenesError] = useState("");
 
   const listenerUid = user?.uid || null;
   const campaignReady = Boolean(campaign);
+  const currentKey =
+    listenerUid && campaignId && campaignReady
+      ? `${campaignId}:${isRealGM ? "gm" : `p:${listenerUid}`}`
+      : null;
 
   useEffect(() => {
-    if (!listenerUid || !campaignId || !campaignReady) return;
+    if (!currentKey) return undefined;
 
     return subscribeScenes({
       campaignId,
@@ -38,6 +45,7 @@ export function useScenes({ characters = [] } = {}) {
       onData: (list) => {
         setScenesError("");
         setRawScenes(list);
+        setLoadedKey(currentKey);
       },
       onError: (err) => {
         const msg = err?.message || "Erro ao carregar mapas.";
@@ -45,14 +53,17 @@ export function useScenes({ characters = [] } = {}) {
         notifyError(err, msg);
       }
     });
-  }, [listenerUid, campaignId, campaignReady, isRealGM]);
+  }, [currentKey, listenerUid, campaignId, isRealGM]);
+
+  const loaded = Boolean(currentKey && loadedKey === currentKey);
+  const allScenes = loaded ? rawScenes : EMPTY_SCENES;
 
   const currentUid = user?.uid;
   const scenes = useMemo(() => {
-    if (isGM) return rawScenes;
+    if (isGM) return allScenes;
     const viewerUid = isRealGM ? null : currentUid;
-    return rawScenes.filter((s) => isReleasedToPlayers(s, viewerUid));
-  }, [rawScenes, isGM, isRealGM, currentUid]);
+    return allScenes.filter((s) => isReleasedToPlayers(s, viewerUid));
+  }, [allScenes, isGM, isRealGM, currentUid]);
 
   const activeSceneId = campaign?.activeSceneId || null;
 
@@ -175,7 +186,9 @@ export function useScenes({ characters = [] } = {}) {
 
   return {
     scenes,
+    allScenes,
     activeScene,
+    loaded,
     scenesError,
     createScene,
     updateScene,

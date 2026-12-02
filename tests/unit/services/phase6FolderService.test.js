@@ -242,12 +242,14 @@ describe("folderService — Fase 6 (Pastas Unificadas)", () => {
     expect(grantMediaAudienceMock).toHaveBeenCalledWith({
       campaignId: "camp1",
       mediaId: "med_1",
-      visibleTo: expect.arrayContaining(["p1", "gm1"])
+      visibleTo: ["p1"]
     });
     const charOp = batchCommits[0].find((op) => op.path.endsWith("/c1"));
     expect(charOp.payload.ownerId).toBe("p1");
     expect(charOp.payload.visibleTo).toContain("p1");
+    expect(charOp.payload.visibleTo).not.toContain("gm1");
     expect(charOp.payload.editableBy).toContain("p1");
+    expect(charOp.payload.editableBy).not.toContain("gm1");
     expect(charOp.payload.rev).toEqual({ __op: "increment", value: 1 });
   });
 

@@ -12,12 +12,20 @@ import {
   TOKEN_KINDS
 } from "../../src/domain/constants.js";
 import {
+  LEGACY_CAMPAIGN_KEYS,
+  LEGACY_CHARACTER_KEYS,
+  LEGACY_COMPENDIUM_KEYS,
   LEGACY_DRAWING_KEYS,
   LEGACY_FOG_KEYS,
   LEGACY_FOLDER_KEYS,
+  LEGACY_MEDIA_KEYS,
+  LEGACY_MEMBER_KEYS,
+  LEGACY_MESSAGE_KEYS,
   LEGACY_NOTE_KEYS,
   LEGACY_PING_KEYS,
+  LEGACY_PRESENCE_KEYS,
   LEGACY_SCENE_KEYS,
+  LEGACY_SCENE_MAP_IMAGE_KEYS,
   LEGACY_TOKEN_KEYS,
   fromAppConfigDoc,
   fromCampaignDoc,
@@ -78,16 +86,87 @@ function recordValidation(violations, pathStr, codePrefix, res) {
   }
 }
 
-function checkLegacyKeys(violations, pathStr, rawData, legacyKeys) {
+const RAW_CHARACTER_LEGACY_KEYS = Object.freeze([
+  ...LEGACY_CHARACTER_KEYS,
+  "scope",
+  "visibleToPlayers"
+]);
+
+const RAW_CHARACTER_MAP_FIELDS = Object.freeze([
+  "attributes",
+  "skills",
+  "abilities",
+  "inventory",
+  "rollGroups",
+  "hotbar"
+]);
+
+function checkLegacyKeys(violations, pathStr, rawData, legacyKeys, fieldPrefix = "") {
   if (!rawData || typeof rawData !== "object") return;
   for (const key of legacyKeys) {
     if (Object.hasOwn(rawData, key)) {
+      const qualified = fieldPrefix ? `${fieldPrefix}${key}` : key;
       violations.push({
         path: pathStr,
-        code: `LEGACY_FIELD_${key}`,
-        field: key,
-        message: `Campo legado "${key}" presente.`
+        code: `LEGACY_FIELD_${qualified}`,
+        field: qualified,
+        message: `Campo legado "${qualified}" presente.`
       });
+    }
+  }
+}
+
+function checkRawCharacterMapShapes(violations, pathStr, rawData) {
+  if (!rawData || typeof rawData !== "object") return;
+  for (const field of RAW_CHARACTER_MAP_FIELDS) {
+    if (Array.isArray(rawData[field])) {
+      violations.push({
+        path: pathStr,
+        code: `LEGACY_ARRAY_${field}`,
+        field,
+        message: `Campo legado em formato array "${field}" proibido no v2 (deve ser mapa).`
+      });
+    }
+  }
+  for (const mapField of ["abilities", "inventory"]) {
+    const mapVal = rawData[mapField];
+    if (mapVal && typeof mapVal === "object" && !Array.isArray(mapVal)) {
+      for (const [entryId, entry] of Object.entries(mapVal)) {
+        checkLegacyKeys(
+          violations,
+          pathStr,
+          entry?.savingThrow,
+          ["attribute"],
+          `${mapField}.${entryId}.savingThrow.`
+        );
+      }
+    }
+  }
+  if (
+    rawData.rollGroups &&
+    typeof rawData.rollGroups === "object" &&
+    !Array.isArray(rawData.rollGroups)
+  ) {
+    for (const [groupId, group] of Object.entries(rawData.rollGroups)) {
+      if (group && typeof group === "object" && Array.isArray(group.rolls)) {
+        const qualified = `rollGroups.${groupId}.rolls`;
+        violations.push({
+          path: pathStr,
+          code: "LEGACY_ARRAY_rollGroups_rolls",
+          field: qualified,
+          message: `Campo legado em formato array "${qualified}" proibido no v2 (deve ser mapa).`
+        });
+      } else if (group?.rolls && typeof group.rolls === "object") {
+        for (const [rollId, roll] of Object.entries(group.rolls)) {
+          checkLegacyKeys(
+            violations,
+            pathStr,
+            roll?.custom?.savingThrow,
+            ["attribute"],
+            `rollGroups.${groupId}.rolls.${rollId}.custom.savingThrow.`
+          );
+        }
+      }
     }
   }
 }
@@ -127,6 +206,7 @@ export function auditSnapshotData({ documents = {}, database = null } = {}) {
 
     if (segments.length === 2 && segments[0] === "campaigns") {
       const campaignId = segments[1];
+      checkLegacyKeys(violations, docPath, raw, LEGACY_CAMPAIGN_KEYS);
       const entity = fromCampaignDoc(raw, campaignId);
       recordValidation(violations, docPath, "CAMPAIGN", validateCampaign(entity));
       if (entity.gmId) {
@@ -157,6 +237,7 @@ export function auditSnapshotData({ documents = {}, database = null } = {}) {
 
     switch (subCol) {
       case "members": {
+        checkLegacyKeys(violations, docPath, raw, LEGACY_MEMBER_KEYS);
         const entity = fromMemberDoc(raw, docId, { campaignId });
         recordValidation(violations, docPath, "MEMBER", validateMember(entity));
         break;
@@ -167,7 +248,8 @@ export function auditSnapshotData({ documents = {}, database = null } = {}) {
         break;
       }
       case "characters": {
-        checkLegacyKeys(violations, docPath, raw, ["isFolder", "scope", "visibleToPlayers"]);
+        checkLegacyKeys(violations, docPath, raw, RAW_CHARACTER_LEGACY_KEYS);
+        checkRawCharacterMapShapes(violations, docPath, raw);
         const entity = fromCharacterDoc(raw, docId, { campaignId });
         recordValidation(violations, docPath, "CHARACTER", validateCharacter(entity));
         pushCampaignItem(charactersByCampaign, campaignId, { path: docPath, entity });
@@ -212,24 +294,27 @@ export function auditSnapshotData({ documents = {}, database = null } = {}) {
       }
       case "scenes": {
         checkLegacyKeys(violations, docPath, raw, LEGACY_SCENE_KEYS);
+        checkLegacyKeys(violations, docPath, raw?.mapImage, LEGACY_SCENE_MAP_IMAGE_KEYS, "mapImage.");
         const entity = fromSceneDoc(raw, docId, { campaignId });
         recordValidation(violations, docPath, "SCENE", validateScene(entity));
         pushCampaignItem(scenesByCampaign, campaignId, { path: docPath, entity });
         break;
       }
       case "compendium": {
-        checkLegacyKeys(violations, docPath, raw, ["visibleToPlayers"]);
+        checkLegacyKeys(violations, docPath, raw, LEGACY_COMPENDIUM_KEYS);
         const entity = fromCompendiumEntryDoc(raw, docId, { campaignId });
         recordValidation(violations, docPath, "COMPENDIUM", validateCompendiumEntry(entity));
         pushCampaignItem(compendiumByCampaign, campaignId, { path: docPath, entity });
         break;
       }
       case "messages": {
+        checkLegacyKeys(violations, docPath, raw, LEGACY_MESSAGE_KEYS);
         const entity = fromMessageDoc(raw, docId, { campaignId });
         recordValidation(violations, docPath, "MESSAGE", validateMessage(entity));
         break;
       }
       case "media": {
+        checkLegacyKeys(violations, docPath, raw, LEGACY_MEDIA_KEYS);
         const entity = fromMediaDoc(raw, docId, { campaignId });
         recordValidation(violations, docPath, "MEDIA", validateMedia(entity));
         break;
@@ -381,6 +466,17 @@ export function auditSnapshotData({ documents = {}, database = null } = {}) {
         checkedRtdbNodes += 1;
         const nodePath = `vtt_realtime/${campaignId}/fog/${sceneId}`;
         checkLegacyKeys(violations, nodePath, rawFog, LEGACY_FOG_KEYS);
+        if (rawFog?.areas && typeof rawFog.areas === "object" && !Array.isArray(rawFog.areas)) {
+          for (const [areaId, rawArea] of Object.entries(rawFog.areas)) {
+            checkLegacyKeys(
+              violations,
+              nodePath,
+              rawArea,
+              ["campaignId", "sceneId"],
+              `areas.${areaId}.`
+            );
+          }
+        }
         const entity = fromFogDoc(rawFog);
         recordValidation(violations, nodePath, "FOG", validateFog(entity));
       }
@@ -412,6 +508,7 @@ export function auditSnapshotData({ documents = {}, database = null } = {}) {
         for (const [connId, rawPres] of Object.entries(conns)) {
           checkedRtdbNodes += 1;
           const nodePath = `vtt_realtime/${campaignId}/presence/${uid}/${connId}`;
+          checkLegacyKeys(violations, nodePath, rawPres, LEGACY_PRESENCE_KEYS);
           const entity = fromPresenceDoc(rawPres);
           recordValidation(violations, nodePath, "PRESENCE", validatePresence(entity));
         }

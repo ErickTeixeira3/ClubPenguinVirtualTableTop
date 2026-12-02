@@ -773,14 +773,27 @@ describe("Fase 9 — speakerIdentity, chatMessageService, combatService e refere
       }
     ]);
 
-    // Item com qty=0 é rejeitado em applyPendingAllyCost (regra unificada CMB-7)
-    await expect(
-      applyPendingAllyCost({
-        campaignId: "camp_1",
-        opId: "op_ally_empty",
-        appliedBy: "p1"
-      })
-    ).rejects.toMatchObject({ code: ERROR_CODES.VALIDATION_FAILED });
+    // Item com qty=0 transiciona o pendingCost para estado terminal failed (encerra loop de toasts)
+    const emptyRes = await applyPendingAllyCost({
+      campaignId: "camp_1",
+      opId: "op_ally_empty",
+      appliedBy: "p1"
+    });
+    expect(emptyRes).toMatchObject({
+      applied: false,
+      duplicate: false,
+      failed: true,
+      reason: "insufficient_item_qty",
+      pendingCost: expect.objectContaining({ status: "failed" })
+    });
+    expect(
+      fakeDb.writes.some(
+        (w) =>
+          w.op === "txUpdate" &&
+          w.path === "campaigns/camp_1/pendingCosts/op_ally_empty" &&
+          w.payload?.status === "failed"
+      )
+    ).toBe(true);
 
     // Item com qty=1 é removido com deleteField()
     const allyRes = await applyPendingAllyCost({

@@ -78,6 +78,7 @@ export {
 
 export {
   DEFAULT_CAMPAIGN_SCHEMA_VERSION,
+  LEGACY_CAMPAIGN_KEYS,
   normalizeCampaign,
   validateCampaign,
   toCampaignDoc,
@@ -85,6 +86,7 @@ export {
 } from "./campaign.js";
 
 export {
+  LEGACY_MEMBER_KEYS,
   normalizeMember,
   validateMember,
   toMemberDoc,
@@ -101,6 +103,7 @@ export {
 } from "./invite.js";
 
 export {
+  LEGACY_CHARACTER_KEYS,
   normalizeFormulaKey,
   normalizeCharacterAttributes,
   normalizeCharacterSkills,
@@ -137,6 +140,7 @@ export {
 } from "./scene.js";
 
 export {
+  LEGACY_COMPENDIUM_KEYS,
   normalizeCompendiumEntry,
   validateCompendiumEntry,
   toCompendiumEntryDoc,
@@ -144,6 +148,7 @@ export {
 } from "./compendiumEntry.js";
 
 export {
+  LEGACY_MESSAGE_KEYS,
   normalizeMessage,
   validateMessage,
   toMessageDoc,
@@ -151,6 +156,7 @@ export {
 } from "./message.js";
 
 export {
+  LEGACY_MEDIA_KEYS,
   normalizeMedia,
   validateMedia,
   expandMediaVisibleTo,
@@ -246,6 +252,7 @@ export {
 } from "./fog.js";
 
 export {
+  LEGACY_PRESENCE_KEYS,
   normalizePresence,
   validatePresence,
   toPresenceDoc,

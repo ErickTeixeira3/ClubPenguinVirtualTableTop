@@ -138,19 +138,47 @@ export async function applyPendingAllyCost({
       }
       const pending = pendingCostConverter.fromFirestore(pendingSnapshot);
       if (pending.status === PENDING_COST_STATUS.APPLIED) {
-        return { applied: false, duplicate: true, pendingCost: pending };
+        return { applied: false, duplicate: true, failed: false, pendingCost: pending };
       }
+      if (pending.status === PENDING_COST_STATUS.FAILED) {
+        return { applied: false, duplicate: false, failed: true, pendingCost: pending };
+      }
+
+      const markFailed = (reason) => {
+        const failedCheck = validatePendingCost({
+          ...pending,
+          status: PENDING_COST_STATUS.FAILED,
+          appliedBy: cleanAppliedBy
+        });
+        if (!failedCheck.ok) {
+          throw failedCheck.errors[0];
+        }
+        tx.update(pendingRef, {
+          status: PENDING_COST_STATUS.FAILED,
+          appliedBy: cleanAppliedBy,
+          appliedAt: serverTimestamp()
+        });
+        return {
+          applied: false,
+          duplicate: false,
+          failed: true,
+          reason,
+          pendingCost: { ...pending, status: PENDING_COST_STATUS.FAILED }
+        };
+      };
+
       const characterRef = doc(
         firestoreDb,
         characterDocPath(campaignId, pending.characterId)
       );
       const characterSnapshot = await tx.get(characterRef);
       if (!characterSnapshot.exists()) {
-        throw new AppError(ERROR_CODES.INVALID_REFERENCE, "Ficha aliada não encontrada.", {
-          characterId: pending.characterId
-        });
+        return markFailed("missing_character");
       }
       const character = characterConverter.fromFirestore(characterSnapshot);
+      if (character.isDeleted === true) {
+        return markFailed("deleted_character");
+      }
       const appliedCheck = validatePendingCost({
         ...pending,
         status: PENDING_COST_STATUS.APPLIED,
@@ -158,6 +186,17 @@ export async function applyPendingAllyCost({
       });
       if (!appliedCheck.ok) {
         throw appliedCheck.errors[0];
+      }
+      const alreadyApplied = pruneRecentOps(character.recentOps, cleanOpId).alreadyApplied;
+      if (!alreadyApplied && pending.itemId) {
+        const item = character.inventory?.[pending.itemId];
+        if (!item) {
+          return markFailed("missing_item");
+        }
+        const currentQty = Math.round(Number(item.qty ?? 0));
+        if (!Number.isFinite(currentQty) || currentQty <= 0) {
+          return markFailed("insufficient_item_qty");
+        }
       }
       const computed = computeCharacterPatch(character, pending, cleanOpId);
       if (!computed.duplicate) {
@@ -171,20 +210,24 @@ export async function applyPendingAllyCost({
       return {
         applied: !computed.duplicate,
         duplicate: computed.duplicate,
+        failed: false,
         pendingCost: pending
       };
     });
   } catch (error) {
     // Em concorrência real (dono + Mestre ao mesmo tempo), o segundo commit pode encontrar
-    // `status == "applied"` na regra antes da detecção de conflito MVCC. Se o documento já
-    // foi aplicado por outro cliente autorizado, trata como duplicata idempotente.
+    // `status == "applied"` ou `"failed"` na regra antes da detecção de conflito MVCC. Se o
+    // documento já foi encerrado por outro cliente autorizado, trata como no-op idempotente.
     if (isContentionOrPermissionError(error)) {
       try {
         const latestSnapshot = await getDoc(pendingRef);
         if (latestSnapshot.exists()) {
           const latest = pendingCostConverter.fromFirestore(latestSnapshot);
           if (latest.status === PENDING_COST_STATUS.APPLIED) {
-            return { applied: false, duplicate: true, pendingCost: latest };
+            return { applied: false, duplicate: true, failed: false, pendingCost: latest };
+          }
+          if (latest.status === PENDING_COST_STATUS.FAILED) {
+            return { applied: false, duplicate: false, failed: true, pendingCost: latest };
           }
         }
       } catch {

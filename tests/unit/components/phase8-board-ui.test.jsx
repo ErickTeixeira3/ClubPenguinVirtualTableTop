@@ -78,8 +78,9 @@ vi.mock("../../../src/services/drawingService.js", () => ({
 const { useBoardReconciliation } = await import("../../../src/hooks/useBoardReconciliation.js");
 const { useDrawings } = await import("../../../src/hooks/useDrawings.js");
 
+const useMediaUrlMock = vi.fn(() => ({ url: null, loading: false }));
 vi.mock("../../../src/hooks/useMediaUrl", () => ({
-  useMediaUrl: () => ({ url: null, loading: false })
+  useMediaUrl: (...args) => useMediaUrlMock(...args)
 }));
 vi.mock("../../../src/hooks/useTokenImageCompression.js", () => ({
   useTokenImageCompression: () => ({
@@ -770,7 +771,7 @@ describe("Fase 8 UI — TargetSelectionContext (INT-17), PERF-06, Toolbar & U6/U
     const parentMouseUp = vi.fn();
     const parentPointerDown = vi.fn();
 
-    render(
+    const modalView = render(
       <div
         onMouseDown={parentMouseDown}
         onMouseMove={parentMouseMove}
@@ -814,7 +815,15 @@ describe("Fase 8 UI — TargetSelectionContext (INT-17), PERF-06, Toolbar & U6/U
     expect(onDeleteSelected).not.toHaveBeenCalled();
     expect(onToggleTargetByHotkey).not.toHaveBeenCalled();
 
+    // Mesmo com hasOpenModal=false, qualquer WindowModal montado bloqueia Delete/Backspace/T globalmente.
     rerender({ hasOpenModal: false });
+    fireEvent.keyDown(window, { key: "Delete" });
+    fireEvent.keyDown(window, { key: "Backspace" });
+    fireEvent.keyDown(window, { key: "t" });
+    expect(onDeleteSelected).not.toHaveBeenCalled();
+    expect(onToggleTargetByHotkey).not.toHaveBeenCalled();
+
+    modalView.unmount();
     fireEvent.keyDown(window, { key: "Delete" });
     fireEvent.keyDown(window, { key: "t" });
     expect(onDeleteSelected).toHaveBeenCalledTimes(1);
@@ -974,5 +983,91 @@ describe("Fase 8 UI — TargetSelectionContext (INT-17), PERF-06, Toolbar & U6/U
     expect(onUpdateSceneGrid).toHaveBeenLastCalledWith("sc1", {
       grid: expect.objectContaining({ cellSizePx: 8 })
     });
+  });
+
+  it("Fase 9 (BoardViewport): pan da câmera não re-renderiza React.memo(TokenSprite)", () => {
+    mockAuthState = { user: { uid: "gm1", displayName: "GM" } };
+    mockCampaignState = {
+      campaignId: "camp1",
+      campaign: { id: "camp1", gmId: "gm1", activeSceneId: "sc1" },
+      isGM: true,
+      isRealGM: true
+    };
+    const scene = {
+      id: "sc1",
+      name: "Mapa Pan",
+      mapImage: { image: { mediaId: null, url: null }, widthPx: 1920, heightPx: 1080 },
+      grid: { enabled: true, snapToGrid: true, cellSizePx: 64 }
+    };
+    const token = {
+      id: "tok_pan_1",
+      kind: "npc",
+      ownerId: "gm1",
+      controlledBy: {},
+      layer: "tokens",
+      hidden: false,
+      label: "Pinguim",
+      image: { mediaId: "med_tok_pan", url: null },
+      x: 128,
+      y: 128,
+      sizeInCells: 1,
+      rotation: 0,
+      ringColor: "#3090f0",
+      showName: true,
+      bars: { hpCurrent: 10, hpMax: 10 },
+      rev: 1
+    };
+    const tokensApi = {
+      tokens: [token],
+      publicTokens: [token],
+      hiddenTokens: [],
+      loaded: true,
+      canControl: () => true,
+      createFreeToken: vi.fn(),
+      moveToken: vi.fn(),
+      updateTokenEditable: vi.fn(),
+      updateTokenAdmin: vi.fn(),
+      adjustTokenResource: vi.fn(),
+      setTokenVisibility: vi.fn(),
+      removeToken: vi.fn(),
+      uploadTokenMedia: vi.fn()
+    };
+
+    useMediaUrlMock.mockClear();
+
+    const { container } = render(
+      <TurnPolicyProvider isRealGM isGM turnState={{ active: false }}>
+        <TargetSelectionProvider sceneId="sc1" sceneTokens={[token]} tokensLoaded>
+          <BoardViewport
+            activeScene={scene}
+            campaignId="camp1"
+            isGM
+            tokensApi={tokensApi}
+            secretsByTokenId={{}}
+            fogApi={{ fog: { enabled: false, areas: {} }, loaded: true }}
+          />
+        </TargetSelectionProvider>
+      </TurnPolicyProvider>
+    );
+
+    const countTokenRenders = () =>
+      useMediaUrlMock.mock.calls.filter((call) => call[0] === "med_tok_pan").length;
+    const initialRenders = countTokenRenders();
+    expect(initialRenders).toBeGreaterThanOrEqual(1);
+
+    // Inicia pan (botão esquerdo no fundo da cena) e move várias vezes
+    const viewportEl = container.firstElementChild;
+    const boardSurfaceEl = viewportEl.querySelector('[style*="translate("]');
+    expect(boardSurfaceEl).toBeTruthy();
+    expect(boardSurfaceEl.style.transform).toContain("translate(0px, 0px)");
+
+    fireEvent.mouseDown(viewportEl, { button: 0, clientX: 400, clientY: 300 });
+    fireEvent.mouseMove(viewportEl, { clientX: 450, clientY: 320 });
+    fireEvent.mouseMove(viewportEl, { clientX: 520, clientY: 360 });
+    fireEvent.mouseMove(viewportEl, { clientX: 600, clientY: 410 });
+    fireEvent.mouseUp(viewportEl, { clientX: 600, clientY: 410 });
+
+    expect(boardSurfaceEl.style.transform).toContain("translate(200px, 110px)");
+    expect(countTokenRenders()).toBe(initialRenders);
   });
 });

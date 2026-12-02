@@ -17,6 +17,7 @@ export function useAllyCostsProcessor({
   const runtimeConfig = useOptionalRuntimeConfig();
   const clientVersionBlocked = Boolean(runtimeConfig?.clientVersionBlocked);
   const inFlightRef = useRef(new Set());
+  const failedNotifiedRef = useRef(new Set());
   const onAppliedRef = useRef(onApplied);
   useEffect(() => {
     onAppliedRef.current = onApplied;
@@ -43,9 +44,13 @@ export function useAllyCostsProcessor({
             opId: pending.opId,
             appliedBy: uid
           });
+          failedNotifiedRef.current.delete(pending.opId);
           onAppliedRef.current?.(result);
         } catch (error) {
-          notifyError(error);
+          if (!failedNotifiedRef.current.has(pending.opId)) {
+            failedNotifiedRef.current.add(pending.opId);
+            notifyError(error);
+          }
         } finally {
           inFlightRef.current.delete(pending.opId);
         }

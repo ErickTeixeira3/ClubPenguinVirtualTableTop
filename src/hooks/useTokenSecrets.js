@@ -17,6 +17,7 @@ export function useTokenSecrets(sceneId, publicTokens = []) {
   const { user } = useAuth();
   const { campaignId, campaign, isRealGM } = useCampaign();
   const [secretsByTokenId, setSecretsByTokenId] = useState(EMPTY_SECRETS);
+  const [loadedSceneKey, setLoadedSceneKey] = useState(null);
 
   const listenerUid = user?.uid || null;
   const campaignReady = Boolean(campaign);
@@ -36,9 +37,12 @@ export function useTokenSecrets(sceneId, publicTokens = []) {
   }, [isRealGM, listenerUid, publicTokens]);
 
   const active = Boolean(listenerUid && campaignId && sceneId && campaignReady);
+  const currentSceneKey = active
+    ? `${campaignId}:${sceneId}:${isRealGM ? "gm" : `p:${controllableSecretIdsKey}`}`
+    : null;
 
   useEffect(() => {
-    if (!active) {
+    if (!currentSceneKey) {
       return undefined;
     }
 
@@ -51,10 +55,24 @@ export function useTokenSecrets(sceneId, publicTokens = []) {
       sceneId,
       isRealGM,
       controllableTokenIds,
-      onData: setSecretsByTokenId,
+      onData: (data, meta) => {
+        setSecretsByTokenId(data);
+        if (meta?.loaded !== false) {
+          setLoadedSceneKey(currentSceneKey);
+        }
+      },
       onError: notifyError
     });
-  }, [active, campaignId, sceneId, isRealGM, controllableSecretIdsKey]);
+  }, [currentSceneKey, campaignId, sceneId, isRealGM, controllableSecretIdsKey]);
 
-  return active ? secretsByTokenId : EMPTY_SECRETS;
+  const loaded = Boolean(currentSceneKey && loadedSceneKey === currentSceneKey);
+  const activeSecrets = loaded ? secretsByTokenId : EMPTY_SECRETS;
+
+  return useMemo(
+    () => ({
+      secretsByTokenId: activeSecrets,
+      loaded
+    }),
+    [activeSecrets, loaded]
+  );
 }

@@ -536,7 +536,7 @@ export function useCharacterActions({
 
   const activeSceneId = campaign?.activeSceneId || null;
   const syncTransferredTokens = useCallback(
-    async ({ characterId, previousOwnerId, newOwnerId, characterType }) => {
+    async ({ characterId, previousOwnerId, newOwnerId, editableBy = null, characterType }) => {
       if (
         characterType !== "pc" ||
         !characterId ||
@@ -556,6 +556,7 @@ export function useCharacterActions({
         characterId,
         previousOwnerId,
         newOwnerId,
+        editableBy,
         publicTokens,
         hiddenTokens,
         user,
@@ -591,6 +592,7 @@ export function useCharacterActions({
           characterId: charId,
           previousOwnerId: res?.previousOwnerId ?? target.ownerId,
           newOwnerId: res?.ownerId || newOwnerId,
+          editableBy: res?.editableBy ?? null,
           characterType: target.type
         });
         return res;

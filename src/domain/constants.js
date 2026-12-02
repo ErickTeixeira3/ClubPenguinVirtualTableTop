@@ -184,7 +184,8 @@ export const HIT_EVALUATION_STATUS = deepFreeze({
 
 export const PENDING_COST_STATUS = deepFreeze({
   PENDING: "pending",
-  APPLIED: "applied"
+  APPLIED: "applied",
+  FAILED: "failed"
 });
 
 export const PRESENCE_KINDS = deepFreeze({

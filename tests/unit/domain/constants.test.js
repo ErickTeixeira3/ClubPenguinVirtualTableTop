@@ -143,7 +143,8 @@ describe("domain/constants", () => {
     });
     expect(constants.PENDING_COST_STATUS).toEqual({
       PENDING: "pending",
-      APPLIED: "applied"
+      APPLIED: "applied",
+      FAILED: "failed"
     });
     expect(constants.PRESENCE_KINDS).toEqual({
       MAIN: "main",

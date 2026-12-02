@@ -102,7 +102,7 @@ Nenhuma tarefa é considerada concluída até que:
    - **PC:** a ficha no Firestore é a verdade universal para HP, MP, Defesa, nome, cor, imagem, `sizeInCells` e `showName`. Tokens de PC no RTDB são **projeções versionadas por `rev`**; edições feitas pelo token gravam na ficha e convergem nos tokens.
    - **NPC e Token Livre:** instâncias independentes no tabuleiro; Defesa, HP, MP e `showBarsToPlayers` vivem com autoridade em `tokenSecrets/{sceneId}/{tokenId}` (anti-spoiler).
 7. **Modelo de Confiança de Rolagens (U2) e Anti-Spoiler (D-DER-3):**
-   - Rolagens de dados continuam no navegador ("entre amigos") — valores rolados não são verificados no servidor.
+   - Rolagens de dados e enfileiramento de assistências de aliados (`pendingCosts`) operam no modelo de confiança "entre amigos" (sem botão de confirmação manual na UI); valores rolados não são verificados no servidor. Em `firestore.rules`, a criação de `pendingCosts` exige vínculo atômico à mensagem fonte (`sender.uid == auth.uid`, `opId in roll.allyCostOps`), teto de custo (`<= 10000`) e ficha-alvo sendo **PC ativo e visível ao remetente** (`exists`, `isDeleted == false`, `type == 'pc'`, `canSeeResource`).
    - Em contrapartida, Defesa e HP de NPCs nunca chegam pela rede a quem não pode lê-los; avaliação de acerto é híbrida (local quando o atacante pode ler a Defesa; pendente para o cliente do Mestre quando não pode) e `appliedEffects` é exclusivo do Mestre.
 8. **Fidelidade Visual e UI Limpa:**
    - Estilos inline consolidados + componentes base de `src/components/ui/` são a fonte da verdade visual. Proibido inserir textos explicativos em subtítulos, perto de botões ou em modais (feedback de erro via `Toast` ou diálogo de erro é permitido).
@@ -222,7 +222,7 @@ src/
 ├── contexts/                         # 8 contextos (cada par *Context.js + *Provider.jsx com value memorizado)
 │   ├── Auth*, Campaign*, Members*, Presence*, RuntimeConfig*, TargetSelection*, TurnPolicy*, CombatActions*
 └── components/                       # UI por feature + base compartilhada
-    ├── ui/                           # WindowModal, CPButton, ConfirmDialog, ConfirmDeleteModal, DebouncedField,
+    ├── ui/                           # WindowModal, windowModalState.js, CPButton, ConfirmDialog, ConfirmDeleteModal, DebouncedField,
     │                                 # SavingThrowFields, CpSpeechBubble, Toast, assetUrl.js, wheelZoom.js, zLayers.js
     ├── auth/                         # LoginScreen + AuthErrorBanner, LoginForm, RegisterForm, ForgotPasswordForm, GoogleSignInButton, VerifyEmailScreen
     ├── layout/                       # AppShell, TopBar, TurnTracker, Dock, DockPopupArrow, QuickActionsHotbar, EmotePickerMenu, Sidebar, SidebarJournalList, PlayerProfileModal
@@ -281,7 +281,7 @@ Campos transversais em coleções de campanha: `campaignId` (igual ao `{campaign
 | `campaigns/{c}/media/{id}` | `campaignId`, `category` (`"scene" \| "token" \| "avatar"`), `mimeType`, `widthPx`, `heightPx`, `byteLength`, `dataUrl` (`data:...`, `< 800000` bytes), `uploadedBy`, `visibleTo`, `createdAt` | Imutável após criação, exceto ampliação estritamente monotônica de `visibleTo`. Sem soft delete e sem subcoleção `chunks`. |
 | `campaigns/{c}/state/turn` | `campaignId`, `active`, `round` (>=1), `activeTurnIndex`, `lockMovementOutsideTurn`, `lockActionsOutsideTurn`, `turnOrder[]`, `updatedAt` | Módulo isolado (U1). |
 | `campaigns/{c}/state/chat` | `campaignId`, `lastSeq`, `lastMessageId` | Contador sequencial do chat (U5). Nunca assinado em tempo real; lido uma vez (`getDoc`) na entrada. |
-| `campaigns/{c}/pendingCosts/{opId}` | `opId`, `campaignId`, `characterId`, `sourceMessageId`, `costs: { hp?, mp? }`, `itemId`, `createdBy`, `status` (`"pending" \| "applied"`), `appliedBy`, `appliedAt`, `createdAt` | Fila de custos de assistências de aliados (D-DER-3 / INT-13). |
+| `campaigns/{c}/pendingCosts/{opId}` | `opId`, `campaignId`, `characterId`, `sourceMessageId`, `costs: { hp?, mp? }`, `itemId`, `createdBy`, `status` (`"pending" \| "applied" \| "failed"`), `appliedBy`, `appliedAt`, `createdAt` | Fila de custos de assistências de aliados (D-DER-3 / INT-13); `failed` encerra itens irrecuperáveis (ficha/item ausente ou `qty <= 0`). |
 
 #### 4.2.1. Ficha (`campaigns/{c}/characters/{id}`)
 
@@ -413,7 +413,7 @@ Os arquivos normativos são [firestore.rules](firestore.rules) e [database.rules
 | `media` | `get`: Mestre ou `visibleTo`; `list`: só Mestre | Membro (`uploadedBy == uid`, `dataUrl` `data:...` `< 800000`, `byteLength` > 0) | Ampliação monotônica de `visibleTo` (Mestre, `uploadedBy` ou membro da audiência atual) | Nunca (`chunks`: tudo `false`) |
 | `state/chat` | Membro | Mestre/`platformAdmin` no bootstrap (`lastSeq == 0`) | Membro: `+1` em `lastSeq` e `lastMessageId` ligado à mensagem criada no mesmo lote/transação | Nunca |
 | `state/turn` | Membro | Mestre ou `platformAdmin` no bootstrap | Mestre | Mestre |
-| `pendingCosts/{opId}` | Mestre, criador ou editor/dono de `characterId` | Membro (`createdBy == uid`, `status == "pending"`) | Mestre ou editor/dono de `characterId`: `pending → applied` atomicamente com `characters/{characterId}.recentOps[opId]` | Mestre |
+| `pendingCosts/{opId}` | Mestre, criador ou editor/dono de `characterId` | Membro (`createdBy == uid`, `status == "pending"`, PC ativo e visível ao remetente, vinculado atomicamente à mensagem fonte) | Mestre ou editor/dono de `characterId`: `pending → applied` atomicamente com `characters/{characterId}.recentOps[opId]` ou `pending → failed` | Mestre |
 
 ### 6.2. Regras do Realtime Database
 

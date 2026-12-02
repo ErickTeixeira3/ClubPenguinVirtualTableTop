@@ -175,8 +175,8 @@ export function useBoardInteractions({
   ]);
 
   const clearSelection = useCallback(() => {
-    setSelectedDrawingIds([]);
-    setSelectedTokenIds([]);
+    setSelectedDrawingIds((prev) => (prev.length === 0 ? prev : []));
+    setSelectedTokenIds((prev) => (prev.length === 0 ? prev : []));
   }, [setSelectedTokenIds]);
 
   const handleDeleteSelected = useCallback(async () => {

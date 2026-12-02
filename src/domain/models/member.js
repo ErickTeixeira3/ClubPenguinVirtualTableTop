@@ -7,13 +7,13 @@ import {
   validateImageRef
 } from "./imageRef.js";
 
-const LEGACY_MEMBER_KEYS = [
+export const LEGACY_MEMBER_KEYS = Object.freeze([
   "role",
   "email",
   "avatarMediaId",
   "photoURL",
   "avatarRemoved"
-];
+]);
 
 function isPlainRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);

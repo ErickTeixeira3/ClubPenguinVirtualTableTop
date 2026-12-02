@@ -134,6 +134,7 @@ export function useCharacters({ boardTokens = null, boardTokensRef = null } = {}
           characterId: item.id,
           previousOwnerId: item.previousOwnerId || null,
           newOwnerId: item.newOwnerId,
+          editableBy: item.editableBy ?? null,
           publicTokens,
           hiddenTokens,
           user,
@@ -311,7 +312,8 @@ export function useCharacters({ boardTokens = null, boardTokensRef = null } = {}
               id: charId,
               type: char.type,
               previousOwnerId: res.previousOwnerId,
-              newOwnerId: res.ownerId
+              newOwnerId: res.ownerId,
+              editableBy: res.editableBy ?? null
             }
           ]);
         }

@@ -223,7 +223,7 @@ export function subscribeSceneTokenSecrets({
   onError
 }) {
   if (!campaignId || !sceneId) {
-    onData?.({});
+    onData?.({}, { loaded: true });
     return () => {};
   }
 
@@ -238,7 +238,7 @@ export function subscribeSceneTokenSecrets({
             parsed[tokenId] = tokenSecretMapper.fromRtdb(rawSecret);
           }
         }
-        onData?.(parsed);
+        onData?.(parsed, { loaded: true });
       },
       (err) => {
         onError?.(err);
@@ -255,13 +255,14 @@ export function subscribeSceneTokenSecrets({
   ).sort();
 
   if (uniqueIds.length === 0) {
-    onData?.({});
+    onData?.({}, { loaded: true });
     return () => {};
   }
 
   const state = {};
+  const resolvedIds = new Set();
   const emit = () => {
-    onData?.({ ...state });
+    onData?.({ ...state }, { loaded: resolvedIds.size >= uniqueIds.length });
   };
 
   const unsubs = uniqueIds.map((tokenId) =>
@@ -273,10 +274,15 @@ export function subscribeSceneTokenSecrets({
         } else {
           delete state[tokenId];
         }
+        resolvedIds.add(tokenId);
         emit();
       },
       (err) => {
-        if (!isPermissionDeniedError(err)) {
+        resolvedIds.add(tokenId);
+        if (isPermissionDeniedError(err)) {
+          delete state[tokenId];
+          emit();
+        } else {
           onError?.(err);
         }
       }
@@ -732,6 +738,43 @@ export async function updateTokenEditable({
   return updates;
 }
 
+function mergeSecretResourcePatch(existingPool, patchPool) {
+  if (patchPool === null) return null;
+  if (!patchPool || typeof patchPool !== "object") return existingPool ?? null;
+  const hasCur = Object.hasOwn(patchPool, "current") && patchPool.current !== undefined;
+  const hasMax = Object.hasOwn(patchPool, "max") && patchPool.max !== undefined;
+  if (hasCur && hasMax) {
+    return { current: patchPool.current, max: patchPool.max };
+  }
+  if (existingPool && typeof existingPool === "object") {
+    return {
+      current: hasCur ? patchPool.current : existingPool.current,
+      max: hasMax ? patchPool.max : existingPool.max
+    };
+  }
+  const fallback = hasMax ? patchPool.max : patchPool.current;
+  return {
+    current: hasCur ? patchPool.current : fallback,
+    max: hasMax ? patchPool.max : fallback
+  };
+}
+
+function getPartialSecretPoolSubfield(existingPool, patchPool) {
+  if (
+    !patchPool ||
+    typeof patchPool !== "object" ||
+    !existingPool ||
+    typeof existingPool !== "object"
+  ) {
+    return null;
+  }
+  const hasCur = Object.hasOwn(patchPool, "current") && patchPool.current !== undefined;
+  const hasMax = Object.hasOwn(patchPool, "max") && patchPool.max !== undefined;
+  if (hasCur && !hasMax) return "current";
+  if (hasMax && !hasCur) return "max";
+  return null;
+}
+
 export async function updateTokenAdmin({
   campaignId,
   sceneId,
@@ -767,11 +810,18 @@ export async function updateTokenAdmin({
   let nextBars = token.bars;
 
   if (token.kind !== TOKEN_KINDS.PC && secretPatch) {
-    nextSecret = normalizeTokenSecret({
+    const mergedSecretInput = {
       ...(nextSecret || {}),
       ...secretPatch,
       recentOps: nextSecret?.recentOps || {}
-    });
+    };
+    if (Object.hasOwn(secretPatch, "hp")) {
+      mergedSecretInput.hp = mergeSecretResourcePatch(nextSecret?.hp, secretPatch.hp);
+    }
+    if (Object.hasOwn(secretPatch, "mp")) {
+      mergedSecretInput.mp = mergeSecretResourcePatch(nextSecret?.mp, secretPatch.mp);
+    }
+    nextSecret = normalizeTokenSecret(mergedSecretInput);
     const secretCheck = validateTokenSecret(nextSecret);
     if (!secretCheck.ok) {
       throw secretCheck.errors[0];
@@ -839,20 +889,57 @@ export async function updateTokenAdmin({
   } else {
     const wireToken = toWireToken(nextToken);
     const fieldsToWrite = new Set(Object.keys(patch || {}));
+    const partialBarUpdates = {};
+    let shouldWriteFullBars = false;
     if (
       token.kind !== TOKEN_KINDS.PC &&
       secretPatch &&
       ("hp" in secretPatch || "mp" in secretPatch || "showBarsToPlayers" in secretPatch)
     ) {
+      const canPatchBarsGranularly =
+        Boolean(token.bars) &&
+        Boolean(wireToken.bars) &&
+        !("bars" in patch) &&
+        !("showBarsToPlayers" in secretPatch);
+      if (canPatchBarsGranularly) {
+        for (const [resKey, curKey, maxKey] of [
+          ["hp", "hpCurrent", "hpMax"],
+          ["mp", "mpCurrent", "mpMax"]
+        ]) {
+          if (!(resKey in secretPatch)) continue;
+          const sub = getPartialSecretPoolSubfield(
+            currentSecret?.[resKey],
+            secretPatch[resKey]
+          );
+          if (sub && token.bars?.[curKey] != null && token.bars?.[maxKey] != null) {
+            const barKey = sub === "max" ? maxKey : curKey;
+            partialBarUpdates[`${relNewPath}/bars/${barKey}`] = wireToken.bars[barKey];
+          } else {
+            partialBarUpdates[`${relNewPath}/bars/${curKey}`] =
+              wireToken.bars[curKey] ?? null;
+            partialBarUpdates[`${relNewPath}/bars/${maxKey}`] =
+              wireToken.bars[maxKey] ?? null;
+          }
+        }
+      } else {
+        shouldWriteFullBars = true;
+      }
+    }
+    if (shouldWriteFullBars) {
       fieldsToWrite.add("bars");
     }
-    if (fieldsToWrite.size > 0) {
+    const hasPartialBars =
+      !shouldWriteFullBars && Object.keys(partialBarUpdates).length > 0;
+    if (fieldsToWrite.size > 0 || hasPartialBars) {
       fieldsToWrite.add("rev");
       fieldsToWrite.add("updatedAt");
       fieldsToWrite.add("updatedBy");
       for (const field of fieldsToWrite) {
         multiUpdates[`${relNewPath}/${field}`] =
           field in wireToken ? wireToken[field] : null;
+      }
+      if (hasPartialBars) {
+        Object.assign(multiUpdates, partialBarUpdates);
       }
     }
   }
@@ -865,14 +952,21 @@ export async function updateTokenAdmin({
     const wireSecret = toWireSecret(nextSecret);
     if (currentSecret) {
       for (const field of Object.keys(secretPatch)) {
-        if (
-          field === "defense" ||
-          field === "showBarsToPlayers" ||
-          field === "hp" ||
-          field === "mp"
-        ) {
+        if (field === "defense" || field === "showBarsToPlayers") {
           multiUpdates[`${relSecretPath}/${field}`] =
             field in wireSecret ? wireSecret[field] : null;
+        } else if (field === "hp" || field === "mp") {
+          const partialSubfield = getPartialSecretPoolSubfield(
+            currentSecret[field],
+            secretPatch[field]
+          );
+          if (partialSubfield && wireSecret[field]) {
+            multiUpdates[`${relSecretPath}/${field}/${partialSubfield}`] =
+              wireSecret[field][partialSubfield];
+          } else {
+            multiUpdates[`${relSecretPath}/${field}`] =
+              field in wireSecret ? wireSecret[field] : null;
+          }
         }
       }
     } else {
@@ -1178,6 +1272,7 @@ export async function syncTransferredPcTokensOwnership({
   characterId,
   previousOwnerId = null,
   newOwnerId,
+  editableBy = null,
   publicTokens = null,
   hiddenTokens = null,
   user,
@@ -1232,10 +1327,17 @@ export async function syncTransferredPcTokensOwnership({
   let updatedCount = 0;
   const nowTs = rtdbServerTimestamp();
 
+  const editableSet = Array.isArray(editableBy) ? new Set(editableBy) : null;
+  const preservePreviousOwner = Boolean(
+    previousOwnerId &&
+      editableSet &&
+      (editableSet.has(previousOwnerId) || editableSet.has("ALL"))
+  );
+
   for (const { token, inHiddenBucket } of candidates) {
     const existingControllers = normalizeControlledByList(token.controlledBy);
     const filteredControllers =
-      previousOwnerId && previousOwnerId !== newOwnerId
+      previousOwnerId && previousOwnerId !== newOwnerId && !preservePreviousOwner
         ? existingControllers.filter((uid) => uid !== previousOwnerId)
         : existingControllers;
     const nextControlledBy = toControlledByMap([...filteredControllers, newOwnerId]);
@@ -1300,7 +1402,8 @@ export async function reconcileScenePcProjections({
     if (isGM && ch.ownerId && token.ownerId !== ch.ownerId) {
       ownershipMismatchCharIds.set(ch.id, {
         previousOwnerId: token.ownerId || null,
-        newOwnerId: ch.ownerId
+        newOwnerId: ch.ownerId,
+        editableBy: Array.isArray(ch.editableBy) ? ch.editableBy : []
       });
     }
   }
@@ -1328,6 +1431,7 @@ export async function reconcileScenePcProjections({
       characterId: charId,
       previousOwnerId: mismatch.previousOwnerId,
       newOwnerId: mismatch.newOwnerId,
+      editableBy: mismatch.editableBy,
       publicTokens,
       hiddenTokens,
       user,

@@ -625,16 +625,25 @@ export async function createCharacter({
 
   const resolvedOwnerId = isGM && trimString(ownerId) ? trimString(ownerId) : user.uid;
   const resolvedGmId = trimString(gmId) || (isGM ? user.uid : "");
+  const isNonGmNpcOwner =
+    resolvedType === CHARACTER_TYPES.NPC &&
+    Boolean(resolvedOwnerId) &&
+    (!resolvedGmId || resolvedOwnerId !== resolvedGmId);
   const initialVisible =
     resolvedType === CHARACTER_TYPES.NPC
-      ? visibleToAll
-        ? ["ALL"]
-        : []
+      ? [
+          ...(visibleToAll ? ["ALL"] : []),
+          ...(isNonGmNpcOwner ? [resolvedOwnerId] : [])
+        ]
       : visibleToAll
         ? ["ALL"]
         : [resolvedOwnerId];
   const initialEditable =
-    resolvedType === CHARACTER_TYPES.NPC ? [] : [resolvedOwnerId];
+    resolvedType === CHARACTER_TYPES.NPC
+      ? isNonGmNpcOwner
+        ? [resolvedOwnerId]
+        : []
+      : [resolvedOwnerId];
 
   const { visibleTo, editableBy } = computeAudience({
     ownerId: resolvedOwnerId,
@@ -1380,9 +1389,11 @@ export async function shareCharacter({
 
 export function buildCharacterOwnershipTransferData({
   currentChar,
-  newOwnerId
+  newOwnerId,
+  gmId = null
 }) {
   const cleanOwner = trimString(newOwnerId);
+  const cleanGmId = trimString(gmId) || null;
   const previousOwnerId = trimString(currentChar?.ownerId) || null;
   const rawVisible = Array.isArray(currentChar?.visibleTo)
     ? currentChar.visibleTo
@@ -1391,13 +1402,30 @@ export function buildCharacterOwnershipTransferData({
     ? currentChar.editableBy
     : [];
 
-  const visibleInput = previousOwnerId
-    ? [...rawVisible, previousOwnerId]
+  const isNpc = currentChar?.type === CHARACTER_TYPES.NPC;
+  const shouldKeepPreviousOwnerVisible =
+    Boolean(previousOwnerId) && (!cleanGmId || previousOwnerId !== cleanGmId);
+  const shouldIncludeNewNpcOwner =
+    isNpc && Boolean(cleanOwner) && (!cleanGmId || cleanOwner !== cleanGmId);
+
+  const visibleBase = cleanGmId
+    ? rawVisible.filter((id) => id !== cleanGmId)
     : rawVisible;
-  const editableInput =
-    previousOwnerId && previousOwnerId !== cleanOwner
-      ? rawEditable.filter((id) => id !== previousOwnerId)
-      : rawEditable;
+  const editableBase = cleanGmId
+    ? rawEditable.filter((id) => id !== cleanGmId)
+    : rawEditable;
+
+  const visibleInput = [
+    ...visibleBase,
+    ...(shouldKeepPreviousOwnerVisible ? [previousOwnerId] : []),
+    ...(shouldIncludeNewNpcOwner ? [cleanOwner] : [])
+  ];
+  const editableInput = [
+    ...(previousOwnerId && previousOwnerId !== cleanOwner
+      ? editableBase.filter((id) => id !== previousOwnerId)
+      : editableBase),
+    ...(shouldIncludeNewNpcOwner ? [cleanOwner] : [])
+  ];
 
   const audience = computeAudience({
     ownerId: cleanOwner,
@@ -1439,6 +1467,7 @@ export async function moveCharacterToFolderAndOwner({
   charId,
   folderId = null,
   newOwnerId = null,
+  gmId = null,
   currentChar
 }) {
   assertClientUpToDate();
@@ -1453,11 +1482,15 @@ export async function moveCharacterToFolderAndOwner({
   const updatePayload = buildCharacterFolderPlacementPatch(cleanFolderId);
   const cleanOwner = trimString(newOwnerId) || currentChar.ownerId;
   let previousOwnerId = null;
+  let nextEditableBy = Array.isArray(currentChar.editableBy)
+    ? currentChar.editableBy
+    : [];
 
   if (cleanOwner && cleanOwner !== currentChar.ownerId) {
     const transferData = buildCharacterOwnershipTransferData({
       currentChar,
-      newOwnerId: cleanOwner
+      newOwnerId: cleanOwner,
+      gmId
     });
     await grantCharacterMediaAudienceIfNeeded({
       campaignId,
@@ -1469,6 +1502,7 @@ export async function moveCharacterToFolderAndOwner({
     updatePayload.visibleTo = transferData.visibleTo;
     updatePayload.editableBy = transferData.editableBy;
     previousOwnerId = transferData.previousOwnerId;
+    nextEditableBy = transferData.editableBy;
   }
 
   await updateDoc(doc(firestoreDb, characterDocPath(campaignId, charId)), updatePayload);
@@ -1476,7 +1510,8 @@ export async function moveCharacterToFolderAndOwner({
     itemId: charId,
     folderId: cleanFolderId,
     ownerId: cleanOwner,
-    previousOwnerId
+    previousOwnerId,
+    editableBy: nextEditableBy
   };
 }
 
@@ -1485,7 +1520,7 @@ export async function transferCharacter({
   campaignId,
   charId,
   newOwnerId,
-  gmId: _gmId,
+  gmId = null,
   isGM = false,
   currentChar,
   currentFolder = null
@@ -1514,7 +1549,8 @@ export async function transferCharacter({
 
   const transferData = buildCharacterOwnershipTransferData({
     currentChar,
-    newOwnerId: cleanOwner
+    newOwnerId: cleanOwner,
+    gmId
   });
 
   await grantCharacterMediaAudienceIfNeeded({

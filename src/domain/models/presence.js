@@ -3,7 +3,7 @@ import { AppError, ERROR_CODES, validationFail, validationOk } from "../errors.j
 
 const VALID_PRESENCE_KINDS = new Set(Object.values(PRESENCE_KINDS));
 
-const LEGACY_PRESENCE_KEYS = [
+export const LEGACY_PRESENCE_KEYS = Object.freeze([
   "uid",
   "connId",
   "campaignId",
@@ -15,7 +15,7 @@ const LEGACY_PRESENCE_KEYS = [
   "role",
   "online",
   "updatedAt"
-];
+]);
 
 function isPlainRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);

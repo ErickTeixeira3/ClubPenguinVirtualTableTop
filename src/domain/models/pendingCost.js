@@ -182,12 +182,15 @@ export function validatePendingCost(pendingCost) {
         { field: "status", value: pendingCost.status }
       )
     );
-  } else if (pendingCost.status === PENDING_COST_STATUS.APPLIED) {
+  } else if (
+    pendingCost.status === PENDING_COST_STATUS.APPLIED ||
+    pendingCost.status === PENDING_COST_STATUS.FAILED
+  ) {
     if (!isTrimmedNonEmpty(pendingCost.appliedBy)) {
       errors.push(
         new AppError(
           ERROR_CODES.MISSING_REQUIRED_FIELD,
-          "PendingCost appliedBy is required when status is applied.",
+          `PendingCost appliedBy is required when status is ${pendingCost.status}.`,
           { field: "appliedBy" }
         )
       );

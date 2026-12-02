@@ -55,19 +55,28 @@ import { useTurnState } from "../hooks/useTurnState.js";
 import { notifyError } from "../services/notificationService.js";
 
 export default function MainApp() {
-  const { campaignId, isRealGM, isGM, viewAsPlayer } = useCampaign();
+  const { campaignId, campaign, isRealGM, isGM, viewAsPlayer } = useCampaign();
   const boardTokensRef = useRef(null);
   const charactersApi = useCharacters({ boardTokensRef });
   const scenesApi = useScenes({ characters: charactersApi.allCharacters });
   const turnApi = useTurnState();
 
-  const activeSceneId = scenesApi.activeScene?.id || null;
+  const visibleActiveScene = scenesApi.activeScene || null;
+  const visibleActiveSceneId = visibleActiveScene?.id || null;
+  const authoritativeActiveScene = useMemo(() => {
+    if (!isRealGM) return visibleActiveScene;
+    if (visibleActiveScene) return visibleActiveScene;
+    const id = campaign?.activeSceneId || null;
+    return id ? (scenesApi.allScenes || []).find((s) => s.id === id) || null : null;
+  }, [isRealGM, visibleActiveScene, scenesApi.allScenes, campaign?.activeSceneId]);
+
+  const activeSceneId = authoritativeActiveScene?.id || null;
   const activeSceneFogDefaultEnabled = Boolean(
-    scenesApi.activeScene?.fogDefaults?.enabled
+    authoritativeActiveScene?.fogDefaults?.enabled
   );
   const cellSizePx = Math.max(
     MIN_GRID_CELL_SIZE_PX,
-    Number(scenesApi.activeScene?.grid?.cellSizePx) || DEFAULT_CELL_SIZE_PX
+    Number(authoritativeActiveScene?.grid?.cellSizePx) || DEFAULT_CELL_SIZE_PX
   );
 
   const fogApi = useFog(activeSceneId, activeSceneFogDefaultEnabled);
@@ -82,7 +91,7 @@ export default function MainApp() {
       : null;
   }, [tokensApi.loaded, tokensApi.publicTokens, tokensApi.hiddenTokens]);
 
-  const secretsByTokenId = useTokenSecrets(
+  const { secretsByTokenId, loaded: tokenSecretsLoaded } = useTokenSecrets(
     activeSceneId,
     tokensApi.publicTokens
   );
@@ -99,17 +108,41 @@ export default function MainApp() {
     cellSizePx
   });
 
-  const { tokens: sceneTokens, isTokenInHiddenBucket } = tokensApi;
-  const liveTokensWithSecrets = useMemo(
-    () =>
-      (sceneTokens || []).map((tok) => ({
-        ...tok,
-        secrets: secretsByTokenId[tok.id] || null,
-        inHiddenBucket: isTokenInHiddenBucket(tok.id),
-        sceneId: activeSceneId
-      })),
-    [sceneTokens, isTokenInHiddenBucket, secretsByTokenId, activeSceneId]
-  );
+  const {
+    tokens: sceneTokens,
+    publicTokens,
+    hiddenTokens,
+    isTokenInHiddenBucket
+  } = tokensApi;
+  const liveTokensWithSecrets = useMemo(() => {
+    if (!visibleActiveSceneId) return [];
+    return (sceneTokens || []).map((tok) => ({
+      ...tok,
+      secrets: secretsByTokenId[tok.id] || null,
+      inHiddenBucket: isTokenInHiddenBucket(tok.id),
+      sceneId: visibleActiveSceneId
+    }));
+  }, [visibleActiveSceneId, sceneTokens, isTokenInHiddenBucket, secretsByTokenId]);
+
+  // Lista autoritativa completa do Mestre real (public + hidden + segredos),
+  // imune à Visão Player para árbitro e recuperação de sagas pendentes.
+  const authoritativeTokensWithSecrets = useMemo(() => {
+    if (!isRealGM) return liveTokensWithSecrets;
+    return [...(publicTokens || []), ...(hiddenTokens || [])].map((tok) => ({
+      ...tok,
+      secrets: secretsByTokenId[tok.id] || null,
+      inHiddenBucket: isTokenInHiddenBucket(tok.id),
+      sceneId: activeSceneId
+    }));
+  }, [
+    isRealGM,
+    liveTokensWithSecrets,
+    publicTokens,
+    hiddenTokens,
+    secretsByTokenId,
+    isTokenInHiddenBucket,
+    activeSceneId
+  ]);
 
   const externalTargetReceiverRef = useRef(null);
   const broadcastTargetsRef = useRef(null);
@@ -130,7 +163,6 @@ export default function MainApp() {
   const {
     user
   } = useAuth();
-  const { campaign } = useCampaign();
   const chatApi = useChatRolls();
   const [selectedTokenOnBoard, setSelectedTokenOnBoard] = useState(null);
   const [openCharacterId, setOpenCharacterId] = useState(null);
@@ -171,17 +203,17 @@ export default function MainApp() {
       onConsumeAction={turnApi.consumeAction}
     >
       <TargetSelectionProvider
-        sceneId={activeSceneId}
+        sceneId={visibleActiveSceneId}
         sceneTokens={liveTokensWithSecrets}
-        tokensLoaded={tokensApi.loaded}
+        tokensLoaded={visibleActiveSceneId ? tokensApi.loaded : false}
         registerExternalReceiver={registerExternalTargetReceiver}
         onTargetsChange={handleTargetsChange}
       >
         <CombatActionsProvider
           characters={charactersApi.characters}
           allCharacters={charactersApi.allCharacters || []}
-          activeScene={scenesApi.activeScene}
-          activeSceneId={activeSceneId}
+          activeScene={visibleActiveScene}
+          activeSceneId={visibleActiveSceneId}
           fog={fogApi.fog}
           liveTokens={liveTokensWithSecrets}
           selectedTokenOnBoard={selectedTokenOnBoard}
@@ -210,7 +242,9 @@ export default function MainApp() {
             fogApi={fogApi}
             tokensApi={tokensApi}
             secretsByTokenId={secretsByTokenId}
+            tokenSecretsLoaded={tokenSecretsLoaded}
             liveTokensWithSecrets={liveTokensWithSecrets}
+            authoritativeTokensWithSecrets={authoritativeTokensWithSecrets}
             chatApi={chatApi}
             externalTargetReceiverRef={externalTargetReceiverRef}
             broadcastTargetsRef={broadcastTargetsRef}
@@ -244,7 +278,9 @@ function MainAppInner({
   fogApi,
   tokensApi,
   secretsByTokenId,
+  tokenSecretsLoaded,
   liveTokensWithSecrets,
+  authoritativeTokensWithSecrets,
   chatApi,
   externalTargetReceiverRef,
   broadcastTargetsRef,
@@ -338,18 +374,26 @@ function MainAppInner({
   });
 
   const activeSceneId = campaign?.activeSceneId || scenesApi.activeScene?.id || null;
+  const knownSceneIds = useMemo(
+    () =>
+      scenesApi.loaded
+        ? (scenesApi.allScenes || []).map((scene) => scene.id).filter(Boolean)
+        : null,
+    [scenesApi.loaded, scenesApi.allScenes]
+  );
 
   useRefereeLoop({
     campaignId,
     isRealGM,
     isMainWindow: true,
-    tokens: liveTokensWithSecrets,
+    tokens: authoritativeTokensWithSecrets,
     tokenSecretsById: secretsByTokenId,
     characters: allCharacters,
     activeSceneId,
     tokensLoaded: tokensApi.loaded,
+    tokenSecretsLoaded,
     charactersLoaded: charactersApi.loaded,
-    knownSceneIds: null
+    knownSceneIds
   });
 
   usePendingSagaRecovery({
@@ -359,7 +403,7 @@ function MainAppInner({
     campaign,
     user,
     allCharacters,
-    liveTokens: liveTokensWithSecrets,
+    liveTokens: authoritativeTokensWithSecrets,
     activeSceneId,
     ready: Boolean(
       campaignId && user?.uid && charactersApi.loaded && tokensApi.loaded

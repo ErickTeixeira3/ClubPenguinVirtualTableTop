@@ -287,6 +287,13 @@ function sendEmoteMessage(options) {
   });
 }
 
+function truncateDerivedContent(text) {
+  if (typeof text !== "string" || text.length === 0) return "";
+  return text.length > MAX_MESSAGE_CONTENT_LENGTH
+    ? text.slice(0, MAX_MESSAGE_CONTENT_LENGTH)
+    : text;
+}
+
 function sendSkillPingMessage(options) {
   const hasExplicitContent =
     typeof options?.content === "string" && options.content.length > 0;
@@ -294,10 +301,7 @@ function sendSkillPingMessage(options) {
     options?.skillPing?.description || options?.skill?.description || "";
   const derivedContent = hasExplicitContent
     ? options.content
-    : typeof fallbackDescription === "string" &&
-        fallbackDescription.length > MAX_MESSAGE_CONTENT_LENGTH
-      ? fallbackDescription.slice(0, MAX_MESSAGE_CONTENT_LENGTH)
-      : fallbackDescription;
+    : truncateDerivedContent(fallbackDescription);
   return createChatMessage({
     ...options,
     type: MESSAGE_TYPES.SKILL_PING,
@@ -703,7 +707,7 @@ export function buildChatRollMessageOptions(options = {}) {
     gmId: options.gmId || options.campaign?.gmId || null,
     visibility,
     type: MESSAGE_TYPES.ROLL,
-    content: options.description || "",
+    content: truncateDerivedContent(options.description || ""),
     roll,
     writeAdditional: allyCosts.length > 0
       ? async (tx, context) => {

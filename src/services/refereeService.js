@@ -54,6 +54,7 @@ function resolveEvaluation(
     characters = [],
     activeSceneId = null,
     tokensLoaded = false,
+    tokenSecretsLoaded = false,
     charactersLoaded = false,
     knownSceneIds = null
   }
@@ -119,7 +120,7 @@ function resolveEvaluation(
     return evaluated;
   }
 
-  if (tokensLoaded && charactersLoaded && activeSceneId) {
+  if (tokensLoaded && tokenSecretsLoaded && charactersLoaded && activeSceneId) {
     const resolvableTokens = foundTokens.filter(
       (tok) =>
         evaluatePendingHitEvaluation({
@@ -149,6 +150,7 @@ export async function evaluatePendingMessage({
   characters = [],
   activeSceneId = null,
   tokensLoaded = false,
+  tokenSecretsLoaded = false,
   charactersLoaded = false,
   knownSceneIds = null
 }) {
@@ -162,6 +164,7 @@ export async function evaluatePendingMessage({
     characters,
     activeSceneId,
     tokensLoaded,
+    tokenSecretsLoaded,
     charactersLoaded,
     knownSceneIds
   });

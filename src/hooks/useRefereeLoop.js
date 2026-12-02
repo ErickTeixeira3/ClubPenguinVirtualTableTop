@@ -16,6 +16,7 @@ export function useRefereeLoop({
   characters = [],
   activeSceneId = null,
   tokensLoaded = false,
+  tokenSecretsLoaded = false,
   charactersLoaded = false,
   knownSceneIds = null
 }) {
@@ -29,6 +30,7 @@ export function useRefereeLoop({
     characters,
     activeSceneId,
     tokensLoaded,
+    tokenSecretsLoaded,
     charactersLoaded,
     knownSceneIds,
     clientVersionBlocked
@@ -41,6 +43,7 @@ export function useRefereeLoop({
       characters,
       activeSceneId,
       tokensLoaded,
+      tokenSecretsLoaded,
       charactersLoaded,
       knownSceneIds,
       clientVersionBlocked
@@ -63,6 +66,7 @@ export function useRefereeLoop({
             characters: ctx.characters,
             activeSceneId: ctx.activeSceneId,
             tokensLoaded: ctx.tokensLoaded,
+            tokenSecretsLoaded: ctx.tokenSecretsLoaded,
             charactersLoaded: ctx.charactersLoaded,
             knownSceneIds: ctx.knownSceneIds
           });
@@ -107,6 +111,7 @@ export function useRefereeLoop({
     characters,
     activeSceneId,
     tokensLoaded,
+    tokenSecretsLoaded,
     charactersLoaded,
     knownSceneIds,
     processPendingList
